@@ -134,8 +134,12 @@ public enum CutBuilder {
         guard let clip = project.clip(l.source), force || l.words.lowerBound > 0 || project.clips.first?.id != clip.id else { return }
         let a = snapIn(boundary(before: l.words.lowerBound, clip, pad: 0.12), rate), b = snapOut(boundary(after: l.words.upperBound - 1, clip, pad: 0.18), rate)
         guard cut.covers(l.source, l.span.mid) else { return }
+        // Words and pauses already cut from the line stay out. What's missing only around it is breathing room.
+        let first = clip.words[l.words.lowerBound].start, last = clip.words[l.words.upperBound - 1].end
+        let out = cut.missing(source: l.source, span: TimeSpan(a, b)).filter { m in (m.start > first && m.end < last) || clip.words[l.words].contains { m.contains($0.span.mid) } }
+        let kept = out.reduce([TimeSpan(a, b)]) { left, m in left.flatMap { Cut.subtract(TimeSpan(rate.snap(m.start), rate.snap(m.end)), from: $0) } }.filter { $0.length > rate.frame * 0.5 }
         cut.remove(source: l.source, span: TimeSpan(a, b), rate: rate)
         cut.dropSlivers(project)
-        cut.segments.insert(Segment(source: l.source, start: a, end: b), at: 0)
+        cut.segments.insert(contentsOf: kept.map { Segment(source: l.source, start: $0.start, end: $0.end) }, at: 0)
     }
 }
