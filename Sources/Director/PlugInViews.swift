@@ -56,7 +56,7 @@ extension AppModel {
     private(set) var window: NSPanel?
     private let unit: PlugIns.Unit
     private weak var model: AppModel?
-    private var timer: Timer?, kept: Data?
+    private var timer: Timer?, kept: Data?, turned = Date.distantPast
 
     init(_ m: AppModel, _ p: PlugIn, _ ch: String, _ u: PlugIns.Unit) {
         id = p.id; channel = ch; unit = u; model = m; super.init(); kept = u.state()
@@ -73,8 +73,11 @@ extension AppModel {
     /// Reads the settings back. Turning a knob undoes as one change.
     func keep() {
         guard let m = model, let now = m.cut?.mixer[channel]?.plugins?.first(where: { $0.id == id }) else { return }
-        let was = kept, s = unit.state(); guard !PlugIns.same(s, was) else { m.endPlugIn(); return }
-        kept = s; _ = now; m.plugIn("Plug-in settings", id, channel, live: true) { $0.state = s }
+        let was = kept, s = unit.state(); guard !PlugIns.same(s, was) else {
+            // A busy Mac bunches these checks up, so it takes a real pause to end a change, not one quiet check.
+            if Date().timeIntervalSince(turned) > 0.5 { m.endPlugIn() }; return
+        }
+        turned = Date(); kept = s; _ = now; m.plugIn("Plug-in settings", id, channel, live: true) { $0.state = s }
     }
     func close() { window?.close(); done(); if model?.plugWindow === self { model?.plugWindow = nil } }
     private func done() { guard timer != nil else { return }; keep(); timer?.invalidate(); timer = nil; model?.endPlugIn(); if model?.plugWindow === self { model?.plugWindow = nil } }
