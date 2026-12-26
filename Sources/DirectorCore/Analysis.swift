@@ -42,7 +42,7 @@ public enum Analysis {
         } catch {
             throw DirectorError("macOS can't read \(url.lastPathComponent). Convert it to MP4 or MOV and try again.")
         }
-        guard duration.seconds.isFinite, duration.seconds > 0.1, !(videos.isEmpty && audios.isEmpty) else {
+        guard duration.seconds.isFinite, duration.seconds > 0.02, !(videos.isEmpty && audios.isEmpty) else {
             throw DirectorError("\(url.lastPathComponent) has no video or sound that macOS can play.")
         }
         var clip = SourceClip(path: url.path, name: url.lastPathComponent, duration: duration.seconds, hasVideo: !videos.isEmpty, hasAudio: !audios.isEmpty)
