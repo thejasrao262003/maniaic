@@ -140,6 +140,7 @@ import ManiaicCore
     nonisolated static let support = Library.support
     static let prefsURL = support.appendingPathComponent("preferences.json")
     nonisolated static let autosaveURL = support.appendingPathComponent("Last session.maniaic")
+    static let oldType = UTType(filenameExtension: "director", conformingTo: .json) ?? .json
     static let projectType = UTType(filenameExtension: "maniaic", conformingTo: .json) ?? .json
 
     var persists = true
@@ -184,7 +185,7 @@ import ManiaicCore
 
     func add(_ urls: [URL], extra wanted: Bool = false, at drop: Double? = nil) {
         let extra = wanted || (setup == .montage && cut == nil)   // a montage needs pictures and music, not a transcript
-        if let doc = urls.first(where: { $0.pathExtension == "maniaic" }) { open(doc); return }
+        if let doc = urls.first(where: { Library.isProject($0) }) { open(doc); return }
         if atHome { atHome = false; if setup == nil { reset(Project(), url: nil); setup = .talking } }
         let known = Set(project.clips.map(\.path) + imports.map(\.url.path))
         if let drop { for c in project.clips where urls.contains(where: { $0.path == c.path }) { place(c, at: drop) } }
@@ -774,7 +775,7 @@ import ManiaicCore
     }
     func start(_ t: Template, goal g: Goal? = nil) { goal = g; finish = nil; reset(Project(), url: nil); setup = t; atHome = false }
     func openPanel() {
-        let p = NSOpenPanel(); p.allowedContentTypes = [Self.projectType]
+        let p = NSOpenPanel(); p.allowedContentTypes = [Self.projectType, Self.oldType]
         if p.runModal() == .OK, let u = p.url { open(u) }
     }
     func open(_ u: URL, at t: Double? = nil) {

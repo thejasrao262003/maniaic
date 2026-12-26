@@ -35,7 +35,7 @@ cat > "$app/Contents/Info.plist" <<'P'
 <dict><key>CFBundleTypeName</key><string>MANIAIC Project</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSItemContentTypes</key><array><string>app.maniaic.project</string></array><key>LSHandlerRank</key><string>Owner</string></dict>
 <dict><key>CFBundleTypeName</key><string>Footage</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSItemContentTypes</key><array><string>public.movie</string><string>public.audio</string><string>public.image</string></array><key>LSHandlerRank</key><string>None</string></dict>
 </array>
-<key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>app.maniaic.project</string><key>UTTypeDescription</key><string>MANIAIC Project</string><key>UTTypeConformsTo</key><array><string>public.json</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>maniaic</string></array></dict></dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>app.maniaic.project</string><key>UTTypeDescription</key><string>MANIAIC Project</string><key>UTTypeConformsTo</key><array><string>public.json</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>maniaic</string><string>director</string></array></dict></dict></array>
 </dict></plist>
 P
 codesign --force --sign - "$app/Contents/MacOS/maniaic-mcp"

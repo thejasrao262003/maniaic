@@ -18,6 +18,14 @@ func plan(_ c: SourceClip, _ k: CutKind) -> (Cut, Project, [Sentence]) {
 func said(_ c: Cut, _ p: Project) -> String { c.spokenWords(p).map(\.word.text).joined(separator: " ") }
 
 struct ScriptTests {
+    /// Projects from before the app was renamed end in .director.
+    @Test func opensProjectsFromBeforeTheRename() async throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).director"); defer { try? FileManager.default.removeItem(at: u) }
+        try Project(clips: [], cuts: [Cut(kind: .story, segments: [])]).save(to: u)
+        #expect(Library.isProject(u) && Library.isProject(URL(fileURLWithPath: "/a/b.maniaic")) && !Library.isProject(URL(fileURLWithPath: "/a/b.mov")))
+        #expect(try Project.load(u).cuts.count == 1); #expect(Library.place("New", in: u.deletingLastPathComponent()).pathExtension == "maniaic")
+    }
+
     @Test func keepsLastCompleteTake() {
         let (c, p, _) = plan(clip("We sell three kinds of tea. | We sell three kinds of tea. | They ship on Monday."), .tight)
         #expect(said(c, p) == "We sell three kinds of tea. They ship on Monday.")

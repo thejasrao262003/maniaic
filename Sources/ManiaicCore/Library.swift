@@ -6,6 +6,8 @@ public enum Library {
     /// MANIAIC_HOME points checks at a folder of their own.
     public static let support = ProcessInfo.processInfo.environment["MANIAIC_HOME"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MANIAIC")
     public static let folder = support.appendingPathComponent("Projects")
+    /// Files from before the app was called MANIAIC end in .director. They still open, and keep their name when saved.
+    public static func isProject(_ u: URL) -> Bool { ["maniaic", "director"].contains(u.pathExtension.lowercased()) }
     static let opened = support.appendingPathComponent("opened.json")
 
     public struct Entry: Identifiable, Hashable, Sendable {
@@ -31,7 +33,7 @@ public enum Library {
         var urls = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         urls += ((try? JSONDecoder().decode([String].self, from: Data(contentsOf: opened))) ?? []).map { URL(fileURLWithPath: $0) }
         var seen: Set<String> = []
-        return urls.filter { $0.pathExtension == "maniaic" && seen.insert($0.standardizedFileURL.path).inserted }.compactMap { u in
+        return urls.filter { isProject($0) && seen.insert($0.standardizedFileURL.path).inserted }.compactMap { u in
             guard let d = try? Data(contentsOf: u), let p = try? JSONDecoder().decode(Peek.self, from: d) else { return nil }
             let c = p.cuts.first { $0.kind == "story" } ?? p.cuts.first
             let len = c?.segments.reduce(0.0) { sum, s in let v = s.speed ?? 1; return sum + ((s.freeze ?? 0) > 0 ? s.freeze! : (s.end - s.start) / (s.rampTo.map { ($0 + v) / 2 } ?? v)) } ?? 0

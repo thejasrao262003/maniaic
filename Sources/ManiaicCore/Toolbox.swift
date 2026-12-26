@@ -166,7 +166,7 @@ public actor Toolbox {
         let a = Args(d: raw)
         if name == "list_projects" { return .text(Library.list().map { "\($0.name): \($0.url.path) (\($0.minutes))" }.joined(separator: "\n").ifEmpty("No projects yet.")) }
         let path = try only ?? (a.need("project") as NSString).expandingTildeInPath
-        guard path.hasSuffix(".maniaic") else { throw ManiaicError("Project files end in .maniaic.") }
+        guard Library.isProject(URL(fileURLWithPath: path)) else { throw ManiaicError("Project files end in .maniaic.") }
         let url = URL(fileURLWithPath: path)
         if name == "create_project" { return try await create(url, a) }
         if name == "undo" {
