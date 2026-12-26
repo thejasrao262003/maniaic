@@ -275,21 +275,37 @@ extension AppModel {
 /// Single keys, which people can change in Settings.
 enum Shortcut: String, CaseIterable, Identifiable {
     case play, split, delete, marker, snap, title, still, adjustment, previous, next, start, end, mute, joinEarlier, joinLater
+    case back, pause, forward, markIn, markOut, clearMarks, trimStart, trimEnd, joinHere, lift, off, insert, overwrite, onTop, append, loop, big, previousKey, nextKey
     var id: String { rawValue }
     var title: String {
         switch self {
         case .play: "Play or pause"; case .split: "Split at the playhead"; case .delete: "Delete selected clips"; case .marker: "Add a marker"; case .snap: "Snapping on or off"; case .title: "Add a title"; case .still: "Hold a still frame"
         case .adjustment: "Add an adjustment layer"; case .previous: "Previous join"; case .next: "Next join"; case .start: "Go to the start"; case .end: "Go to the end"; case .mute: "Mute selected clips"; case .joinEarlier: "Move the join one frame earlier"; case .joinLater: "Move the join one frame later"
+        case .back: "Play backwards, faster each press"; case .pause: "Pause"; case .forward: "Play forwards, faster each press"; case .markIn: "Mark the start of a range"; case .markOut: "Mark the end of a range"; case .clearMarks: "Clear the marks"
+        case .trimStart: "Trim the clip's start to the playhead"; case .trimEnd: "Trim the clip's end to the playhead"; case .joinHere: "Move the nearest join to the playhead"; case .lift: "Take out and leave a gap"; case .off: "Turn clips off or on"
+        case .insert: "Insert the marked footage"; case .overwrite: "Overwrite with the marked footage"; case .onTop: "Place the marked footage on top"; case .append: "Add the marked footage to the end"; case .loop: "Loop"; case .big: "Large preview"; case .previousKey: "Previous keyframe"; case .nextKey: "Next keyframe"
         }
     }
-    var usual: String { switch self { case .play: " "; case .split: "s"; case .delete: "x"; case .marker: "m"; case .snap: "n"; case .title: "t"; case .still: "F"; case .adjustment: "a"; case .previous: "["; case .next: "]"; case .start: "q"; case .end: "w"; case .mute: "u"; case .joinEarlier: ","; case .joinLater: "." } }
+    var usual: String { switch self { case .play: " "; case .split: "s"; case .delete: "x"; case .marker: "m"; case .snap: "n"; case .title: "t"; case .still: "F"; case .adjustment: "a"; case .previous: "["; case .next: "]"; case .start: "q"; case .end: "w"; case .mute: "u"; case .joinEarlier: ","; case .joinLater: "."
+        case .back: "j"; case .pause: "k"; case .forward: "l"; case .markIn: "i"; case .markOut: "o"; case .clearMarks: "X"; case .trimStart: "Q"; case .trimEnd: "W"; case .joinHere: "E"; case .lift: "z"; case .off: "h"; case .insert: "c"; case .overwrite: "v"; case .onTop: "b"; case .append: "e"; case .loop: "L"; case .big: "f"; case .previousKey: "{"; case .nextKey: "}" } }
     static var custom: [String: String] { get { UserDefaults.standard.dictionary(forKey: "shortcuts") as? [String: String] ?? [:] } set { UserDefaults.standard.set(newValue, forKey: "shortcuts") } }
     var key: String { Self.custom[rawValue] ?? usual }
     static func name(_ k: String) -> String { k == " " ? "Space" : k.isEmpty ? "None" : k != k.lowercased() ? "⇧\(k)" : k.uppercased() }
     static func on(_ k: String) -> Shortcut? { let c = custom; return allCases.first { (c[$0.rawValue] ?? $0.usual) == k } }
 
     @MainActor func run(_ m: AppModel) {
+        if m.watchingSource {
+            switch self {
+            case .play: m.toggleSource(); return
+            case .start: m.seekSource(m.source?.from ?? 0); return
+            case .end: m.seekSource(m.source?.to ?? m.sourceClip?.duration ?? 0); return
+            default: break
+            }
+        }
         switch self {
+        case .back: m.shuttle(-1); case .pause: m.shuttle(0); case .forward: m.shuttle(1); case .markIn: m.mark(start: true); case .markOut: m.mark(start: false); case .clearMarks: m.clearMarks()
+        case .trimStart: m.trimToPlayhead(.head); case .trimEnd: m.trimToPlayhead(.tail); case .joinHere: m.joinToPlayhead(); case .lift: m.lift(); case .off: m.toggleOff()
+        case .insert: m.use(.insert); case .overwrite: m.use(.overwrite); case .onTop: m.useOnTop(); case .append: m.use(.append); case .loop: m.loop.toggle(); case .big: m.bigPicture.toggle(); case .previousKey: m.jumpKey(forward: false); case .nextKey: m.jumpKey(forward: true)
         case .play: m.togglePlay(); case .split: m.splitAtPlayhead(); case .delete: m.deleteSelection(); case .marker: m.addMarker(); case .snap: m.snapping.toggle(); case .title: m.addTitle(.headline); case .still: m.freezeFrame()
         case .adjustment: m.addAdjustment(); case .start: m.seek(0); case .end: m.seek(m.cut?.fullDuration ?? 0)
         case .previous, .next:

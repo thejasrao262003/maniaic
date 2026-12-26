@@ -228,7 +228,7 @@ private struct TitleEditor: View {
     private static let fonts = ["Avenir Next Heavy", "Avenir Next Bold", "Avenir Next Demi Bold", "Helvetica Neue", "Futura", "Georgia", "Didot", "American Typewriter", "Marker Felt", "Impact", "Menlo"]
     private func set(_ n: String, live: Bool = false, _ f: @escaping (inout TitleText) -> Void) {
         let change: (inout Cut) -> Void = { c in if let i = c.items.firstIndex(where: { $0.id == id }), var t = c.items[i].title { f(&t); c.items[i].title = t } }
-        live ? model.live(n, change) : model.edit(n, change)
+        if live { model.live(n, change) } else { model.edit(n, change) }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

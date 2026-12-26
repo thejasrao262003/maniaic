@@ -56,6 +56,24 @@ import DirectorCore
     @Published var trackBox: CGRect?
     /// Laying out the preview is taking long enough to mention.
     @Published var preparing = false
+    /// Marks on the cut, in seconds.
+    @Published var markIn: Double?
+    @Published var markOut: Double?
+    @Published var loop = false
+    /// Thirds and safe-area lines over the picture.
+    @Published var guides = false
+    /// Only the picture and its controls.
+    @Published var bigPicture = false
+    @Published var source: SourceView?
+    /// How fast the source view plays; 0 is paused.
+    @Published var sourceRate = 0.0
+    /// The next click in the picture picks a colour.
+    @Published var pickingColour = false
+    @Published var showMarkers = false
+    /// How fast the cut plays with J and L. 0 is the ordinary speed.
+    @Published var pace = 0.0
+    var backTimer: Timer?, sourceBack: Timer?
+    var copiedSettings: Cut.Settings?
     /// What to do once new footage is in.
     var goal: Goal?
     /// A saved finish to put on the first cuts.
@@ -71,7 +89,7 @@ import DirectorCore
     struct Snap { var cuts: [Cut]; var clips: [SourceClip] }
     struct Correction: Identifiable { let id = UUID(); let clip: UUID; let words: Range<Int>; var text: String }
     enum Browser: String, CaseIterable { case media = "Media", text = "Text", effects = "Effects", audio = "Audio" }
-    enum Side: String, CaseIterable { case script = "Script", adjust = "Adjust" }
+    enum Side: String, CaseIterable { case script = "Script", captions = "Captions", adjust = "Adjust" }
     enum Bottom: String, CaseIterable { case timeline = "Timeline", mixer = "Mixer" }
     enum Template: String, CaseIterable, Identifiable {
         case talking, vertical, square, tutorial, interview, podcast, montage, blank
@@ -86,6 +104,7 @@ import DirectorCore
 
     let clock = PlayClock()
     let player = AVPlayer()
+    let sourceClock = PlayClock(), sourcePlayer = AVPlayer()
     let cache = MediaCache()
     let thumbs = ThumbStore()
     private(set) var sentences: [Sentence] = []
@@ -120,7 +139,19 @@ import DirectorCore
         player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self, !self.auditioning, t.seconds.isFinite, self.player.rate != 0 else { return }
+                // Looping a marked range goes back when it reaches the end, but not when started past it.
+                if self.loop, let r = self.range, t.seconds >= r.end - 0.02, self.clock.time < r.end { self.seek(r.start); return }
                 self.clock.time = t.seconds
+            }
+        }
+        sourcePlayer.actionAtItemEnd = .pause
+        sourcePlayer.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, t.seconds.isFinite, self.sourceRate > 0 else { return }
+                self.sourceClock.time = t.seconds
+                // Stops at the out mark, so what's marked is what was heard.
+                if let e = self.source?.to, t.seconds >= e, t.seconds < e + 0.3 { self.stopSource(); self.seekSource(e) }
+                else if let c = self.sourceClip, t.seconds >= c.duration - 0.05 { self.stopSource() }
             }
         }
         watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkDisk() } }
@@ -286,7 +317,7 @@ import DirectorCore
             guard let i = project.cuts.firstIndex(where: { $0.id == id }), project.cuts[i].segments == before.segments else { return }
             var c = project.cuts[i]
             c.segments = done.segments; c.notes = done.notes; c.reviewLog = done.reviewLog; c.reviewedSegments = done.reviewedSegments
-            c.follow(from: project.cuts[i])   // repairs change lengths
+            c.finish(from: project.cuts[i])   // repairs change lengths
             project.cuts[i] = c
             changed()
         } catch is CancellationError {} catch { if !Task.isCancelled { problem = "The review stopped: \(error.localizedDescription)" } }
@@ -299,7 +330,7 @@ import DirectorCore
     }
 
     func removeClip(_ id: UUID) {
-        endLive()
+        endLive(); if source?.clip == id { closeSource() }
         project.clips.removeAll { $0.id == id }
         for i in project.cuts.indices {
             let old = project.cuts[i]; var c = old
@@ -394,27 +425,32 @@ import DirectorCore
     func trimSelection() { selection.formIntersection((cut?.segments.map(\.id) ?? []) + (cut?.items.map(\.id) ?? [])) }
 
     /// Work that takes a while names the cut it was started on, since another may be open by the time it ends.
-    func edit(_ name: String, in id: UUID? = nil, _ f: (inout Cut) -> Void) {
+    /// Returns false when nothing changed.
+    @discardableResult func edit(_ name: String, in id: UUID? = nil, _ f: (inout Cut) -> Void) -> Bool {
         endLive()
-        guard let i = project.cuts.firstIndex(where: { $0.id == id ?? cutID }) else { return }
+        guard let i = project.cuts.firstIndex(where: { $0.id == id ?? cutID }) else { return false }
         var c = project.cuts[i]; f(&c)
-        guard c != project.cuts[i] else { return }
-        c.follow(from: project.cuts[i])
+        guard c != project.cuts[i] else { return false }
+        if c.finish(from: project.cuts[i]) { sayLocked() }
+        guard c != project.cuts[i] else { return false }
         push(name); project.cuts[i] = c
-        trimSelection(); changed()
+        trimSelection(); changed(); return true
     }
+    private func sayLocked() { banner = Banner(text: "Locked tracks weren't changed. Click the lock at the left of the timeline to unlock one.") }
     /// For sliders and drags: shows every step, but undoes as one.
     func live(_ name: String, _ f: (inout Cut) -> Void) {
         guard let i = project.cuts.firstIndex(where: { $0.id == cutID }) else { return }
         if live == nil { live = (name, snap) }
-        f(&project.cuts[i]); refresh()
+        f(&project.cuts[i])
+        if let old = live?.1.cuts.first(where: { $0.id == cutID }), !old.tracks.isEmpty, project.cuts[i].keepLocked(from: old), banner?.text.hasPrefix("Locked") != true { sayLocked() }
+        refresh()
     }
     func endLive() {
         guard let l = live else { return }
         live = nil
         guard l.1.cuts != project.cuts else { return }
         // A speed ramp changes how long a clip is, so what comes after it moves too.
-        for i in project.cuts.indices { if let old = l.1.cuts.first(where: { $0.id == project.cuts[i].id }), old.segments.map(\.length) != project.cuts[i].segments.map(\.length) { project.cuts[i].follow(from: old) } }
+        for i in project.cuts.indices { if let old = l.1.cuts.first(where: { $0.id == project.cuts[i].id }), old.segments.map(\.length) != project.cuts[i].segments.map(\.length) { project.cuts[i].finish(from: old) } }
         push(l.0, l.1); changed()
     }
     /// Typing has no mouse-up to end it, so a pause does. Until then nothing is saved.
@@ -454,11 +490,11 @@ import DirectorCore
             for i in c.segments.indices where ids.contains(c.segments[i].id) { f(&c.segments[i].look) }
             for i in c.items.indices where ids.contains(c.items[i].id) && !c.items[i].isSound { f(&c.items[i].look) }
         }
-        isLive ? live(name, change) : edit(name, change)
+        if isLive { live(name, change) } else { edit(name, change) }
     }
     func items(_ name: String, live isLive: Bool = false, _ f: @escaping (inout Item) -> Void) {
         let ids = targets, change: (inout Cut) -> Void = { c in for i in c.items.indices where ids.contains(c.items[i].id) { f(&c.items[i]) } }
-        isLive ? live(name, change) : edit(name, change)
+        if isLive { live(name, change) } else { edit(name, change) }
     }
     func segments(_ name: String, _ f: @escaping (inout Segment) -> Void) { let ids = targets; edit(name) { c in for i in c.segments.indices where ids.contains(c.segments[i].id) { f(&c.segments[i]) } } }
 
@@ -494,7 +530,7 @@ import DirectorCore
         edit("Detach sound") { c in for i in ids { c.detachSound(i) } }
     }
     func addMarker() { let t = clock.time; edit("Marker") { c in if let i = c.markers.firstIndex(where: { abs($0.time - t) < 0.05 }) { c.markers.remove(at: i) } else { c.markers.append(Marker(time: t)) } } }
-    func copySelection() { guard let cut, !selection.isEmpty else { return }; clipboard = (cut.segments.filter { selection.contains($0.id) }, cut.items.filter { selection.contains($0.id) }) }
+    func copySelection() { guard let cut, !selection.isEmpty else { return }; copiedSettings = (cut.segments.first { selection.contains($0.id) }?.id ?? cut.items.first { selection.contains($0.id) }?.id).flatMap(cut.settings); clipboard = (cut.segments.filter { selection.contains($0.id) }, cut.items.filter { selection.contains($0.id) }) }
     var canPaste: Bool { !clipboard.segments.isEmpty || !clipboard.items.isEmpty }
     func paste() {
         guard let cut, canPaste else { return }
@@ -552,10 +588,11 @@ import DirectorCore
 
     func splitAtPlayhead() { let r = project.rate, t = clock.time; edit("Split") { $0.split(at: t, rate: r) } }
     func deleteSelection() {
+        if selection.isEmpty, range != nil { deleteRange(); return }
         guard !selection.isEmpty, let cut else { return }
         let ids = selection
         // Keep the playhead where the first deleted piece was.
-        if let p = cut.placed.first(where: { ids.contains($0.segment.id) }) { clock.time = p.at }
+        if !cut.isLocked("main"), let p = cut.placed.first(where: { ids.contains($0.segment.id) }) { clock.time = p.at }
         edit("Delete") { $0.delete(ids) }
     }
     func append(_ clip: SourceClip) {
@@ -612,7 +649,7 @@ import DirectorCore
         // Stay on the same moment of the footage when comparing cuts.
         var t = 0.0
         if let cut, let (i, st) = cut.locate(clock.time), clock.time > 0.05 { t = next.timelineTime(source: cut.segments[i].source, at: st) ?? min(clock.time, next.duration) }
-        cutID = next.id; selection = []; clock.time = t; rebuild()
+        cutID = next.id; selection = []; markIn = nil; markOut = nil; clock.time = t; rebuild()
     }
 
     // MARK: Playback
@@ -672,7 +709,7 @@ import DirectorCore
                 await player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
                 if Task.isCancelled { return }
                 if self.cut != cut { refresh() }
-                if playing { player.play() } else { player.pause() }   // it may have been paused or started meanwhile
+                if playing, pace >= 0 { player.rate = Float(pace == 0 ? 1 : pace) } else { player.pause() }   // it may have been paused or started meanwhile
             } catch { if !Task.isCancelled { player.replaceCurrentItem(with: nil); playing = false; problem = error.localizedDescription } }
         }
     }
@@ -680,14 +717,18 @@ import DirectorCore
     private func watchEnd() {
         if let e = endObserver { NotificationCenter.default.removeObserver(e) }
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { guard let self else { return }; self.playing = false; if self.auditioning { self.endAudition(rebuild: true) } }
+            MainActor.assumeIsolated { guard let self else { return }
+                if self.loop, self.playing, !self.auditioning, self.pace >= 0 { self.seek(self.range?.start ?? 0); self.player.rate = Float(self.pace == 0 ? 1 : self.pace); return }
+                self.playing = false; self.pace = 0; if self.auditioning { self.endAudition(rebuild: true) } }
         }
     }
 
     func togglePlay() {
         if auditioning { endAudition(rebuild: true); return }
         guard player.currentItem != nil, let cut else { return }
-        if playing { player.pause(); playing = false; return }
+        if playing { backTimer?.invalidate(); backTimer = nil; pace = 0; player.pause(); playing = false; return }
+        if source?.showing == true { showCut() }
+        if loop, let r = range, clock.time < r.start || clock.time >= r.end - 0.02 { seek(r.start) }
         if clock.time >= max(total, cut.duration) - 0.1 { seek(0) }
         player.play(); playing = true
     }
@@ -736,6 +777,7 @@ import DirectorCore
     }
     private func reset(_ p: Project, url: URL?) {
         importTask?.cancel(); aiTask?.cancel(); saveTask?.cancel(); importTask = nil; aiTask = nil; working = nil; imports = []
+        closeSource(); markIn = nil; markOut = nil; bigPicture = false; pickingColour = false; backTimer?.invalidate(); backTimer = nil; pace = 0
         project = p; fileURL = url; diskStamp = url.flatMap(stamp); untouched = p.clips.isEmpty; undoStack = []; redoStack = []; selection = []; plans = [:]; banner = nil; live = nil; changedOutside = false
         cutID = p.cuts.first { $0.kind == .story }?.id ?? p.cuts.first?.id
         sentences = Script.sentences(p.clips); clock.time = 0; zoom = 0; rev += 1
@@ -807,13 +849,13 @@ import DirectorCore
     func saveOnQuit() { endLive(); saveNow() }
 
     enum Format: Hashable {
-        case movie(Exporter.Preset), finalCut, premiere, otio, captions
-        static let all: [Format] = Exporter.Preset.allCases.map(Format.movie) + [.finalCut, .premiere, .otio, .captions]
-        var title: String { switch self { case .movie(let p): p.title; case .finalCut: "Final Cut Pro or Resolve (FCPXML)"; case .premiere: "Premiere Pro (XML)"; case .otio: "Other editors (OpenTimelineIO)"; case .captions: "Captions file (SRT)" } }
-        var ext: String { switch self { case .movie(let p): p.ext; case .finalCut: "fcpxml"; case .premiere: "xml"; case .otio: "otio"; case .captions: "srt" } }
+        case movie(Exporter.Preset), finalCut, premiere, otio, captions, vtt
+        static let all: [Format] = Exporter.Preset.allCases.map(Format.movie) + [.finalCut, .premiere, .otio, .captions, .vtt]
+        var title: String { switch self { case .movie(let p): p.title; case .finalCut: "Final Cut Pro or Resolve (FCPXML)"; case .premiere: "Premiere Pro (XML)"; case .otio: "Other editors (OpenTimelineIO)"; case .captions: "Captions file (SRT)"; case .vtt: "Captions for websites (VTT)" } }
+        var ext: String { switch self { case .movie(let p): p.ext; case .finalCut: "fcpxml"; case .premiere: "xml"; case .otio: "otio"; case .captions: "srt"; case .vtt: "vtt" } }
     }
 
-    func export(_ f: Format) {
+    func export(_ f: Format, options: Exporter.Options = .init()) {
         guard let cut else { return }
         let hasVideo = cut.items.contains { !$0.isSound } || project.clips.contains { c in c.hasVideo && cut.segments.contains { $0.source == c.id } }
         var ext = f.ext, name = "\(title) - \(cut.title)"; if case .movie = f, !hasVideo { ext = "m4a" }
@@ -825,7 +867,7 @@ import DirectorCore
         Task {
             do {
                 exportProgress = 0
-                try await write(cut, proj, f, name, to: url) { x in x }
+                try await write(cut, proj, f, name, options: options, to: url) { x in x }
                 exportProgress = nil
                 banner = Banner(text: "Exported \(url.lastPathComponent)", action: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }; banner?.share = url
             } catch { exportProgress = nil; problem = "The export failed: \(error.localizedDescription)" }
@@ -834,23 +876,26 @@ import DirectorCore
 }
 
 extension AppModel {
-    func write(_ cut: Cut, _ p: Project, _ f: Format, _ name: String, to url: URL, overall: @escaping @Sendable (Double) -> Double) async throws {
+    func write(_ whole: Cut, _ p: Project, _ f: Format, _ name: String, options: Exporter.Options = .init(), to url: URL, overall: @escaping @Sendable (Double) -> Double) async throws {
+        // Films are cut to the range while exporting; files for other apps get just that part of the cut.
+        let cut = { if case .movie = f { return whole }; return options.range.map { whole.slice($0.start, $0.end, rate: p.rate) } ?? whole }()
         switch f {
-        case .movie(let preset): try await Exporter.movie(cut, project: p, cache: cache, to: url, preset: preset) { x in Task { @MainActor [weak self] in if self?.exportProgress != nil { self?.exportProgress = overall(x) } } }
+        case .movie(let preset): try await Exporter.movie(cut, project: p, cache: cache, to: url, preset: preset, options: options) { x in Task { @MainActor [weak self] in if self?.exportProgress != nil { self?.exportProgress = overall(x) } } }
         case .finalCut: try Exporter.fcpxml(cut, project: p, title: name).write(to: url, atomically: true, encoding: .utf8)
         case .premiere: try Exporter.premiereXML(cut, project: p, title: name).write(to: url, atomically: true, encoding: .utf8)
         case .otio: try Exporter.otio(cut, project: p, title: name).write(to: url, atomically: true, encoding: .utf8)
         case .captions: try Exporter.srt(cut, project: p).write(to: url, atomically: true, encoding: .utf8)
+        case .vtt: try Exporter.vtt(cut, project: p).write(to: url, atomically: true, encoding: .utf8)
         }
     }
     /// Several cuts at once, into one folder.
-    func exportAll(_ ids: Set<UUID>, _ f: Format) {
+    func exportAll(_ ids: Set<UUID>, _ f: Format, options: Exporter.Options = .init()) {
         let cuts = project.cuts.filter { ids.contains($0.id) && !($0.segments.isEmpty && $0.items.isEmpty) }; guard !cuts.isEmpty else { return }
         let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; o.canCreateDirectories = true; o.prompt = "Export here"; o.message = "Choose a folder for \(cuts.count) files"
         guard o.runModal() == .OK, let dir = o.url else { return }
-        exportAll(cuts, f, to: dir)
+        exportAll(cuts, f, options: options, to: dir)
     }
-    @discardableResult func exportAll(_ cuts: [Cut], _ f: Format, to dir: URL) -> Task<[URL], Never> {
+    @discardableResult func exportAll(_ cuts: [Cut], _ f: Format, options: Exporter.Options = .init(), to dir: URL) -> Task<[URL], Never> {
         let p = project, base = title
         return Task {
             var done: [URL] = []; exportProgress = 0; defer { exportProgress = nil }
@@ -860,7 +905,7 @@ extension AppModel {
                 var ext = f.ext; if case .movie = f, !picture { ext = "m4a" }
                 var u = dir.appendingPathComponent("\(name).\(ext)"), k = 2
                 while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(name) \(k).\(ext)"); k += 1 }   // never replaces anything
-                do { try await write(c, p, f, name, to: u) { (Double(n) + $0) / Double(cuts.count) }; done.append(u) } catch { problem = "“\(c.title)” didn't export: \(error.localizedDescription)"; break }
+                do { try await write(c, p, f, name, options: options, to: u) { (Double(n) + $0) / Double(cuts.count) }; done.append(u) } catch { problem = "“\(c.title)” didn't export: \(error.localizedDescription)"; break }
             }
             if !done.isEmpty { let d = done; banner = Banner(text: "Exported \(d.count) of \(cuts.count) cuts", action: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(d) } }
             return done

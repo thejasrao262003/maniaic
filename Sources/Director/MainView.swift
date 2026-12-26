@@ -28,18 +28,23 @@ struct MainView: View {
             else if let t = model.setup, model.cut == nil { Setup(model: model, template: t).card() }
             else {
                 HStack(spacing: 8) {
-                    BrowserPanel(model: model, thumbs: model.thumbs).frame(width: 236).card()
+                    if !model.bigPicture { BrowserPanel(model: model, thumbs: model.thumbs).frame(width: 236).card() }
                     VStack(spacing: 0) {
+                        if model.watchingSource { SourcePanel(model: model, clock: model.sourceClock, thumbs: model.thumbs) } else {
                         ZStack(alignment: .bottom) {
                             PlayerSurface(player: model.player)
+                            if model.guides, let c = model.cut { Guides(shape: Compositor.renderSize(c, model.project)) }
                             PreviewHandles(model: model, clock: model.clock)
+                            if model.pickingColour { Text("Click the colour to change. Esc cancels.").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12).allowsHitTesting(false) }
                             if model.auditioning { Text("Original footage, not the cut").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12) }
                         }
+                        .overlay(alignment: .topLeading) { ViewerSwitch(model: model).padding(10) }
                         Transport(model: model, clock: model.clock)
+                        }
                     }.card().frame(minWidth: 340)
-                    if model.cut != nil { SidePanel(model: model).card().frame(minWidth: 310, idealWidth: 390, maxWidth: 410) }
+                    if model.cut != nil, !model.bigPicture { SidePanel(model: model).card().frame(minWidth: 310, idealWidth: 390, maxWidth: 410) }
                 }
-                if model.cut != nil {
+                if model.cut != nil, !model.bigPicture {
                     // Drag the gap to give the timeline more room.
                     Color.clear.frame(height: 8).contentShape(Rectangle()).onHover { ($0 ? NSCursor.resizeUpDown : .arrow).set() }
                         .gesture(DragGesture(coordinateSpace: .global).onChanged { d in let g = grab ?? low; grab = g; low = min(max(g - d.translation.height, 190), 520) }.onEnded { _ in grab = nil })
@@ -166,7 +171,7 @@ struct SidePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             Tabs(pick: $model.side).padding(10)
-            if model.side == .script { ScriptPanel(model: model) } else { Inspector(model: model, clock: model.clock) }
+            if model.side == .script { ScriptPanel(model: model) } else if model.side == .captions { CaptionsPanel(model: model, clock: model.clock) } else { Inspector(model: model, clock: model.clock) }
         }
     }
 }
@@ -191,21 +196,27 @@ struct Transport: View {
     @ObservedObject var clock: PlayClock
     var body: some View {
         ZStack {
-            HStack { (Text(Director.clock(clock.time, tenths: true)) + Text("  /  \(Director.clock(model.cut?.fullDuration ?? 0, tenths: true))").foregroundStyle(Theme.faint.ui)).font(.system(size: 12).monospacedDigit()); Spacer() }
+            HStack { TimeField(model: model, clock: clock); if let x = model.range { Text("\(String(format: "%.1f", x.length)) s marked").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.accent.ui).lineLimit(1) }; if model.playing, model.pace != 0, model.pace != 1 { Text("\(model.pace < 0 ? "◀ " : "")\(Int(abs(model.pace)))×").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent.ui) }; Spacer() }
             HStack(spacing: 6) {
                 Button { model.seek(0) } label: { Image(systemName: "backward.end.fill") }.help("Go to the start").accessibilityLabel("Go to the start")
                 Button { model.step(-1) } label: { Image(systemName: "backward.frame.fill") }.help("Back one frame (←)").accessibilityLabel("Back one frame")
                 Button { model.togglePlay() } label: { Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 18)) }.buttonStyle(IconButton(size: 36)).help("Play or pause (Space)").accessibilityLabel(model.playing ? "Pause" : "Play")
                 Button { model.step(1) } label: { Image(systemName: "forward.frame.fill") }.help("Forward one frame (→)").accessibilityLabel("Forward one frame")
             }.buttonStyle(IconButton()).font(.system(size: 13))
-            HStack {
+            HStack(spacing: 4) {
                 Spacer()
+                if model.cut != nil {
+                    lit("repeat", "Loop (\(Shortcut.name(Shortcut.loop.key)))", model.loop) { model.loop.toggle() }
+                    lit("grid", "Guides: thirds and safe areas", model.guides) { model.guides.toggle() }
+                    lit(model.bigPicture ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", "Large preview (\(Shortcut.name(Shortcut.big.key)))", model.bigPicture) { model.bigPicture.toggle() }.padding(.trailing, 6)
+                }
                 if let c = model.cut, model.project.clips.contains(where: { $0.hasVideo }) {
                     Menu(c.canvas.shape == .source ? "Original shape" : c.canvas.shape.rawValue) { ForEach(Frame.Shape.allCases, id: \.self) { s in Button(s.title) { model.edit("Frame shape") { $0.canvas.shape = s } } } }.menuStyle(.button).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.second.ui).fixedSize().help("Frame shape")
                 }
             }
         }.padding(.horizontal, 16).frame(height: 48)
     }
+    private func lit(_ i: String, _ t: String, _ on: Bool, _ go: @escaping () -> Void) -> some View { Button(action: go) { Image(systemName: i).font(.system(size: 12)).foregroundStyle((on ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 26)).help(t).accessibilityLabel(t).accessibilityAddTraits(on ? .isSelected : []) }
 }
 
 struct TimelineTools: View {
@@ -224,11 +235,13 @@ struct TimelineTools: View {
                 tool("plus.square.on.square", "Duplicate", "⌘D", off: model.cut == nil) { model.duplicate() }
                 tool("snowflake", "Hold a still frame here", "⇧F") { model.freezeFrame() }
                 tool("bookmark", "Marker at the playhead", "M") { model.addMarker() }
+                tool("list.bullet", "Marker list", "") { model.showMarkers.toggle() }.popover(isPresented: $model.showMarkers, arrowEdge: .top) { MarkerList(model: model) }
                 line
                 tool("textformat", "Add a title", "T") { model.addTitle(.headline) }
                 tool("circle.lefthalf.filled", "Add an adjustment layer", Shortcut.name(Shortcut.adjustment.key)) { model.addAdjustment() }
                 tool("captions.bubble", model.cut?.captions.on == true ? "Turn captions off" : "Turn captions on", "", lit: model.cut?.captions.on == true) { model.edit("Captions") { $0.captions.on.toggle() } }
                 tool("rectangle.lefthalf.inset.filled.arrow.left", "Snap to edges", "N", lit: model.snapping) { model.snapping.toggle() }
+                Menu { MoreEdits(model: model) } label: { Image(systemName: "ellipsis") }.menuStyle(.button).menuIndicator(.hidden).fixedSize().help("More edits").accessibilityLabel("More edits")
                 if !model.selection.isEmpty { VolumeControl(model: model).padding(.leading, 10) }
             }
             Spacer()
@@ -336,17 +349,30 @@ struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ViewState private var format = AppModel.Format.movie(.hd)
     @ViewState private var also: Set<UUID> = []
+    @ViewState private var part = false
+    @ViewState private var fps = 0.0
+    @ViewState private var limited = false
+    @ViewState private var mb = 25.0
+    private var isMovie: Bool { if case .movie(let p) = format { p != .sound } else { false } }
+    private var options: Exporter.Options { var o = Exporter.Options(); if part, !many { o.range = model.range }; if isMovie, fps > 0 { o.fps = fps }; if limited, canLimit { o.megabytes = max(0.1, mb) }; return o }
+    private var canLimit: Bool { if case .movie(let p) = format { p != .prores } else { false } }
     private var many: Bool { !also.isEmpty }
-    private var isFile: Bool { if case .movie = format { false } else { format != .captions } }
+    private var isFile: Bool { if case .movie = format { false } else { format != .captions && format != .vtt } }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Export \(model.cut?.title ?? "")").font(.system(size: 17, weight: .semibold))
             Picker("Format", selection: $format) {
                 Section("Finished file") { ForEach(Exporter.Preset.allCases, id: \.self) { Text($0.title).tag(AppModel.Format.movie($0)) } }
-                Section("For other editors") { ForEach([AppModel.Format.finalCut, .premiere, .otio, .captions], id: \.self) { Text($0.title).tag($0) } }
+                Section("For other editors") { ForEach([AppModel.Format.finalCut, .premiere, .otio, .captions, .vtt], id: \.self) { Text($0.title).tag($0) } }
             }
             if let c = model.cut {
-                if case .movie(let p) = format, p != .sound { let s = size(c, p); Text("\(Int(s.width)) × \(Int(s.height)), \(clock(c.fullDuration))").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary) }
+                if case .movie(let p) = format, p != .sound { let s = size(c, p); Text("\(Int(s.width)) × \(Int(s.height)), \(clock(options.range?.length ?? c.fullDuration))").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary) }
+                if let x = model.range { Toggle("Only the marked part, \(clock(x.start, tenths: true)) to \(clock(x.end, tenths: true))", isOn: $part).toggleStyle(.checkbox).disabled(many) }
+                if isMovie { Picker("Frames per second", selection: $fps) { Text("Same as footage").tag(0.0); ForEach([23.976, 24, 25, 29.97, 30, 50, 60], id: \.self) { Text($0.formatted()).tag($0) } } }
+                if canLimit {
+                    HStack { Toggle("Keep the file under", isOn: $limited).toggleStyle(.checkbox); TextField("", value: $mb, format: .number).frame(width: 60).disabled(!limited).multilineTextAlignment(.trailing).accessibilityLabel("Megabytes"); Text("MB"); Spacer() }
+                    if limited { Text("The picture gets smaller if that's needed to keep it clean.").font(.system(size: 12)).foregroundStyle(.secondary) }
+                }
                 let left = Exporter.leftOut(c, open: format == .otio)
                 if isFile, !left.isEmpty { Text("These stay behind, because other editors can't read them: \(left.joined(separator: ", ")).").foregroundStyle(Theme.accent.ui).fixedSize(horizontal: false, vertical: true) }
                 let others = model.project.cuts.filter { $0.id != c.id && !$0.segments.isEmpty }
@@ -361,9 +387,9 @@ struct ExportSheet: View {
             if n > 0 { Text("\(n) edit\(n == 1 ? "" : "s") may change what you meant. They're marked “Check this” in the script.").foregroundStyle(Theme.accent.ui).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer(); Button(n > 0 ? "Go back and check" : "Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button((n > 0 ? "Export anyway" : many ? "Export \(also.count + 1) cuts" : "Export") + "…") { dismiss(); let f = format, ids = also; DispatchQueue.main.async { ids.isEmpty ? model.export(f) : model.exportAll(ids.union(model.cutID.map { [$0] } ?? []), f) } }.keyboardShortcut(.defaultAction)
+                Button((n > 0 ? "Export anyway" : many ? "Export \(also.count + 1) cuts" : "Export") + "…") { dismiss(); let f = format, ids = also, o = options; DispatchQueue.main.async { if ids.isEmpty { model.export(f, options: o) } else { model.exportAll(ids.union(model.cutID.map { [$0] } ?? []), f, options: o) } } }.keyboardShortcut(.defaultAction)
             }
-        }.padding(22).frame(width: 460)
+        }.padding(22).frame(width: 460).onAppear { part = model.range != nil }
     }
     private func size(_ c: Cut, _ p: Exporter.Preset) -> CGSize { Compositor.renderSize(c, model.project, short: p.short) }
 }
