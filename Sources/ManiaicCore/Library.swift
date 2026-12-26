@@ -23,7 +23,20 @@ public enum Library {
     /// Just enough of a project file to show a card.
     private struct Peek: Decodable {
         struct C: Decodable { let id: UUID; let path: String; let hasVideo: Bool }
-        struct S: Decodable { let source: UUID; let start, end: Double; let speed, freeze, rampTo: Double? }
+        struct S: Decodable {
+            let source: UUID; let start, end: Double; let speed, freeze, rampTo: Double?
+            var held: Double? { (freeze ?? 0) > 0 ? freeze : nil }
+            /// Seconds it lasts in the cut.
+            var length: Double {
+                if let held { return held }
+                let v = speed ?? 1, average = rampTo.map { ($0 + v) / 2 } ?? v
+                return (end - start) / average
+            }
+            func piece(_ path: String) -> Piece {
+                let v = speed ?? 1
+                return Piece(path: path, start: start, length: held ?? (end - start) / v, speed: held == nil ? v : 0)
+            }
+        }
         struct K: Decodable { let kind: String; let segments: [S]; let canvas: Canvas? }
         let clips: [C]; let cuts: [K]
     }
@@ -36,9 +49,9 @@ public enum Library {
         return urls.filter { isProject($0) && seen.insert($0.standardizedFileURL.path).inserted }.compactMap { u in
             guard let d = try? Data(contentsOf: u), let p = try? JSONDecoder().decode(Peek.self, from: d) else { return nil }
             let c = p.cuts.first { $0.kind == "story" } ?? p.cuts.first
-            let len = c?.segments.reduce(0.0) { sum, s in let v = s.speed ?? 1; return sum + ((s.freeze ?? 0) > 0 ? s.freeze! : (s.end - s.start) / (s.rampTo.map { ($0 + v) / 2 } ?? v)) } ?? 0
+            let len = c?.segments.reduce(0.0) { $0 + $1.length } ?? 0
             let paths = Dictionary(p.clips.filter(\.hasVideo).map { ($0.id, $0.path) }) { a, _ in a }
-            let pieces = (c?.segments ?? []).prefix(400).compactMap { s in paths[s.source].map { Piece(path: $0, start: s.start, length: (s.freeze ?? 0) > 0 ? s.freeze! : (s.end - s.start) / (s.speed ?? 1), speed: (s.freeze ?? 0) > 0 ? 0 : s.speed ?? 1) } }
+            let pieces = (c?.segments ?? []).prefix(400).compactMap { s in paths[s.source].map(s.piece) }
             return Entry(url: u, name: u.deletingPathExtension().lastPathComponent, changed: (try? fm.attributesOfItem(atPath: u.path)[.modificationDate] as? Date) ?? .distantPast, seconds: len, shape: c?.canvas?.shape ?? .source, clips: p.clips.count, cuts: p.cuts.filter { $0.kind != "nest" }.count, pieces: pieces, footage: p.clips.first { $0.hasVideo }?.path)
         }.sorted { $0.changed > $1.changed }
     }
