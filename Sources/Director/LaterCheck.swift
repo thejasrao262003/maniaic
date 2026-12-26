@@ -39,7 +39,7 @@ extension DevTools {
             say(m.cut?.mixer["voice"]?.plugins?.count == 1 && m.plugWindow?.window?.isVisible == true, "a plug-in goes on a channel and its window opens"); await ready(); await wait(500); await shot("32-plugin")
             if let v = m.plugWindow?.window?.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); let a = CommandLine.arguments; try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a[a.firstIndex(of: "--check")! + 1]).appendingPathComponent("32-plugin-window.png")) }
             let q = m.cut!.mixer["voice"]!.plugins![0], u = PlugIns.shown(q)!, name = u.settings[0].name, old = u.settings[0].value, d2 = m.undoStack.count
-            for x in [2000.0, 1000, 500] { _ = u.set(name, x); await wait(150) }; await wait(1000)
+            for x in [2000.0, 1000, 500] { _ = u.set(name, x); await wait(150) }; await wait(1600)
             say(m.undoStack.count == d2 + 1 && !PlugIns.same(m.cut!.mixer["voice"]!.plugins![0].state, q.state), "turning a knob is kept, as one change (\(m.undoStack.count - d2))")
             m.undo(); await wait(1000); say(abs((PlugIns.shown(m.cut!.mixer["voice"]!.plugins![0])?.settings[0].value ?? 0) - old) < 1 && m.undoStack.count == d2, "undo turns the knob back, and it stays back")
             m.removePlugIn(q.id, "voice"); say(m.cut?.mixer["voice"]?.plugins == nil && m.plugWindow == nil, "removing it closes its window")

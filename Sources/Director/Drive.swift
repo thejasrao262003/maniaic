@@ -57,6 +57,7 @@ import DirectorCore
     private func target(_ p: CGPoint) -> (NSWindow, NSPoint)? {
         guard let w = win else { return nil }
         let s = NSPoint(x: w.frame.minX + p.x, y: w.frame.maxY - p.y)
+        if let t = w.attachedSheet, t.frame.contains(s) { return (t, t.convertPoint(fromScreen: s)) }
         let front = NSApp.orderedWindows.first { $0.isVisible && $0.frame.contains(s) && !$0.ignoresMouseEvents && $0.alphaValue > 0.1 } ?? w
         return (front, front.convertPoint(fromScreen: s))
     }
@@ -226,6 +227,13 @@ import DirectorCore
         // AppKit hands posted keys to the window it thinks is in front, which is never a sheet here, so a sheet gets its typing directly.
         let sheet = w?.sheetParent != nil ? w : nil
         if let sheet, k == "a", f == .command { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: sheet.firstResponder, from: nil); return }
+        // macOS gives typed text only to the app that's really in front, so the words go straight in.
+        if let t = w?.firstResponder as? NSTextView, t.isEditable, f.subtracting(.shift).isEmpty {
+            let does: [String: Selector] = ["return": #selector(NSResponder.insertNewline(_:)), "delete": #selector(NSResponder.deleteBackward(_:)), "esc": #selector(NSResponder.cancelOperation(_:)), "up": #selector(NSResponder.moveUp(_:)), "down": #selector(NSResponder.moveDown(_:)), "tab": #selector(NSResponder.insertTab(_:))]
+            if let d = does[k] { t.doCommand(by: d); return }; if Self.codes[k] == nil { t.insertText(k, replacementRange: NSRange(location: NSNotFound, length: 0)); return }
+            if k == "space" { t.insertText(" ", replacementRange: NSRange(location: NSNotFound, length: 0)); return }
+        }
+        if k == "delete", let v = w?.contentView.flatMap({ DevTools.find(ScriptTextView.self, $0) }), v.selectedRange().length > 0 { v.cutSelection(); return }   // the same as its Delete key, which only reaches it when the app is in front
         for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w?.windowNumber ?? 0, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: c) { if let sheet { sheet.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) } } }
     }
 
@@ -304,7 +312,7 @@ import DirectorCore
             self.say("info " + (((try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) }) ?? "{}"))
         }
         case "wins": act { for w in NSApp.windows { self.say("\(type(of: w)) \(w.windowNumber) visible \(w.isVisible) \(w.frame) sheet \(w.sheetParent != nil) alpha \(w.alphaValue)") }; self.say("export \(self.model.showExport) ordered \(NSApp.orderedWindows.map(\.windowNumber))") }
-        case "keys": act { self.say("key \(self.win?.isKeyWindow as Any) main \(self.win?.isMainWindow as Any) active \(NSApp.isActive) movable \(self.win?.isMovableByWindowBackground as Any) front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { "\(type(of: $0))" } ?? "none")") }
+        case "keys": act { self.say("key app=\(NSApp.keyWindow?.title ?? "nil") undo=\(self.model.undoStack.count) \(self.win?.isKeyWindow as Any) main \(self.win?.isMainWindow as Any) active \(NSApp.isActive) movable \(self.win?.isMovableByWindowBackground as Any) front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { String(reflecting: type(of: $0)) } ?? "none")") }
         case "state": act { self.say("state cut=\(self.model.cut?.title ?? "none") len=\(self.model.cut.map { String(format: "%.2f", $0.duration) } ?? "-") at=\(String(format: "%.2f", self.model.clock.time)) selected=\(self.model.selection.count) picking=\(self.model.pickingColour) problem=\(self.model.problem ?? "") banner=\(self.model.banner?.text ?? "")") }
         case "hit": act { guard let (w, q) = self.target(CGPoint(x: n[0], y: n[1])) else { return }; var v = w.contentView?.hitTest(w.contentView!.superview?.convert(q, from: nil) ?? q), l: [String] = []; while let x = v, l.count < 6 { l.append("\(type(of: x)) \(x.frame)"); v = x.superview }; self.say("hit \(type(of: w)) \(l.joined(separator: " < "))") }
         case "quit": act { exit(0) }
@@ -324,8 +332,8 @@ final class Film: @unchecked Sendable {
     @MainActor init?(_ w: NSWindow, _ p: AVPlayer, _ url: URL, _ c: CGPoint) {
         self.w = w; player = p; spot = c; self.url = url; try? FileManager.default.removeItem(at: url)
         guard let wr = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
-        writer = wr; let s = CGSize(width: 1920, height: (1920 * w.frame.height / w.frame.width / 2).rounded() * 2); size = s
-        input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: s.width, AVVideoHeightKey: s.height, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 14_000_000]])
+        writer = wr; let k = w.backingScaleFactor, s = CGSize(width: (w.frame.width * k / 2).rounded() * 2, height: (w.frame.height * k / 2).rounded() * 2); size = s   // every pixel of the window
+        input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: s.width, AVVideoHeightKey: s.height, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 70_000_000]])
         input.expectsMediaDataInRealTime = true
         pix = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: s.width, kCVPixelBufferHeightKey as String: s.height])
         writer.add(input); writer.startWriting(); writer.startSession(atSourceTime: .zero)
@@ -386,10 +394,10 @@ final class Film: @unchecked Sendable {
         }
         // Pointer, with a ring that spreads when it clicks
         let p = CGPoint(x: ox + c.x * k, y: size.height - oy - c.y * k)
-        if since < 0.45 { let u = since / 0.45, r = 8 + 26 * u; g.setStrokeColor(CGColor(red: 1, green: 0.72, blue: 0.3, alpha: 1 - u)); g.setLineWidth(4); g.strokeEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)) }
-        let a = CGMutablePath(); a.addLines(between: [(0, 0), (0, -27), (6.2, -21.4), (10.4, -31), (15, -29), (10.8, -19.6), (19, -19)].map { CGPoint(x: p.x + $0.0, y: p.y + $0.1) }); a.closeSubpath()
+        if since < 0.45 { let u = since / 0.45, r = (8 + 26 * u) * k / 1.33; g.setStrokeColor(CGColor(red: 1, green: 0.72, blue: 0.3, alpha: 1 - u)); g.setLineWidth(3 * k); g.strokeEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)) }
+        let a = CGMutablePath(); a.addLines(between: [(0, 0), (0, -27), (6.2, -21.4), (10.4, -31), (15, -29), (10.8, -19.6), (19, -19)].map { CGPoint(x: p.x + $0.0 * k / 1.33, y: p.y + $0.1 * k / 1.33) }); a.closeSubpath()
         g.setShadow(offset: CGSize(width: 0, height: -2), blur: 5, color: CGColor(gray: 0, alpha: 0.6)); g.addPath(a); g.setFillColor(CGColor(gray: 0, alpha: 1)); g.fillPath(); g.setShadow(offset: .zero, blur: 0)
-        g.addPath(a); g.setStrokeColor(CGColor(gray: 1, alpha: 1)); g.setLineWidth(2.2); g.setLineJoin(.round); g.strokePath()
+        g.addPath(a); g.setStrokeColor(CGColor(gray: 1, alpha: 1)); g.setLineWidth(1.6 * k); g.setLineJoin(.round); g.strokePath()
     }
     @MainActor static func picture(_ w: NSWindow, _ p: AVPlayer, _ c: CGPoint) -> CGImage? {
         let g = CGContext(data: nil, width: Int(w.frame.width), height: Int(w.frame.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
