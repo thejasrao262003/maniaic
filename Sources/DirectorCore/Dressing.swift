@@ -330,6 +330,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var pinned = false
     /// Set when it's switched off: it keeps its place but isn't seen or heard.
     public var off: Bool?
+    /// Another camera's picture, put there by switching cameras.
+    public var angle: Bool?
     public init(id: UUID = UUID(), kind: Kind, source: UUID? = nil, start: Double = 0, at: Double, length: Double, lane: Int = 1) {
         self.id = id; self.kind = kind; self.source = source; self.start = start; self.at = at; self.length = length; self.lane = lane
     }
