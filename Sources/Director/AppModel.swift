@@ -149,7 +149,11 @@ import DirectorCore
         guard !fresh.isEmpty else { return }
         imports += fresh.map { u in Import(url: u, extra: extra || UTType(filenameExtension: u.pathExtension)?.conforms(to: .image) == true, drop: drop) }
         guard importTask == nil else { return }
-        importTask = Task { await runImports(); if !Task.isCancelled { importTask = nil } }
+        importTask = Task {
+            // More may be added while the last cuts are being built.
+            while !Task.isCancelled, imports.contains(where: { $0.error == nil }) { await runImports() }
+            if !Task.isCancelled { importTask = nil }
+        }
     }
 
     private func runImports() async {
@@ -185,7 +189,8 @@ import DirectorCore
         if fileURL == nil, persists { fileURL = Library.place((added[0].name as NSString).deletingPathExtension) }
         let template = setup ?? .talking
         sentences = Script.sentences(project.clips)
-        let onlyNew = !untouched && !project.cuts.isEmpty
+        // Overlays are timed to the pieces under them, such as a camera over a screen recording, so those cuts aren't rebuilt either.
+        let onlyNew = !project.cuts.isEmpty && (!untouched || project.cuts.contains { !$0.items.isEmpty })
         if template == .blank || project.cuts.contains(where: { $0.name == Self.byHand }) {
             let rate = project.rate, new = added.map { Segment(source: $0.id, start: 0, end: rate.snapDown($0.duration)) }
             if let i = project.cuts.firstIndex(where: { $0.name == Self.byHand }) { project.cuts[i].segments += new }
@@ -205,8 +210,11 @@ import DirectorCore
             }
         } else {
             plans = Dictionary(uniqueKeysWithValues: made.map { ($0.kind, $0) })
+            let before = project.cuts
             project.cuts = made.map { p in CutBuilder.build(p, project: project, sentences: sentences, keepID: project.cuts.first { $0.kind == p.kind }?.id) } + project.cuts.filter { $0.kind == .short }
             for i in project.cuts.indices where project.cuts[i].kind != .short {
+                // The template was applied to the first recording's cuts. Later ones keep that.
+                if let was = before.first(where: { $0.id == project.cuts[i].id }) { project.cuts[i].canvas = was.canvas; project.cuts[i].captions = was.captions; project.cuts[i].gainDB = was.gainDB; project.cuts[i].mixer = was.mixer; continue }
                 project.cuts[i].canvas.shape = template.shape
                 if template == .vertical || template == .square { project.cuts[i].captions.on = true; project.cuts[i].captions.size = 0.075; project.cuts[i].captions.height = 0.24 }
             }
