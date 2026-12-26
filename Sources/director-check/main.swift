@@ -15,7 +15,11 @@ if args.count == 3, args[0] == "--edit" {
     do {
         let p = try Project.load(URL(fileURLWithPath: args[1])), cut = p.cuts.first { $0.kind == .story } ?? p.cuts[0], t = Date()
         let server = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("director-mcp")
-        let r = try await Planner.edit(p, cut: cut, request: args[2], server: server) { print("  … \($0)") }
+        let (events, tell) = AsyncStream.makeStream(of: ChatLine.Event.self)
+        let line = try ChatLine(server: server, model: "sonnet", look: false) { tell.yield($0) }
+        try line.send(ChatLine.wrap(args[2], mentions: [], project: p, cut: cut, playhead: 0, selection: [], range: nil), shots: [], project: p, cut: cut.id)
+        var said = ""; wait: for await e in events { switch e { case .step(let s): print("  … \(s)"); case .done(let s): said = s; break wait; case .failed(let s): throw DirectorError(s); case .stopped: break wait; default: break } }
+        let r = (project: try Project.load(line.file), said: said); line.close()
         let after = r.project.cuts.first { $0.id == cut.id }!
         print(String(format: "%.1f s, cut %.2f → %.2f s, %d → %d other items, captions %@", Date().timeIntervalSince(t), cut.duration, after.duration, cut.items.count, after.items.count, after.captions.on ? "on" : "off"))
         for i in after.items { print(String(format: "  %@ at %.2f for %.2f %@", i.kind.rawValue, i.at, i.length, i.title?.text ?? "")) }
