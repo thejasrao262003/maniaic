@@ -136,14 +136,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
             @MainActor func shot(_ name: String) async {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let w = NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible && $0.styleMask.contains(.titled) }), let v = w.contentView?.superview ?? w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { say(false, "window for \(name)"); return }
-                v.cacheDisplay(in: v.bounds, to: r)
-                // Video layers don't draw into a cached picture, so paste in the frame the player is on.
-                if let s = find(PlayerSurface.V.self, v), let img = await frame(model), let g = NSGraphicsContext(bitmapImageRep: r) {
-                    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = g
-                    NSImage(cgImage: img, size: .zero).draw(in: AVMakeRect(aspectRatio: CGSize(width: img.width, height: img.height), insideRect: s.convert(s.bounds, to: nil)))
-                    NSGraphicsContext.restoreGraphicsState()
-                }
+                // Video layers don't draw into a cached picture, so stand a still in for them, under whatever lies on top.
+                var stand: NSImageView?
+                if let s = find(PlayerSurface.V.self, v), let img = await frame(model.watchingSource ? model.sourcePlayer : model.player) { let n = NSImageView(frame: s.bounds); n.image = NSImage(cgImage: img, size: .zero); n.imageScaling = .scaleProportionallyUpOrDown; s.addSubview(n); stand = n }
+                v.cacheDisplay(in: v.bounds, to: r); stand?.removeFromSuperview()
                 try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+                // Popovers and sheets are windows of their own.
+                for (n, p) in (w.childWindows ?? []).filter(\.isVisible).enumerated() { if let v = p.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name)-pop\(n).png")) } }
+                if let v = w.attachedSheet?.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name)-sheet.png")) }
             }
             func wait(_ ms: Int = 150) async { try? await Task.sleep(for: .milliseconds(ms)) }
             func ready() async { for _ in 0..<80 { await wait(50); if model.player.currentItem?.status == .readyToPlay { return } } }
@@ -157,6 +157,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             say(model.problem == nil, "no problem shown: \(model.problem ?? "none")")
             guard let start = model.cut else { exit(1) }
             await ready(); say(model.player.currentItem?.status == .readyToPlay, "preview is ready to play")
+            if ProcessInfo.processInfo.environment["DIRECTOR_PART"] == "3" { await editing(model, say, shot); say(model.problem == nil, "no problem shown: \(model.problem ?? "none")"); exit(bad == 0 ? 0 : 1) }
             await shot("03-script")
             model.player.volume = 0.0005   // not isMuted: macOS stops feeding a muted player after a second, which empties the meters
             model.togglePlay(); var late = 0; while model.clock.time < 0.05, late < 3000 { await wait(20); late += 20 }
@@ -262,8 +263,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
     static func find<T: NSView>(_ k: T.Type, _ v: NSView) -> T? { (v as? T) ?? v.subviews.lazy.compactMap { find(k, $0) }.first }
 
-    static func frame(_ model: AppModel) async -> CGImage? {
-        guard let i = model.player.currentItem else { return nil }
+    static func frame(_ player: AVPlayer) async -> CGImage? {
+        guard let i = player.currentItem else { return nil }
         let g = AVAssetImageGenerator(asset: i.asset); g.appliesPreferredTrackTransform = true; g.videoComposition = i.videoComposition
         g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
         return try? await g.image(at: i.currentTime()).image
