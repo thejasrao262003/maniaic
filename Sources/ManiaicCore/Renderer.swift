@@ -34,14 +34,28 @@ final class Show: @unchecked Sendable {
     var clear = false
 }
 
-/// A stretch of footage on a track.
-struct Laid: @unchecked Sendable { let track: AVAssetTrack, asset: AVAsset, at: Double, length: Double, from: Double, footage: Double }
+/// A stretch of footage on a track. Until `early`, another frame stands in for the real ones.
+struct Laid: @unchecked Sendable { let track: AVAssetTrack, asset: AVAsset, at: Double, length: Double, from: Double, footage: Double, early: Double }
+
+extension AVAssetTrack {
+    /// How long after `t` the keyframe comes that the frame at `t` is stored behind. Zero for most frames.
+    /// In HEVC with an open GOP, the last frames before a keyframe are stored after it, and need frames from before it.
+    func lead(at t: CMTime) -> CMTime {
+        let shown = samplePresentationTime(forTrackTime: t) + CMTime(value: 1, timescale: 1000)
+        guard canProvideSampleCursors, shown.isNumeric, let c = makeSampleCursor(presentationTimeStamp: shown) else { return .zero }
+        for _ in 0..<17 {   // no more frames than that can be stored out of order
+            if c.currentSampleSyncInfo.sampleIsFullSync.boolValue { return c.presentationTimeStamp > shown ? c.presentationTimeStamp - shown + CMTime(value: 1, timescale: 1000) : .zero }
+            if c.stepInDecodeOrder(byCount: -1) != -1 { break }
+        }
+        return .zero
+    }
+}
 
 extension Show {
     /// A frame macOS didn't deliver. In HEVC the frames just after a keyframe can need the ones before it, and a clip that starts there would open on black.
     /// Decoding from half a second earlier gives them.
-    func missing(_ id: CMPersistentTrackID, at t: Double) -> CVPixelBuffer? {
-        guard let l = laid[id]?.last(where: { t >= $0.at - 1e-4 && t < $0.at + $0.length - 1e-4 }) else { return nil }
+    func missing(_ id: CMPersistentTrackID, at t: Double, early: Bool = false) -> CVPixelBuffer? {
+        guard let l = laid[id]?.last(where: { t >= $0.at - 1e-4 && t < $0.at + $0.length - 1e-4 }), !early || t < l.early - 1e-4 else { return nil }
         return Rescue.shared.frame(l, l.from + (t - l.at) * l.footage / max(l.length, 1e-9))
     }
 }
@@ -57,7 +71,8 @@ final class Rescue: @unchecked Sendable {
         guard let r = try? AVAssetReader(asset: l.asset) else { return nil }
         let o = AVAssetReaderTrackOutput(track: l.track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: deep ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferMetalCompatibilityKey as String: true])
         o.alwaysCopiesSampleData = false; guard r.canAdd(o) else { return nil }; r.add(o)
-        let begin = max(0, want - 0.5); r.timeRange = CMTimeRange(start: CMTime(seconds: begin, preferredTimescale: 60000), end: CMTime(seconds: want + 0.2, preferredTimescale: 60000)); guard r.startReading() else { return nil }
+        var begin = CMTime(seconds: max(0, want - 0.5), preferredTimescale: 60000); begin = begin + l.track.lead(at: begin)
+        r.timeRange = CMTimeRange(start: begin, end: CMTime(seconds: want + 0.2, preferredTimescale: 60000)); guard r.startReading() else { return nil }
         var run: [(Double, CVPixelBuffer)] = []
         while let b = o.copyNextSampleBuffer() { if let p = CMSampleBufferGetImageBuffer(b) { run.append((CMSampleBufferGetPresentationTimeStamp(b).seconds, p)) } }
         let first = max(0, (run.lastIndex { $0.0 <= want + 1e-3 } ?? 0))
@@ -105,11 +120,16 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                 if lock.withLock({ stopped }) != ticket { r.finishCancelledRequest(); return }
                 guard let d = r.videoCompositionInstruction as? Direction, let out = r.renderContext.newPixelBuffer() else { r.finish(with: ManiaicError("Couldn't draw this frame.")); return }
                 let size = r.renderContext.size
-                let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { (r.sourceFrame(byTrackID: $0) ?? d.show.missing($0, at: r.compositionTime.seconds)).map { Self.read($0, wide: self.wide) } }
+                let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { self.footage($0, r, d.show).map { Self.read($0, wide: self.wide) } }
                 finish(img, out, size)
                 r.finish(withComposedVideoFrame: out)
             }
         }
+    }
+
+    private func footage(_ id: CMPersistentTrackID, _ r: AVAsynchronousVideoCompositionRequest, _ show: Show) -> CVPixelBuffer? {
+        let t = r.compositionTime.seconds
+        return show.missing(id, at: t, early: true) ?? r.sourceFrame(byTrackID: id) ?? show.missing(id, at: t)
     }
 
     /// Draws the picture and says how its colours are stored.

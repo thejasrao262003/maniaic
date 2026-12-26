@@ -71,7 +71,8 @@ public enum Compositor {
         return rate.snapDown(min(t.duration / 2, cut.segments[i].length / 2, cut.segments[i - 1].length / 2))
     }
 
-    public static func build(_ cut: Cut, project: Project, cache: MediaCache, videoless: Bool = false, short: Double? = nil, meters: Meters? = nil, proxies: Bool = false, clear: Bool = false) async throws -> Playable {
+    /// `from` is where reading will start, when it isn't the beginning.
+    public static func build(_ cut: Cut, project: Project, cache: MediaCache, videoless: Bool = false, short: Double? = nil, meters: Meters? = nil, proxies: Bool = false, clear: Bool = false, from entry: Double = 0) async throws -> Playable {
         let key = layoutKey(cut.visible, project), project = try await Nests.ready(project, for: cut.visible, cache: cache)
         let comp = AVMutableComposition(), rate = project.rate, cut = cut.visible
         let scale = CMTimeScale(rate.num * 20)
@@ -96,9 +97,28 @@ public enum Compositor {
         func lay(_ src: AVAssetTrack, _ avail: CMTimeRange, from: Double, footage: Double, at: Double, length: Double, on t: AVMutableCompositionTrack, hold: Bool) throws {
             let limit = time(layout.total), begin = time(at), len = min(time(length), limit - begin)
             guard len > .zero else { return }
-            func put(_ r: CMTimeRange, at: CMTime, over d: CMTime) throws {
+            func insert(_ r: CMTimeRange, at: CMTime, over d: CMTime) throws {
                 try t.insertTimeRange(r, of: src, at: at); if r.duration != d { t.scaleTimeRange(CMTimeRange(start: at, duration: r.duration), toDuration: d) }
-                if t.mediaType == .video, let a = src.asset { layout.laid[t.trackID, default: []].append(Laid(track: src, asset: a, at: at.seconds, length: d.seconds, from: r.start.seconds, footage: r.duration.seconds)) }
+            }
+            func put(_ r: CMTimeRange, at: CMTime, over d: CMTime) throws {
+                guard t.mediaType == .video, let a = src.asset else { try insert(r, at: at, over: d); return }
+                // Footage can't start on a frame stored behind the keyframe after it: macOS 27 leaves such frames out and macOS 26 waits for them forever.
+                // The keyframe stands in, and the renderer fetches the real ones.
+                let key = r.start + src.lead(at: r.start), into = time(entry) - at; var start = at
+                // Reading that starts part-way is the same as footage that starts there.
+                if into > .zero, into < d {
+                    let half = time(into.seconds * r.duration.seconds / d.seconds)
+                    if half > .zero, half < r.duration, src.lead(at: r.start + half) > .zero {
+                        try put(CMTimeRange(start: r.start, duration: half), at: at, over: into)
+                        try put(CMTimeRange(start: r.start + half, end: r.end), at: at + into, over: d - into); return
+                    }
+                }
+                if key > r.start {
+                    let early = key < r.end ? time((key - r.start).seconds * d.seconds / r.duration.seconds) : d
+                    try insert(CMTimeRange(start: key, duration: min(time(rate.frame), avail.end - key)), at: at, over: early); start = at + early
+                }
+                if start < at + d { try insert(CMTimeRange(start: key, end: r.end), at: start, over: at + d - start) }
+                layout.laid[t.trackID, default: []].append(Laid(track: src, asset: a, at: at.seconds, length: d.seconds, from: r.start.seconds, footage: r.duration.seconds, early: start.seconds))
             }
             let gap = begin - (ends[t.trackID] ?? .zero)
             if gap > .zero { t.insertEmptyTimeRange(CMTimeRange(start: ends[t.trackID] ?? .zero, duration: gap)) }
