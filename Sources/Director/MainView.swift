@@ -202,6 +202,7 @@ struct CorrectSheet: View {
 struct Transport: View {
     @ObservedObject var model: AppModel
     @ObservedObject var clock: PlayClock
+    @ViewState private var narrow = false
     var body: some View {
         ZStack {
             HStack { TimeField(model: model, clock: clock); if let x = model.range { Text("\(String(format: "%.1f", x.length)) s marked").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.accent.ui).lineLimit(1) }; if model.playing, model.pace != 0, model.pace != 1 { Text("\(model.pace < 0 ? "◀ " : "")\(Int(abs(model.pace)))×").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent.ui) }; Spacer() }
@@ -213,16 +214,22 @@ struct Transport: View {
             }.buttonStyle(IconButton()).font(.system(size: 13))
             HStack(spacing: 4) {
                 Spacer()
-                if model.cut != nil {
+                if model.cut != nil, !narrow {
                     lit("repeat", "Loop (\(Shortcut.name(Shortcut.loop.key)))", model.loop) { model.loop.toggle() }
                     lit("grid", "Guides: thirds and safe areas", model.guides) { model.guides.toggle() }
                     lit(model.bigPicture ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", "Large preview (\(Shortcut.name(Shortcut.big.key)))", model.bigPicture) { model.bigPicture.toggle() }.padding(.trailing, 6)
                 }
-                if let c = model.cut, model.project.clips.contains(where: { $0.hasVideo }) {
+                if narrow, let c = model.cut {
+                    Menu {
+                        Toggle("Loop", isOn: $model.loop); Toggle("Guides", isOn: $model.guides); Toggle("Large preview", isOn: $model.bigPicture)
+                        if model.project.clips.contains(where: { $0.hasVideo }) { Divider(); Menu("Frame shape") { ForEach(Frame.Shape.allCases, id: \.self) { s in Button(s.title) { model.edit("Frame shape") { $0.canvas.shape = s } }.disabled(s == c.canvas.shape) } } }
+                    } label: { Image(systemName: "ellipsis") }.menuStyle(.button).buttonStyle(IconButton(size: 26)).menuIndicator(.hidden).fixedSize().help("Loop, guides, large preview and frame shape").accessibilityLabel("Preview options")
+                }
+                if !narrow, let c = model.cut, model.project.clips.contains(where: { $0.hasVideo }) {
                     Menu(c.canvas.shape == .source ? "Original shape" : c.canvas.shape.rawValue) { ForEach(Frame.Shape.allCases, id: \.self) { s in Button(s.title) { model.edit("Frame shape") { $0.canvas.shape = s } } } }.menuStyle(.button).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.second.ui).fixedSize().help("Frame shape")
                 }
             }
-        }.padding(.horizontal, 16).frame(height: 48)
+        }.padding(.horizontal, 16).frame(height: 48).onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
     }
     private func lit(_ i: String, _ t: String, _ on: Bool, _ go: @escaping () -> Void) -> some View { Button(action: go) { Image(systemName: i).font(.system(size: 12)).foregroundStyle((on ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 26)).help(t).accessibilityLabel(t).accessibilityAddTraits(on ? .isSelected : []) }
 }
