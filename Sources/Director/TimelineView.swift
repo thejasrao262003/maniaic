@@ -492,6 +492,7 @@ final class TimelineNSView: NSView {
         let m = NSMenu(), model = model
         func add(_ t: String, _ f: @escaping () -> Void) { let i = Action(t, f); m.addItem(i) }
         add("Adjust…") { model.side = .adjust }
+        add("Mention in chat") { model.mentionSelection() }
         add("Split at the playhead") { model.splitAtPlayhead() }
         add("Copy") { model.copySelection() }; if model.canPaste { add("Paste at the playhead") { model.paste() } }
         add("Duplicate") { model.duplicate() }
