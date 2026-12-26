@@ -105,10 +105,13 @@ final class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
 
     /// Every colour step, in the order a person would expect: balance, table, wheels and curves, filter, effects.
     static func treat(_ i: CIImage, _ look: Look, at t: Double) -> CIImage {
-        var o = colour(i) { look.value($0, at: t) }
+        var o = look.denoise.map { Grading.quiet(i, $0) } ?? i
+        o = colour(o) { look.value($0, at: t) }
         if let l = look.lut { o = Grading.lut(o, l) }
         if let g = look.grade { o = Grading.grade(o, g) }
-        return effects(filter(o, look.filter), look, at: t)
+        o = filter(o, look.filter)
+        if let p = look.pick { o = Grading.pick(o, p) }
+        return effects(o, look, at: t)
     }
 
     static func blend(_ kind: Transition.Kind, _ a: CIImage, _ b: CIImage, _ k: Double, _ r: CGRect) -> CIImage {

@@ -70,6 +70,10 @@ public struct Look: Codable, Hashable, Sendable {
     public var backdrop: Backdrop?
     /// Steadies shaky footage, 0 to 1.
     public var steady: Double?
+    /// Smooths away grain and speckle, 0 to 1.
+    public var denoise: Double?
+    /// Changes one range of colours and leaves the rest.
+    public var pick: ColourPick?
     public init() {}
 
     public subscript(p: Param) -> Double {
@@ -110,7 +114,7 @@ public struct Look: Codable, Hashable, Sendable {
         }
         return l
     }
-    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil }
+    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil && denoise == nil && pick == nil }
 }
 
 /// A colour table from a .cube file.
@@ -119,6 +123,23 @@ public struct LUT: Codable, Hashable, Sendable {
     public var strength: Double
     public init(_ path: String, strength: Double = 1) { self.path = path; self.strength = min(max(strength, 0), 1) }
     public var name: String { URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent }
+}
+
+/// One range of colours to change, such as a red shirt or the sky.
+public struct ColourPick: Codable, Hashable, Sendable {
+    /// Degrees around the colour wheel: 0 red, 120 green, 240 blue.
+    public var hue = 0.0
+    /// How far either side of the hue it reaches.
+    public var width = 25.0
+    /// Duller colours than this are left alone, which keeps greys and most skin out.
+    public var minSaturation = 0.2
+    public var dark = 0.0, light = 1.0
+    public var soft = 0.4
+    public var turn = 0.0, saturation = 1.0, brightness = 0.0
+    /// Saturation of everything outside the range. 0 leaves only the picked colour in colour.
+    public var rest = 1.0
+    public init(hue: Double = 0) { self.hue = hue }
+    var isPlain: Bool { turn == 0 && saturation == 1 && brightness == 0 && rest == 1 }
 }
 
 /// Colour wheels and curves.

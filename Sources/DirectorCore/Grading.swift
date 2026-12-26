@@ -70,6 +70,46 @@ enum Grading {
         return apply(c, to: i)
     }
 
+    /// Less grain and speckle, frame by frame. Edges stay because the filter follows them.
+    static func quiet(_ i: CIImage, _ k: Double) -> CIImage {
+        guard k > 0 else { return i }
+        let o = i.clampedToExtent().applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.01 + 0.09 * k, "inputSharpness": 0.3])
+        return o.cropped(to: i.extent)
+    }
+
+    static func hsv(_ r: Double, _ g: Double, _ b: Double) -> (h: Double, s: Double, v: Double) {
+        let v = max(r, g, b), d = v - min(r, g, b); guard d > 1e-9 else { return (0, 0, v) }
+        let h = v == r ? (g - b) / d : v == g ? 2 + (b - r) / d : 4 + (r - g) / d
+        return ((h < 0 ? h + 6 : h) * 60, d / v, v)
+    }
+    static func rgb(_ h: Double, _ s: Double, _ v: Double) -> (Double, Double, Double) {
+        let x = (h.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) / 60
+        func f(_ n: Double) -> Double { let k = (n + x).truncatingRemainder(dividingBy: 6); return v - v * s * max(0, min(k, 4 - k, 1)) }
+        return (f(5), f(3), f(1))
+    }
+    /// How much a colour belongs to the range, 0 to 1.
+    static func belongs(_ c: (h: Double, s: Double, v: Double), _ p: ColourPick) -> Double {
+        func step(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 - 2 * t) }
+        let away = abs((c.h - p.hue + 540).truncatingRemainder(dividingBy: 360) - 180), edge = max(1, p.width * p.soft), s = 0.02 + 0.15 * p.soft
+        return step((p.width - away) / edge + 1) * step((c.s - p.minSaturation) / s + 0.5) * (p.dark <= 0 ? 1 : step((c.v - p.dark) / s + 0.5)) * (p.light >= 1 ? 1 : step((p.light - c.v) / s + 0.5))
+    }
+    static func pick(_ i: CIImage, _ p: ColourPick) -> CIImage {
+        if p.isPlain { return i }
+        let key = "p|\(p.hashValue)" as NSString
+        let c = cache.object(forKey: key) ?? {
+            let c = bake(49) { r, g, b in
+                let c = hsv(Double(r), Double(g), Double(b)), w = belongs(c, p)
+                let s = min(1, c.s * (1 + (p.saturation - 1) * w) * (p.rest + (1 - p.rest) * w)), v = min(1, c.v * pow(2, p.brightness * w))
+                let grey = 0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b)
+                // Taking colour out should leave the grey the eye saw, not the brightest channel.
+                let o = rgb(c.h + p.turn * w, s, c.s > 0 && s < c.s ? grey + (v - grey) * s / c.s : v)
+                return (Float(o.0), Float(o.1), Float(o.2))
+            }
+            cache.setObject(c, forKey: key); return c
+        }()
+        return apply(c, to: i)
+    }
+
     /// White where the picture stays.
     static func mask(_ m: Mask, in r: CGRect, move: CGPoint = .zero, scale: Double = 1) -> CIImage {
         let side = min(r.width, r.height), soft = max(0.002, m.feather) * side
