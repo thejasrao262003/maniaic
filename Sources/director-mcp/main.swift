@@ -7,7 +7,7 @@ import Foundation
 
 let args = CommandLine.arguments
 func after(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
-let box = Toolbox(only: after("--only"), cut: after("--cut").flatMap(UUID.init))
+let box = Toolbox(only: after("--only"), cut: after("--cut").flatMap(UUID.init), openCut: after("--open-cut").map { URL(fileURLWithPath: $0) }, look: args.contains("--look"))
 // Frameworks sometimes print. Keep the protocol on its own copy of stdout and send stray prints to stderr.
 let wire = FileHandle(fileDescriptor: dup(STDOUT_FILENO)); dup2(STDERR_FILENO, STDOUT_FILENO)
 

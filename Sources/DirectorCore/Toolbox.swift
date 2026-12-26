@@ -6,12 +6,13 @@ public actor Toolbox {
     public enum Reply: Sendable { case text(String), picture(Data, String) }
     public struct Tool: @unchecked Sendable { public let name: String, about: String, schema: [String: Any], writes: Bool, files: Bool }
 
-    private let only: String?, onlyCut: UUID?
+    private let only: String?, onlyCut: UUID?, openCut: URL?, look: Bool
     private var past: [String: [(before: Data, after: Data)]] = [:]
     private let cache = MediaCache()
 
     /// With `only`, every tool works on that one file and none can read or write others.
-    public init(only: String? = nil, cut: UUID? = nil) { self.only = only; onlyCut = cut }
+    /// `openCut` is a file with the id of the cut the person has open, which tools use unless another is named. `look` adds view_frame.
+    public init(only: String? = nil, cut: UUID? = nil, openCut: URL? = nil, look: Bool = false) { self.only = only; onlyCut = cut; self.openCut = openCut; self.look = look }
 
     // MARK: What there is
 
@@ -130,7 +131,7 @@ public actor Toolbox {
 
     public nonisolated var tools: [Tool] {
         guard only != nil else { return Self.all }
-        return Self.all.filter { !$0.files }.map { t in
+        return Self.all.filter { !$0.files || look && $0.name == "view_frame" }.map { t in
             var sch = t.schema, p = sch["properties"] as? [String: Any] ?? [:]
             p["project"] = nil; if onlyCut != nil { p["cut"] = nil }
             sch["properties"] = p; sch["required"] = (sch["required"] as? [String] ?? []).filter { $0 != "project" }
@@ -202,6 +203,7 @@ public actor Toolbox {
 
     private func index(_ p: Project, _ a: Args) throws -> Int {
         if let onlyCut { guard let i = p.cuts.firstIndex(where: { $0.id == onlyCut }) else { throw DirectorError("That cut is gone.") }; return i }
+        if a.str("cut") == nil, let id = openCut.flatMap({ try? String(contentsOf: $0, encoding: .utf8) }).flatMap(UUID.init), let i = p.cuts.firstIndex(where: { $0.id == id }) { return i }
         let w = (a.str("cut") ?? "story").lowercased()
         guard let i = p.cuts.firstIndex(where: { $0.name?.lowercased() == w }) ?? p.cuts.firstIndex(where: { $0.name == nil && $0.kind.rawValue == w }) else { throw DirectorError("There's no cut called “\(w)”. Cuts: \(p.cuts.map { $0.title.lowercased() }.joined(separator: ", ")).") }
         return i
@@ -514,6 +516,13 @@ public actor Toolbox {
         let touched = c.finish(from: old, moving: !["move", "trim"].contains(name) || c.segments != old.segments)
         if touched, c == old { throw DirectorError("That's on a locked track. Unlock it first with set_track.") }
         p.cuts[i] = c
+        // Whoever edits without seeing the picture should still know where the words ended up.
+        for it in c.items where it.title != nil {
+            if let was = old.items.first(where: { $0.id == it.id }), was.title == it.title, was.look == it.look { continue }
+            guard let r = Swatch.box(it.id, c, p, at: it.at + it.length / 2)?.rect else { continue }
+            let off = [(r.minX < -0.002, "left"), (r.maxX > 1.002, "right"), (r.minY < -0.002, "bottom"), (r.maxY > 1.002, "top")].filter(\.0).map(\.1)
+            said += " Title \(short(it.id)) fills \(f(r.minX)) to \(f(r.maxX)) across and \(f(r.minY)) to \(f(r.maxY)) up the frame (0, 0 is the bottom left)." + (off.isEmpty ? "" : " It runs off the \(off.joined(separator: " and ")) edge, so make it smaller, break the line or move it.")
+        }
         return .text(said + (touched ? " Locked tracks stayed as they were." : ""))
     }
 
