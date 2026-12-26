@@ -50,8 +50,8 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
     override var textContainerOrigin: NSPoint { NSPoint(x: Self.margin, y: 18) }
 
     func refresh() {
-        guard let cut = model.cut else { string = ""; ranges = [:]; kept = [:]; shown = nil; return }
-        if let s = shown, s.0.segments == cut.segments, s.0.removals == cut.removals, s.0.id == cut.id, s.1 == model.sentences, names == model.project.speakerKey { return }
+        guard let cut = model.openCut else { string = ""; ranges = [:]; kept = [:]; shown = nil; return }
+        if let s = shown, s.0.plays(like: cut), s.0.removals == cut.removals, s.0.id == cut.id, s.1 == model.sentences, names == model.project.speakerKey { return }
         let sameCut = shown?.0.id == cut.id
         shown = (cut, model.sentences); names = model.project.speakerKey
         backgroundColor = Theme.card
@@ -131,7 +131,7 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
     }
 
     func textView(_ v: NSTextView, clickedOnLink link: Any, at i: Int) -> Bool {
-        guard let u = link as? URL, let cut = model.cut else { return false }
+        guard let u = link as? URL, let cut = model.openCut else { return false }
         let p = u.absoluteString.dropFirst("director:".count).split(separator: "/")
         guard p.count == 2, let r = cut.removals.first(where: { $0.id.uuidString == p[1] }) else { return false }
         switch p[0] {
@@ -167,7 +167,7 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
         var p = convert(e.locationInWindow, from: nil); p.x -= textContainerOrigin.x; p.y -= textContainerOrigin.y
         let i = lm.characterIndex(for: p, in: tc, fractionOfDistanceBetweenInsertionPoints: nil)
         guard i < st.length, let ref = st.attribute(Self.refKey, at: i, effectiveRange: nil) as? Ref, let w = model.project.clip(ref.clip)?.words[ref.word],
-              let t = model.cut?.timelineTime(source: ref.clip, at: w.span.mid) else { return }
+              let t = model.openCut?.timelineTime(source: ref.clip, at: w.span.mid) else { return }
         model.seek(max(0, t - (w.end - w.start) / 2))
     }
 
@@ -183,7 +183,7 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
         who.addItem(Pick("New name…") { [weak self] in self?.askName(s.clip, s.words) })
         if model.project.clip(s.clip)?.words[s.words].contains(where: { $0.speaker != nil }) == true { who.addItem(Pick("No name") { [weak model] in model?.setSpeaker(nil, s.clip, s.words) }) }
         let w = NSMenuItem(title: "Who's speaking", action: nil, keyEquivalent: ""); w.submenu = who; m.addItem(w)
-        let others = model.project.cuts.filter { $0.id != model.cutID && $0.kind != .short }
+        let others = model.project.cuts.filter { $0.id != model.cutID && $0.kind != .short && $0.kind != .nest }
         if !others.isEmpty { let u = NSMenu(); for c in others { u.addItem(Pick(c.title) { [weak model] in model?.adopt(s.clip, s.words, from: c) }) }; let x = NSMenuItem(title: "Use these lines as cut in", action: nil, keyEquivalent: ""); x.submenu = u; m.addItem(x) }
         m.addItem(.separator())
         m.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: ""))
@@ -204,7 +204,7 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
     @objc private func menuShort() { if let s = selectedWords() { model.makeShort(s.clip, s.words) } }
 
     private func light(_ t: Double) {
-        guard let cut = model.cut, let lm = layoutManager else { return }
+        guard let cut = model.openCut, let lm = layoutManager else { return }
         var now: NSRange?
         if let (i, st) = cut.locate(t), let c = model.project.clip(cut.segments[i].source), let w = c.words.lastIndex(where: { $0.start <= st + 0.02 }) { now = ranges[Ref(clip: c.id, word: w)] }
         guard now != lit else { return }
@@ -222,7 +222,7 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard let cut = model.cut, let lm = layoutManager, let tc = textContainer, let st = textStorage, st.length > 0 else { return }
+        guard let cut = model.openCut, let lm = layoutManager, let tc = textContainer, let st = textStorage, st.length > 0 else { return }
         for s in model.sentences {
             guard let r = ranges[Ref(clip: s.source, word: s.words.lowerBound)], NSMaxRange(r) <= st.length else { continue }
             let g = lm.glyphIndexForCharacter(at: r.location), box = lm.lineFragmentRect(forGlyphAt: g, effectiveRange: nil), y = box.minY + 18
