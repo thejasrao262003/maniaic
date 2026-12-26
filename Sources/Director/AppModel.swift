@@ -47,7 +47,9 @@ import DirectorCore
     @Published var brand = Brand.load()
     @Published var saved = SavedTemplate.all()
     @Published var luts = LUTs.all()
-    @Published var kit: PostKit?
+    @Published var kit: PostKit? { didSet { kitCut = cutID } }
+    /// The cut it was written for.
+    var kitCut: UUID?
     @Published var hits: [Finder.Hit]?
     @Published var ideas: [Finder.Idea]?
     /// The box over the thing to follow, in shares of the frame from the bottom left. Nil when not choosing.
@@ -390,9 +392,10 @@ import DirectorCore
     }
     func trimSelection() { selection.formIntersection((cut?.segments.map(\.id) ?? []) + (cut?.items.map(\.id) ?? [])) }
 
-    func edit(_ name: String, _ f: (inout Cut) -> Void) {
+    /// Work that takes a while names the cut it was started on, since another may be open by the time it ends.
+    func edit(_ name: String, in id: UUID? = nil, _ f: (inout Cut) -> Void) {
         endLive()
-        guard let i = project.cuts.firstIndex(where: { $0.id == cutID }) else { return }
+        guard let i = project.cuts.firstIndex(where: { $0.id == id ?? cutID }) else { return }
         var c = project.cuts[i]; f(&c)
         guard c != project.cuts[i] else { return }
         c.follow(from: project.cuts[i])
@@ -503,8 +506,9 @@ import DirectorCore
         Task {
             working = v == .off ? nil : "Cleaning the voice"; defer { working = nil }
             do {
-                for var c in project.clips where !c.extra && c.hasAudio && v != .off { c.voice = v; _ = try await VoiceCleaner.clean(c) }
-                editClips("Voice cleanup") { cs in for i in cs.indices where !cs[i].extra && cs[i].hasAudio { cs[i].voice = v } }
+                let these = project.clips.filter { !$0.extra && $0.hasAudio }, ids = Set(these.map(\.id))
+                for var c in these where v != .off { c.voice = v; _ = try await VoiceCleaner.clean(c) }
+                editClips("Voice cleanup") { cs in for i in cs.indices where ids.contains(cs[i].id) { cs[i].voice = v } }
             } catch { problem = error.localizedDescription }
         }
     }
@@ -514,7 +518,8 @@ import DirectorCore
             working = "Measuring loudness"; defer { working = nil }
             do {
                 let r = try await Loudness.match(cut, project: project, cache: cache, target: t)
-                edit("Match loudness") { $0.gainDB = r.gainDB }
+                guard project.cuts.contains(where: { $0.id == cut.id }) else { return }
+                edit("Match loudness", in: cut.id) { $0.gainDB = r.gainDB }
                 banner = Banner(text: String(format: "Now about %.1f LUFS.", r.lufs) + (r.limited ? " Louder would distort. Add some compression to Voice in the mixer, then match again." : ""))
             } catch { problem = error.localizedDescription }
         }
@@ -646,7 +651,7 @@ import DirectorCore
     func rebuild() {
         buildTask?.cancel(); endAudition(rebuild: false); built = nil
         guard let cut, !cut.segments.isEmpty || !cut.items.isEmpty else { player.replaceCurrentItem(with: nil); clock.time = 0; playing = false; return }
-        let was = playing, p = project, small = proxies
+        let p = project, small = proxies
         clock.time = min(clock.time, max(0, cut.fullDuration - p.rate.frame))
         buildTask = Task {
             let slow = Task { try? await Task.sleep(for: .milliseconds(700)); if !Task.isCancelled { preparing = true } }

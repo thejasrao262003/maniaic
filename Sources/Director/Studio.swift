@@ -69,20 +69,20 @@ extension AppModel {
         Task {
             if !need.isEmpty {
                 working = "Translating the captions"; defer { working = nil }
-                do { project.translations[lang, default: [:]].merge(try await Translator.onDevice(need, from: from, to: lang)) { $1 } }
+                do { let r = try await Translator.onDevice(need, from: from, to: lang); guard project.cuts.contains(where: { $0.id == c.id }) else { return }; project.translations[lang, default: [:]].merge(r) { $1 } }
                 catch {
                     guard Planner.claudePath() != nil else { problem = error.localizedDescription; return }
-                    banner = Banner(text: error.localizedDescription, action: "Translate with Claude instead") { [weak self] in self?.translateWithClaude(need, lang) }; return
+                    banner = Banner(text: error.localizedDescription, action: "Translate with Claude instead") { [weak self] in self?.translateWithClaude(need, lang, c.id) }; return
                 }
             }
-            edit("Caption language") { $0.captions.language = lang; $0.captions.on = true }; changed()
+            edit("Caption language", in: c.id) { $0.captions.language = lang; $0.captions.on = true }; changed()
         }
     }
-    private func translateWithClaude(_ lines: [String], _ lang: String) {
+    private func translateWithClaude(_ lines: [String], _ lang: String, _ id: UUID) {
         withPermission { [weak self] in guard let self else { return }
             Task {
                 self.working = "Claude is translating the captions"; defer { self.working = nil }
-                do { let r = try await Planner.translate(lines, to: lang); self.project.translations[lang, default: [:]].merge(r) { $1 }; self.edit("Caption language") { $0.captions.language = lang; $0.captions.on = true }; self.changed() } catch { self.problem = error.localizedDescription }
+                do { let r = try await Planner.translate(lines, to: lang); guard self.project.cuts.contains(where: { $0.id == id }) else { return }; self.project.translations[lang, default: [:]].merge(r) { $1 }; self.edit("Caption language", in: id) { $0.captions.language = lang; $0.captions.on = true }; self.changed() } catch { self.problem = error.localizedDescription }
             }
         }
     }
@@ -95,10 +95,11 @@ extension AppModel {
 
     func writePost() {
         sheet = .post
+        if kitCut != cutID { kit = nil }   // written for another cut, with that one's chapter times
         guard kit == nil, let c = cut, !busy else { return }
         let p = project
         withPermission { [weak self] in guard let self else { return }
-            Task { self.working = "Claude is writing titles and chapters"; defer { self.working = nil }; do { self.kit = try await Planner.post(c, p) } catch { self.sheet = nil; self.problem = error.localizedDescription } }
+            Task { self.working = "Claude is writing titles and chapters"; defer { self.working = nil }; do { let k = try await Planner.post(c, p); if self.project.cuts.contains(where: { $0.id == c.id }) { self.kit = k; self.kitCut = c.id } } catch { if self.project.cuts.contains(where: { $0.id == c.id }) { self.sheet = nil; self.problem = error.localizedDescription } } }
         }
     }
     func markChapters() { guard let k = kit else { return }; edit("Chapter markers") { c in for x in k.chapters where !c.markers.contains(where: { abs($0.time - x.time) < 0.05 }) { c.markers.append(Marker(time: x.time, text: x.title)) } } }
@@ -118,10 +119,11 @@ extension AppModel {
     }
     func applyBrand() {
         guard let b = brand else { sheet = .brand; return }
+        guard let id = cut?.id else { return }
         Task {
             var logo: SourceClip?
-            if let l = b.logo { if let have = project.clips.first(where: { $0.path == l }) { logo = have } else if let n = try? await Analysis.analyze(URL(fileURLWithPath: l), extra: true) { project.clips.append(n); thumbs.load(n); logo = n } }
-            let r = project.rate; edit("Brand") { $0.apply(b, logo: logo, rate: r) }
+            if let l = b.logo { if let have = project.clips.first(where: { $0.path == l }) { logo = have } else if let n = try? await Analysis.analyze(URL(fileURLWithPath: l), extra: true), project.cuts.contains(where: { $0.id == id }) { project.clips.append(n); thumbs.load(n); logo = n } }
+            let r = project.rate; edit("Brand", in: id) { $0.apply(b, logo: logo, rate: r) }
         }
     }
     func saveTemplate(_ name: String) { guard let c = cut else { return }; do { try SavedTemplate(name, from: c).save(); saved = SavedTemplate.all(); banner = Banner(text: "Saved the finish of this cut as “\(name)”. It's in the Text tab and on the start screen.") } catch { problem = error.localizedDescription } }
@@ -176,16 +178,17 @@ extension AppModel {
 
     var music: (Item, SourceClip)? { cut?.items.filter { $0.kind == .audio }.max { $0.length < $1.length }.flatMap { i in i.source.flatMap(project.clip).map { (i, $0) } } }
     func beats(every n: Int, marksOnly: Bool) {
-        guard let (m, clip) = music else { banner = Banner(text: "Add music to the timeline first."); return }
+        guard let id = cut?.id, let (m, clip) = music else { banner = Banner(text: "Add music to the timeline first."); return }
         guard !busy else { return }
         Task {
             working = "Finding the beat"; defer { working = nil }
             do {
                 let b = try await Beat.find(clip).enumerated().filter { $0.offset % n == 0 }.map { m.at + ($0.element - m.start) / m.speed }.filter { $0 > m.at && $0 < m.end }
                 guard !b.isEmpty else { banner = Banner(text: "\(clip.name) has no steady beat."); return }
+                guard project.cuts.contains(where: { $0.id == id }) else { return }
                 let r = project.rate, p = project; var moved = 0
-                if marksOnly { edit("Mark beats") { $0.markers += b.map { Marker(time: r.snap($0)) } }; banner = Banner(text: "Marked \(b.count) beats. Clips snap to them.") }
-                else { edit("Cut to the beat") { moved = $0.cutToBeat(b, project: p) }; banner = Banner(text: moved == 0 ? "No joins could reach a beat without clipping a word." : "Moved \(moved) join\(moved == 1 ? "" : "s") onto the beat. Words are never clipped, so some joins stay put.") }
+                if marksOnly { edit("Mark beats", in: id) { $0.markers += b.map { Marker(time: r.snap($0)) } }; banner = Banner(text: "Marked \(b.count) beats. Clips snap to them.") }
+                else { edit("Cut to the beat", in: id) { moved = $0.cutToBeat(b, project: p) }; banner = Banner(text: moved == 0 ? "No joins could reach a beat without clipping a word." : "Moved \(moved) join\(moved == 1 ? "" : "s") onto the beat. Words are never clipped, so some joins stay put.") }
             } catch { problem = error.localizedDescription }
         }
     }
@@ -197,6 +200,7 @@ extension AppModel {
             working = "Finding the beat"; defer { working = nil }
             do {
                 let b = try await Beat.find(m)
+                guard project.clip(m.id) != nil else { return }   // another project may be open by now
                 guard var c = Cut.montage(project.clips.filter { $0.id != m.id }, music: m, beats: b, every: every, project: project) else { problem = "A montage needs some video or pictures, and music longer than a few seconds."; return }
                 if fileURL == nil, persists { fileURL = Library.place((m.name as NSString).deletingPathExtension + " montage") }
                 c.name = "Montage"; var n = 2; while project.cuts.contains(where: { $0.name == c.name }) { c.name = "Montage \(n)"; n += 1 }
@@ -213,7 +217,8 @@ extension AppModel {
             working = "Lining up the cameras by sound"; defer { working = nil }
             let off = await Task.detached { Dictionary(uniqueKeysWithValues: from.compactMap { s in p.clip(s).flatMap { Sync.offset($0, c) }.map { (s, $0) } }) }.value
             guard !off.isEmpty else { problem = "\(c.name) doesn't sound like the same moment, so it can't be lined up."; return }
-            var n = 0; edit("Switch camera") { n = $0.switchCamera(who, to: c, offsets: off, rate: p.rate) }
+            guard project.cuts.contains(where: { $0.id == cut.id }) else { return }
+            var n = 0; edit("Switch camera", in: cut.id) { n = $0.switchCamera(who, to: c, offsets: off, rate: p.rate) }
             banner = Banner(text: n > 0 ? "Showing \(c.name) over \(n) clip\(n == 1 ? "" : "s"), in time with the sound." : "\(c.name) wasn't recording during those clips.")
         }
     }
@@ -230,7 +235,7 @@ extension AppModel {
             working = "Measuring the shake"; defer { working = nil }
             do {
                 for (c, s) in work where c.hasVideo { try await Steadier.prepare(c, s) { f in Task { @MainActor [weak self] in if self?.working?.hasPrefix("Measuring") == true { self?.working = "Measuring the shake, \(Int(f * 100))%" } } } }
-                edit("Stabilise") { c in
+                edit("Stabilise", in: cut.id) { c in
                     for i in c.segments.indices where ids.contains(c.segments[i].id) { c.segments[i].look.steady = v }
                     for i in c.items.indices where ids.contains(c.items[i].id) { c.items[i].look.steady = v }
                 }
@@ -246,7 +251,7 @@ extension AppModel {
             working = "Following it"; defer { working = nil }
             do {
                 let path = try await Tracker.follow(box, in: under, project: p, cache: cache, from: from, to: to) { f in Task { @MainActor [weak self] in if self?.working?.hasPrefix("Following") == true { self?.working = "Following it, \(Int(f * 100))%" } } }
-                edit("Follow") { c in if let i = c.items.firstIndex(where: { $0.id == it.id }) { c.items[i].ride(path) } }
+                edit("Follow", in: cut.id) { c in if let i = c.items.firstIndex(where: { $0.id == it.id }) { c.items[i].ride(path) } }
                 if let l = path.last, l.time < to - 0.3 { banner = Banner(text: "Followed it until \(Director.clock(l.time, tenths: true)), then lost it. Move there and follow again if needed.") }
             } catch { problem = error.localizedDescription }
         }
