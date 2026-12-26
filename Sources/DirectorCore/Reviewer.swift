@@ -7,7 +7,7 @@ public enum Reviewer {
         let p = cut.placed, rate = project.rate
         for x in p {
             let s = x.segment
-            guard let c = project.clip(s.source), s.freeze == 0, !s.muted else { continue }
+            guard let c = project.clip(s.source), s.freeze == 0, !s.muted, !s.off else { continue }
             if s.length < 0.4, p.count > 1 { notes.append(ReviewNote(kind: .shortClip, time: x.at, text: String(format: "This piece is only %.1f s long, so it may flash by.", s.length))) }
             for (edge, isHead) in [(s.start, true), (s.end, false)] {
                 // A piece that runs straight into the next one has no joint to check.

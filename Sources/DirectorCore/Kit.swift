@@ -108,7 +108,7 @@ public struct Shelf: Codable, Hashable, Sendable {
 extension Exporter {
     /// OpenTimelineIO, an open format that many editors and studio tools read.
     public static func otio(_ cut: Cut, project: Project, title: String) throws -> String {
-        let r = project.rate, fps = r.fps
+        let r = project.rate, fps = r.fps, cut = cut.visible
         func time(_ s: Double, _ rate: Double) -> [String: Any] { ["OTIO_SCHEMA": "RationalTime.1", "rate": rate, "value": (s * rate).rounded()] }
         func range(_ a: Double, _ d: Double, _ rate: Double) -> [String: Any] { ["OTIO_SCHEMA": "TimeRange.1", "start_time": time(a, rate), "duration": time(d, rate)] }
         func gap(_ d: Double) -> [String: Any] { ["OTIO_SCHEMA": "Gap.1", "name": "", "source_range": range(0, d, fps), "effects": [], "markers": [], "metadata": [:] as [String: Any]] }
@@ -124,6 +124,7 @@ extension Exporter {
         var v: [[String: Any]] = [], a: [[String: Any]] = []
         for s in cut.segments {
             guard let c = project.clip(s.source) else { continue }
+            if s.off || c.isSolid { v.append(gap(s.length)); a.append(gap(s.length)); continue }
             let speed = (s.rampTo.map { ($0 + s.speed) / 2 } ?? s.speed) * (s.reversed ? -1 : 1), k = clip(c, s.start, s.length, speed: speed, freeze: s.freeze > 0)
             v.append(c.hasVideo ? k : gap(s.length)); a.append(c.hasAudio && !s.muted && s.freeze == 0 ? k : gap(s.length))
         }
