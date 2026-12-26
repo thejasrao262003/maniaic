@@ -1,0 +1,110 @@
+import AppKit
+import CoreImage
+
+public struct CaptionLine: Sendable { public var words: [Word]; public var start: Double; public var end: Double }
+
+public enum CaptionMaker {
+    /// The cut's words, a sentence at a time.
+    public static func sentences(_ cut: Cut, project: Project) -> [[Word]] {
+        var out: [[Word]] = [], cur: [Word] = []
+        for (w, _) in cut.spokenWords(project) where !w.text.isEmpty {
+            if let l = cur.last, l.text.last.map({ ".?!。？！।".contains($0) }) ?? false || w.start - l.end > 1.2 { out.append(cur); cur = [] }
+            cur.append(w)
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
+    }
+    static func join(_ w: [Word]) -> String { w.map(\.text).joined(separator: " ") }
+
+    /// Lines in another language. Each sentence keeps its own time, shared out by length. Sentences without a translation stay as spoken.
+    static func translated(_ cut: Cut, project: Project, language: String, maxCharacters: Int) -> [Word] {
+        let book = project.translations[language] ?? [:]
+        return sentences(cut, project: project).flatMap { s -> [Word] in
+            guard let t = book[join(s)] else { return s }
+            // Languages without spaces are cut into short runs.
+            let spaced = t.contains(" ") || t.count < 8
+            var w = spaced ? t.split(separator: " ").map(String.init) : stride(from: 0, to: t.count, by: 4).map { i in let a = t.index(t.startIndex, offsetBy: i); return String(t[a..<(t.index(a, offsetBy: 4, limitedBy: t.endIndex) ?? t.endIndex)]) }
+            w = w.filter { !$0.isEmpty }; let n = Double(w.reduce(0) { $0 + $1.count + 1 }), from = s[0].start, len = s.last!.end - from
+            var at = 0.0
+            return w.map { x in defer { at += Double(x.count + 1) }; return Word(x, from + len * at / n, from + len * (at + Double(x.count + 1)) / n) }
+        }
+    }
+
+    /// Groups the cut's words into short lines that never run across a sentence or a join in thought.
+    public static func lines(_ cut: Cut, project: Project, maxCharacters: Int) -> [CaptionLine] {
+        var out: [[Word]] = [], cur: [Word] = []
+        let words = cut.captions.language.map { translated(cut, project: project, language: $0, maxCharacters: maxCharacters) } ?? cut.spokenWords(project).map(\.word).filter { !$0.text.isEmpty }
+        for w in words {
+            if let l = cur.last, l.text.last.map({ ".?!。？！।".contains($0) }) ?? false || w.start - l.end > 0.9 || l.speaker != w.speaker || cur.map(\.text.count).reduce(cur.count, +) + w.text.count > maxCharacters { out.append(cur); cur = [] }
+            cur.append(w)
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out.enumerated().map { i, l in
+            let next = i + 1 < out.count ? out[i + 1][0].start : .infinity
+            return CaptionLine(words: l, start: l[0].start, end: min(next, l.last!.end + 0.25))
+        }
+    }
+}
+
+/// Draws titles and captions once and keeps the pictures.
+enum TextPainter {
+    private static let cache: NSCache<NSString, CIImage> = { let c = NSCache<NSString, CIImage>(); c.countLimit = 400; return c }()
+
+    static func font(_ name: String, _ size: Double) -> NSFont { NSFont(name: name, size: size) ?? NSFont(name: name.replacingOccurrences(of: " ", with: ""), size: size) ?? NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: size) ?? .systemFont(ofSize: size, weight: .semibold) }
+    static func color(_ hex: String) -> NSColor { let c = RGBA(hex); return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a) }
+
+    /// `shown` hides every letter after that many, without moving the rest.
+    static func title(_ t: TitleText, canvas: CGSize, shown: Int? = nil) -> CIImage {
+        let key = "t|\(t.hashValue)|\(canvas)|\(shown ?? -1)" as NSString
+        if let i = cache.object(forKey: key) { return i }
+        let size = max(6, t.size * min(canvas.width, canvas.height)), st = NSMutableParagraphStyle()
+        st.alignment = t.align == .left ? .left : t.align == .right ? .right : .center; st.lineHeightMultiple = 0.98
+        let a = NSAttributedString(string: t.text.isEmpty ? " " : t.text, attributes: [.font: font(t.font, size), .foregroundColor: color(t.color), .paragraphStyle: st])
+        let i = draw(a, maxWidth: canvas.width * 0.86, pad: size * (t.box == nil ? 0.35 : 0.42), box: t.box.map(color), radius: size * 0.18, outline: t.outline * size * 0.16, shadow: t.shadow ? size * 0.12 : 0,
+                     bar: t.bar.map(color), barWidth: size * 0.16, hide: shown.map { n in let k = (String(t.text.prefix(n)) as NSString).length; return NSRange(location: k, length: max(0, a.length - k)) })
+        cache.setObject(i, forKey: key); return i
+    }
+
+    static func caption(_ l: CaptionLine, active: Int?, _ c: Captions, canvas: CGSize) -> CIImage {
+        let hot = c.style == .highlight ? active : nil
+        let key = "c|\(l.start)|\(l.words.map(\.text).joined(separator: " "))|\(hot ?? -1)|\(c.hashValue)|\(canvas)" as NSString
+        if let i = cache.object(forKey: key) { return i }
+        let size = max(6, c.size * min(canvas.width, canvas.height)), st = NSMutableParagraphStyle(); st.alignment = .center
+        let f: NSFont = switch c.style { case .clean: font("Avenir Next Demi Bold", size); case .box: font("Avenir Next Demi Bold", size); case .bold, .highlight: font("Avenir Next Heavy", size) }
+        let a = NSMutableAttributedString()
+        for (n, w) in l.words.enumerated() {
+            let s = (n > 0 ? " " : "") + (c.uppercase || c.style == .bold ? w.text.uppercased() : w.text)
+            a.append(NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color(n == hot ? c.accent : c.color), .paragraphStyle: st]))
+        }
+        let i = draw(a, maxWidth: canvas.width * 0.86, pad: size * 0.35, box: c.style == .box ? NSColor(white: 0.05, alpha: 0.78) : nil, radius: size * 0.22,
+                     outline: c.style == .bold || c.style == .highlight ? size * 0.13 : 0, shadow: c.style == .box ? 0 : size * 0.1)
+        cache.setObject(i, forKey: key); return i
+    }
+
+    private static func draw(_ a: NSAttributedString, maxWidth: Double, pad: Double, box: NSColor?, radius: Double, outline: Double, shadow: Double, bar: NSColor? = nil, barWidth: Double = 0, hide: NSRange? = nil) -> CIImage {
+        let a = NSMutableAttributedString(attributedString: a), side = bar == nil ? 0 : barWidth + pad * 0.5
+        if let hide, NSMaxRange(hide) <= a.length { a.addAttribute(.foregroundColor, value: NSColor.clear, range: hide) }
+        let opt: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+        let room = maxWidth - pad * 2 - side, r = a.boundingRect(with: NSSize(width: room, height: 1e5), options: opt)
+        let w = Int(ceil(r.width + pad * 2 + side + 2)), h = Int(ceil(r.height + pad * 2))
+        guard w > 0, h > 0, w < 16000, h < 16000, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return CIImage.empty() }
+        NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        if let box { box.setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: w, height: h), xRadius: radius, yRadius: radius).fill() }
+        if let bar { bar.setFill(); NSRect(x: box == nil ? pad : 0, y: box == nil ? pad : 0, width: barWidth, height: Double(h) - (box == nil ? pad * 2 : 0)).fill() }
+        // Draw in the same width it was measured in. A box cut to the measured size can be a hair too narrow and push a word's last letter onto a new line.
+        let edge = (a.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment, spare = Double(w) - pad * 2 - side - room
+        let area = NSRect(x: pad + side + (edge == .center ? spare / 2 : edge == .right ? spare : 0), y: pad, width: room, height: Double(h) - pad * 2)
+        if shadow > 0 { let s = NSShadow(); s.shadowBlurRadius = shadow; s.shadowOffset = NSSize(width: 0, height: -shadow * 0.35); s.shadowColor = NSColor(white: 0, alpha: 0.65); ctx.saveGState(); s.set(); a.draw(with: area, options: opt); ctx.restoreGState() }
+        if outline > 0 {
+            // Outline first, letters on top, so thick outlines never eat into thin strokes.
+            let o = NSMutableAttributedString(attributedString: a), all = NSRange(location: 0, length: a.length)
+            let pt = (a.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 1
+            o.addAttributes([.strokeColor: NSColor(white: 0.03, alpha: 1), .strokeWidth: outline * 2 / pt * 100, .foregroundColor: NSColor(white: 0.03, alpha: 1)], range: all)
+            if let hide, NSMaxRange(hide) <= o.length { o.addAttributes([.strokeColor: NSColor.clear, .foregroundColor: NSColor.clear], range: hide) }
+            ctx.setLineJoin(.round); o.draw(with: area, options: opt)
+        }
+        a.draw(with: area, options: opt)
+        return ctx.makeImage().map { CIImage(cgImage: $0) } ?? CIImage.empty()
+    }
+}
