@@ -7,7 +7,7 @@ public actor Toolbox {
     public struct Tool: @unchecked Sendable { public let name: String, about: String, schema: [String: Any], writes: Bool, files: Bool }
 
     private let only: String?, onlyCut: UUID?
-    private var past: [String: [Data]] = [:]
+    private var past: [String: [(before: Data, after: Data)]] = [:]
     private let cache = MediaCache()
 
     /// With `only`, every tool works on that one file and none can read or write others.
@@ -145,8 +145,9 @@ public actor Toolbox {
         let url = URL(fileURLWithPath: path)
         if name == "create_project" { return try await create(url, a) }
         if name == "undo" {
-            guard let old = past[path]?.popLast() else { throw DirectorError("Nothing to undo.") }
-            try old.write(to: url, options: .atomic); return .text("Undone.")
+            guard let last = past[path]?.last else { throw DirectorError("Nothing to undo.") }
+            guard (try? Data(contentsOf: url)) == last.after else { throw DirectorError("The project was changed outside these tools since then, so undoing would lose that work. Undo it in Director instead.") }
+            try last.before.write(to: url, options: .atomic); past[path]?.removeLast(); return .text("Undone.")
         }
         guard let before = try? Data(contentsOf: url) else { throw DirectorError("There's no project at \(path).") }
         var p = try Project.load(url)
@@ -155,7 +156,7 @@ public actor Toolbox {
         if tool.writes, p != was {
             if let now = try? Data(contentsOf: url), now != before { throw DirectorError("The project changed while this was running, so nothing was saved. Look again and retry.") }
             try p.save(to: url)
-            past[path, default: []].append(before); if past[path]!.count > 50 { past[path]!.removeFirst() }
+            past[path, default: []].append((before, try Data(contentsOf: url))); if past[path]!.count > 50 { past[path]!.removeFirst() }
         }
         return reply
     }
