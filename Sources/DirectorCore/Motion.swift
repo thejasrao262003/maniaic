@@ -114,7 +114,9 @@ extension Item {
     /// Rides along with tracked movement, using as few position keys as it takes.
     public mutating func ride(_ path: [(time: Double, x: Double, y: Double)]) {
         let x0 = look.value(.x, at: (path.first?.time ?? at) - at), y0 = look.value(.y, at: (path.first?.time ?? at) - at)
-        look.clearKeys(.x); look.clearKeys(.y)
+        // Following again from further on keeps the part already followed.
+        let from = (path.first?.time ?? at) - at - 0.02, before = [Param.x, .y].map { p in (p, (look.keys[p] ?? []).filter { $0.time < from }) }
+        for (p, k) in before { look.clearKeys(p); k.forEach { look.setKey(p, at: $0.time, $0.value) } }
         var kept: [Int] = path.isEmpty ? [] : [0]
         for i in path.indices.dropFirst() { if path[i].time - path[kept.last!].time >= 0.12 || i == path.count - 1 { kept.append(i) } }
         for i in kept { look.setKey(.x, at: path[i].time - at, x0 + path[i].x); look.setKey(.y, at: path[i].time - at, y0 + path[i].y) }
