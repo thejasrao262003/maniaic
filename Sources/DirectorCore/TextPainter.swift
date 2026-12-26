@@ -19,19 +19,28 @@ public enum CaptionMaker {
     /// Lines in another language. Each sentence keeps its own time, shared out by length. Sentences without a translation stay as spoken.
     static func translated(_ cut: Cut, project: Project, language: String, maxCharacters: Int) -> [Word] {
         let book = project.translations[language] ?? [:]
-        return sentences(cut, project: project).flatMap { s -> [Word] in
-            guard let t = book[join(s)] else { return s }
+        return sentences(cut, project: project).flatMap { s -> [Word] in book[join(s)].map { spread($0, s[0].start, s.last!.end) } ?? s }
+    }
+    /// Shares a stretch of time between words by how long they are.
+    static func spread(_ t: String, _ from: Double, _ to: Double) -> [Word] {
             // Languages without spaces are cut into short runs.
             let spaced = t.contains(" ") || t.count < 8
             var w = spaced ? t.split(separator: " ").map(String.init) : stride(from: 0, to: t.count, by: 4).map { i in let a = t.index(t.startIndex, offsetBy: i); return String(t[a..<(t.index(a, offsetBy: 4, limitedBy: t.endIndex) ?? t.endIndex)]) }
-            w = w.filter { !$0.isEmpty }; let n = Double(w.reduce(0) { $0 + $1.count + 1 }), from = s[0].start, len = s.last!.end - from
+            w = w.filter { !$0.isEmpty }; let n = Double(w.reduce(0) { $0 + $1.count + 1 }), len = to - from
             var at = 0.0
             return w.map { x in defer { at += Double(x.count + 1) }; return Word(x, from + len * at / n, from + len * (at + Double(x.count + 1)) / n) }
-        }
     }
 
     /// Groups the cut's words into short lines that never run across a sentence or a join in thought.
     public static func lines(_ cut: Cut, project: Project, maxCharacters: Int) -> [CaptionLine] {
+        if let own = cut.captions.lines {
+            let l = own.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.end > $0.start }.sorted { $0.start < $1.start }
+            return l.enumerated().map { i, x in
+                let end = i + 1 < l.count ? min(x.end, l[i + 1].start) : x.end, off = (x.words?.first?.start).map { x.start - $0 } ?? 0
+                if let w = x.words, join(w) == x.text { return CaptionLine(words: w.map { var y = $0; y.start += off; y.end += off; return y }, start: x.start, end: end) }
+                return CaptionLine(words: spread(x.text.replacingOccurrences(of: "\n", with: " "), x.start, x.end), start: x.start, end: end)
+            }
+        }
         var out: [[Word]] = [], cur: [Word] = []
         let words = cut.captions.language.map { translated(cut, project: project, language: $0, maxCharacters: maxCharacters) } ?? cut.spokenWords(project).map(\.word).filter { !$0.text.isEmpty }
         for w in words {
@@ -42,6 +51,21 @@ public enum CaptionMaker {
         return out.enumerated().map { i, l in
             let next = i + 1 < out.count ? out[i + 1][0].start : .infinity
             return CaptionLine(words: l, start: l[0].start, end: min(next, l.last!.end + 0.25))
+        }
+    }
+}
+
+extension CaptionMaker {
+    /// Letters that fit on one caption in this cut's shape.
+    public static func width(_ cut: Cut, _ project: Project) -> Int { let s = Compositor.renderSize(cut, project), r = s.width / s.height; return r < 1 ? 20 : r < 1.2 ? 26 : 40 }
+    /// The captions as they show now, as lines to edit.
+    /// Automatic lines keep the same id for as long as they start at the same moment, so an editor can refer to them.
+    public static func editable(_ cut: Cut, _ project: Project) -> [Subtitle] {
+        if let l = cut.captions.lines { return l }
+        return lines(cut, project: project, maxCharacters: width(cut, project)).map { Subtitle(start: $0.start, end: $0.end, text: join($0.words), words: $0.words) }.enumerated().map { n, s in
+            var s = s; let t = UInt64(max(0, s.start) * 1000)
+            func b(_ v: UInt64, _ k: UInt64) -> UInt8 { UInt8(truncatingIfNeeded: v >> (k * 8)) }
+            let i = UInt64(n); s.id = UUID(uuid: (0xCA, 0x97, b(t, 5), b(t, 4), b(t, 3), b(t, 2), b(t, 1), b(t, 0), b(i, 7), b(i, 6), b(i, 5), b(i, 4), b(i, 3), b(i, 2), b(i, 1), b(i, 0))); return s
         }
     }
 }

@@ -9,7 +9,7 @@ extension Cut {
         return segments.enumerated().map { i, s in defer { t += s.length }; return Placed(index: i, segment: s, at: t) }
     }
     /// Where the whole cut ends, including titles or music that run past the main track.
-    public var fullDuration: Double { max(duration, items.filter { !$0.isSound && $0.kind != .adjust }.map(\.end).max() ?? 0) }
+    public var fullDuration: Double { max(duration, items.filter { !$0.isSound && $0.kind != .adjust && shows($0) }.map(\.end).max() ?? 0) }
 
     public func locate(_ time: Double) -> (index: Int, sourceTime: Double)? {
         var t = 0.0
@@ -307,7 +307,7 @@ extension Cut {
     public func spokenWords(_ project: Project, detached: Bool = true) -> [(word: Word, segment: Int)] {
         var out: [(Word, Int)] = [], t = 0.0
         for (i, s) in segments.enumerated() {
-            if let c = project.clip(s.source), s.freeze == 0, !s.reversed, !s.muted {
+            if let c = project.clip(s.source), s.freeze == 0, !s.reversed, !s.muted, !s.off {
                 let play = soundSpan(i), heard = play == TimeSpan(0, s.length) ? s.span : TimeSpan(s.source(at: play.start), s.source(at: play.end))
                 for w in c.words where heard.contains(w.span.mid) {
                     var x = Word(w.text, t + max(play.start, s.offset(of: w.start)), t + min(play.end, s.offset(of: w.end))); x.heard = w.heard; x.speaker = w.speaker
@@ -316,7 +316,7 @@ extension Cut {
             }
             t += s.length
         }
-        let voices = detached ? items.compactMap { i in i.kind == .audio ? i.source.flatMap(project.clip).flatMap { $0.words.isEmpty ? nil : (i, $0) } : nil } : []
+        let voices = detached ? items.compactMap { i in i.kind == .audio && shows(i) ? i.source.flatMap(project.clip).flatMap { $0.words.isEmpty ? nil : (i, $0) } : nil } : []
         guard !voices.isEmpty else { return out }
         // Where the main track is already talking, its words win.
         let main = out.map(\.0.span), ends = placed.map(\.end)
@@ -366,11 +366,13 @@ extension Cut {
         for sound in [true, false] {
             var done: [Item] = []
             let order = items.indices.filter { items[$0].isSound == sound }.sorted { a, b in
+                if !tracks.isEmpty, isLocked(items[a].track) != isLocked(items[b].track) { return isLocked(items[a].track) }
                 if (items[a].id == keep) != (items[b].id == keep) { return items[a].id == keep }
                 return (items[a].lane, items[a].at) < (items[b].lane, items[b].at)
             }
             for i in order {
-                while done.contains(where: { $0.lane == items[i].lane && $0.at < items[i].end - 1e-6 && items[i].at < $0.end - 1e-6 }) { items[i].lane += 1 }
+                let home = items[i].lane
+                while done.contains(where: { $0.lane == items[i].lane && $0.at < items[i].end - 1e-6 && items[i].at < $0.end - 1e-6 }) || (items[i].lane != home && isLocked(items[i].track)) { items[i].lane += 1 }
                 done.append(items[i])
             }
         }
@@ -399,11 +401,15 @@ extension Cut {
     public mutating func follow(from old: Cut) {
         guard old.segments != segments else { return }
         let was = old.placed, now = placed
+        var lost = false   // set when the moment itself is no longer in the cut
         func map(_ t: Double) -> Double {
+            lost = false
             guard let w = was.last(where: { $0.at <= t + 1e-6 }) else { return t }
             if t >= w.end - 1e-6, w.index == was.count - 1 { return max(0, duration + t - w.end) }
             let st = w.segment.source(at: t - w.at)
             if let n = now.first(where: { $0.segment.id == w.segment.id }) {
+                // Different footage in the same slot: what sat over it keeps its place.
+                if n.segment.source != w.segment.source { lost = true; return n.at + min(t - w.at, n.segment.length) }
                 let o = n.segment.freeze > 0 ? min(t - w.at, n.segment.length) : n.segment.offset(of: st)
                 if o >= -1e-6, o < n.segment.length + 1e-6 { return n.at + o }
             }
@@ -414,8 +420,12 @@ extension Cut {
             if from < next, let n = now[from..<next].first(where: here) { return n.at + n.segment.offset(of: st) }
             // Elsewhere only if that moment played once. Another copy of the same footage is a different moment.
             if !was.contains(where: { $0.index != w.index && here($0) }), let x = timelineTime(source: w.segment.source, at: st) { return x }
+            lost = true
+            // Something was put over it, and nothing around it moved. Then neither does this.
+            let later = was[(w.index + 1)...].lazy.compactMap { l in now.first { $0.segment.id == l.segment.id }.map { ($0.at, l.at) } }.first
+            if later.map({ abs($0.0 - $0.1) < 1e-6 }) ?? (duration >= old.duration - 1e-6) { return t }
             // That moment is gone. Go to whatever now plays where it used to be.
-            for later in was[w.index...].dropFirst() { if let n = now.first(where: { $0.segment.id == later.segment.id }) { return n.at } }
+            if let later { return later.0 }
             return duration
         }
         for i in items.indices where !items[i].pinned {
@@ -423,6 +433,15 @@ extension Cut {
             items[i].at = map(o.at)
         }
         for i in markers.indices { if let o = old.markers.first(where: { $0.id == markers[i].id }), o.time == markers[i].time { markers[i].time = map(o.time) } }
+        if let own = captions.lines, let before = old.captions.lines {
+            // A caption goes when everything it was over has gone, and shrinks when part of it has.
+            captions.lines = own.compactMap { x in
+                guard let o = before.first(where: { $0.id == x.id }), o.start == x.start, o.end == x.end else { return x }
+                let a = map(o.start + 0.02) - 0.02, la = lost, b = map(o.end - 0.02) + 0.02
+                if la, lost { return nil }
+                var n = x; n.start = max(0, a); n.end = min(max(b, a + 0.2), a + (x.end - x.start) * 1.5); return n
+            }
+        }
         settle()
     }
 
@@ -444,7 +463,8 @@ extension Cut {
             let used = Set(c.items.filter { $0.isSound == sound }.map(\.lane)).sorted()
             for i in c.items.indices where c.items[i].isSound == sound { c.items[i].lane = used.firstIndex(of: c.items[i].lane)! + 1 }
         }
-        c.markers = markers.filter { $0.time >= from && $0.time < to }.map { Marker(time: $0.time - from, text: $0.text) }
+        c.markers = markers.filter { $0.time >= from && $0.time < to }.map { var m = $0; m.id = UUID(); m.time -= from; return m }
+        c.captions.lines = captions.lines?.compactMap { x in guard min(x.end, to) - max(x.start, from) > 0.1 else { return nil }; var n = x; n.id = UUID(); n.start = max(x.start, from) - from; n.end = min(x.end, to) - from; if x.start < from || x.end > to { n.words = nil }; return n }
         c.removals = []
         return c
     }

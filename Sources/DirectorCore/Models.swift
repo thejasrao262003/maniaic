@@ -321,7 +321,7 @@ public struct Project: Codable, Hashable, Sendable {
     public static func load(_ url: URL) throws -> Project {
         let p = try JSONDecoder().decode(Project.self, from: Data(contentsOf: url))
         guard p.version == 1 else { throw DirectorError("This project was made with a newer version of Director.") }
-        return p
+        return p.withSolids()
     }
 }
 
