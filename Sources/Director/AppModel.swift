@@ -473,7 +473,11 @@ import DirectorCore
     func setSpeed(_ v: Double) { let ids = targets, r = project.rate; edit("Speed") { c in ids.forEach { c.setSpeed($0, v, rate: r) } } }
     func freezeFrame() { let t = clock.time, r = project.rate; edit("Still frame") { $0.freeze(at: t, for: 2, rate: r) } }
     func duplicate() { var new: Set<UUID> = []; let ids = targets; edit("Duplicate") { new = $0.duplicate(ids) }; selection = new }
-    func detachSound() { let ids = targets; edit("Detach sound") { c in for i in ids { c.detachSound(i) } } }
+    func detachSound() {
+        let ids = targets
+        if cut?.segments.contains(where: { ids.contains($0.id) && $0.rampTo != nil }) == true { banner = Banner(text: "A clip that changes speed can't have its sound detached. Give it one speed first.") }
+        edit("Detach sound") { c in for i in ids { c.detachSound(i) } }
+    }
     func addMarker() { let t = clock.time; edit("Marker") { c in if let i = c.markers.firstIndex(where: { abs($0.time - t) < 0.05 }) { c.markers.remove(at: i) } else { c.markers.append(Marker(time: t)) } } }
     func copySelection() { guard let cut, !selection.isEmpty else { return }; clipboard = (cut.segments.filter { selection.contains($0.id) }, cut.items.filter { selection.contains($0.id) }) }
     var canPaste: Bool { !clipboard.segments.isEmpty || !clipboard.items.isEmpty }

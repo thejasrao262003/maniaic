@@ -362,12 +362,14 @@ extension Cut {
         }
     }
 
-    /// Turns a main clip's sound into its own item, so picture and sound can be edited apart.
+    /// Turns a main clip's sound into its own item, so picture and sound can be edited apart. An item plays at one speed, so a clip that changes speed keeps its sound.
     @discardableResult
     public mutating func detachSound(_ id: UUID) -> UUID? {
-        guard let p = placed.first(where: { $0.segment.id == id }), p.segment.freeze == 0, !p.segment.reversed, !p.segment.muted else { return nil }
-        var a = Item(kind: .audio, source: p.segment.source, start: p.segment.start, at: p.at, length: p.segment.length)
+        guard let p = placed.first(where: { $0.segment.id == id }), p.segment.freeze == 0, p.segment.rampTo == nil, !p.segment.reversed, !p.segment.muted else { return nil }
+        let play = soundSpan(p.index)   // a J or L cut starts or ends it away from the picture
+        var a = Item(kind: .audio, source: p.segment.source, start: p.segment.source(at: play.start), at: p.at + play.start, length: play.length)
         a.volumeDB = p.segment.volumeDB; a.speed = p.segment.speed
+        for k in p.segment.look.shifted(by: play.start).keys[.volume] ?? [] { a.look.setKey(.volume, at: k.time, k.value) }
         segments[p.index].muted = true
         return place(a)
     }
