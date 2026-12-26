@@ -388,6 +388,13 @@ extension Cut {
         return place(a)
     }
 
+    /// This cut without pieces of footage the project no longer has. They would play as black and silence.
+    public func without(missingFrom project: Project) -> Cut {
+        var c = self
+        c.segments.removeAll { project.clip($0.source) == nil }; c.items.removeAll { $0.source.map { project.clip($0) == nil } ?? false }; c.removals.removeAll { project.clip($0.source) == nil }
+        c.follow(from: self); return c
+    }
+
     /// After the main track changed, moves titles, overlays and markers along with the moments they sat on.
     public mutating func follow(from old: Cut) {
         guard old.segments != segments else { return }

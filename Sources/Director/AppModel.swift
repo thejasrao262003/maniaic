@@ -298,11 +298,15 @@ import DirectorCore
 
     func removeClip(_ id: UUID) {
         project.clips.removeAll { $0.id == id }
-        for i in project.cuts.indices { project.cuts[i].segments.removeAll { $0.source == id }; project.cuts[i].removals.removeAll { $0.source == id }; project.cuts[i].items.removeAll { $0.source == id } }
+        for i in project.cuts.indices {
+            let old = project.cuts[i]; var c = old
+            c.segments.removeAll { $0.source == id }; c.removals.removeAll { $0.source == id }; c.items.removeAll { $0.source == id }
+            c.follow(from: old); project.cuts[i] = c
+        }
         if project.clips.isEmpty { project.cuts = []; cutID = nil; untouched = true }
         // Undo snapshots may point at the removed footage.
         undoStack = []; redoStack = []; plans = [:]
-        sentences = Script.sentences(project.clips); changed()
+        sentences = Script.sentences(project.clips); trimSelection(); changed()
     }
 
     func locate(_ id: UUID) {
@@ -483,6 +487,10 @@ import DirectorCore
     var canPaste: Bool { !clipboard.segments.isEmpty || !clipboard.items.isEmpty }
     func paste() {
         guard let cut, canPaste else { return }
+        // Copied pieces may use footage from another project, or footage removed since.
+        let all = self.clipboard, clipboard = (segments: all.segments.filter { project.clip($0.source) != nil }, items: all.items.filter { $0.source.map { project.clip($0) != nil } ?? true })
+        if clipboard.segments.count + clipboard.items.count < all.segments.count + all.items.count { banner = Banner(text: "Some of what you copied uses footage that isn't in this project. Add that footage here first.") }
+        guard !clipboard.segments.isEmpty || !clipboard.items.isEmpty else { return }
         let segs = clipboard.segments.map { s -> Segment in var c = s; c.id = UUID(); return c }, first = clipboard.items.map(\.at).min() ?? 0, t = clock.time
         let its = clipboard.items.map { i -> Item in var c = i; c.id = UUID(); c.at = t + i.at - first; return c }
         let slot = cut.locate(t).map { $0.index + (t - cut.placed[$0.index].at > cut.segments[$0.index].length / 2 ? 1 : 0) } ?? cut.segments.count

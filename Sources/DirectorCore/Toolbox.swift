@@ -249,7 +249,7 @@ public actor Toolbox {
         case "save_version": p.versions.append(Version(String(try a.need("name").prefix(60)), cuts: p.cuts)); return .text("Saved.")
         case "restore_version":
             let n = try a.need("name"); guard let v = p.versions.last(where: { $0.name.lowercased() == n.lowercased() }) else { throw DirectorError("There's no version called “\(n)”. There is: \(p.versions.map(\.name).joined(separator: ", ").ifEmpty("none")).") }
-            if let onlyCut { guard let x = v.cuts.first(where: { $0.id == onlyCut }), let i = p.cuts.firstIndex(where: { $0.id == onlyCut }) else { throw DirectorError("That version doesn't have this cut.") }; p.cuts[i] = x } else { p.cuts = v.cuts }
+            if let onlyCut { guard let x = v.cuts.first(where: { $0.id == onlyCut }), let i = p.cuts.firstIndex(where: { $0.id == onlyCut }) else { throw DirectorError("That version doesn't have this cut.") }; p.cuts[i] = x.without(missingFrom: p) } else { p.cuts = v.cuts.map { $0.without(missingFrom: p) } }
             return .text("Back to “\(v.name)”.")
         default: break
         }

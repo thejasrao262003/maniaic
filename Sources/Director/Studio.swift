@@ -33,7 +33,8 @@ extension AppModel {
 
     func saveVersion(_ name: String) { endLive(); project.versions.append(Version(String(name.prefix(60)), cuts: project.cuts)); changed(); banner = Banner(text: "Saved “\(name)”. Find it under History.") }
     func restore(_ v: Version) {
-        endLive(); push("Go back to \(v.name)"); project.cuts = v.cuts
+        endLive(); push("Go back to \(v.name)"); project.cuts = v.cuts.map { $0.without(missingFrom: project) }
+        if project.cuts != v.cuts { banner = Banner(text: "Some footage in that version has since been removed from the project, so those pieces were left out.") }
         if cut == nil { cutID = project.cuts.first { $0.kind == .story }?.id ?? project.cuts.first?.id }
         trimSelection(); changed()
     }
