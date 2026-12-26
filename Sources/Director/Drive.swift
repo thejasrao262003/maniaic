@@ -67,7 +67,7 @@ import DirectorCore
         func swap(_ c: AnyClass, _ n: String, _ b: Any) { if let m = class_getInstanceMethod(c, Selector((n))) { let i = imp_implementationWithBlock(b); if !class_addMethod(c, Selector((n)), i, method_getTypeEncoding(m)) { method_setImplementation(class_getInstanceMethod(c, Selector((n)))!, i) } } }
         let yes: @convention(block) (AnyObject, AnyObject?) -> Bool = { _, _ in true }
         for c: AnyClass in [NSView.self, NSControl.self, NSTextView.self, NSTextField.self, ScriptTextView.self] { swap(c, "acceptsFirstMouse:", yes) }
-        let front: @convention(block) (AnyObject) -> NSWindow? = { _ in MainActor.assumeIsolated { Driver.live?.front } }
+        let front: @convention(block) (AnyObject) -> NSWindow? = { _ in MainActor.assumeIsolated { Driver.live.flatMap { $0.straight ? nil : $0.front } } }
         let isFront: @convention(block) (NSWindow) -> Bool = { w in MainActor.assumeIsolated { Driver.live?.front === w } }
         let isMain: @convention(block) (NSWindow) -> Bool = { w in MainActor.assumeIsolated { Driver.live?.win === w } }
         let active: @convention(block) (AnyObject) -> Bool = { _ in true }
@@ -201,12 +201,13 @@ import DirectorCore
     private var chosen: [URL]?
     /// Files for the dialog that's about to open. macOS runs its dialogs in another program, which can't be worked from here.
     func answer() -> [URL]? { defer { chosen = nil }; return chosen }
-    private var held: NSWindow?
+    private var held: NSWindow?, presses = 1, straight = false
     private func mouse(_ t: NSEvent.EventType, _ p: CGPoint, count: Int = 1, flags: NSEvent.ModifierFlags = []) {
         guard var (w, q) = target(p) else { return }
         if t == .leftMouseDown || t == .rightMouseDown { held = w } else if let h = held, let m = win { w = h; q = h.convertPoint(fromScreen: NSPoint(x: m.frame.minX + p.x, y: m.frame.maxY - p.y)) }
         if t == .leftMouseUp || t == .rightMouseUp { held = nil }
-        if let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: t == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
+        if t == .leftMouseDown || t == .rightMouseDown { presses += 1 }
+        if let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: presses, clickCount: count, pressure: t == .leftMouseUp ? 0 : 1) { if straight { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) } }
     }
     private func glide(to p: CGPoint, _ sec: Double? = nil, dragging: Bool = false, flags: NSEvent.ModifierFlags = []) {
         var from = CGPoint.zero, t0: Double?, len = 0.0
@@ -238,6 +239,7 @@ import DirectorCore
             let (d, u): (NSEvent.EventType, NSEvent.EventType) = a[0] == "right" ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
             for c in 1...(a[0] == "double" ? 2 : 1) { act { self.film?.press(); self.mouse(d, p, count: c, flags: f); self.mouse(u, p, count: c, flags: f) }; after(0.07) }
             after(0.18)
+        case "straight": act { self.straight = rest == "on" }   // SwiftUI's own gestures need the event given to the window itself, and no made-up key window; everything else needs both
         case "drag":
             glide(to: CGPoint(x: n[0], y: n[1])); after(0.12); act { self.film?.press(); self.mouse(.leftMouseDown, CGPoint(x: n[0], y: n[1]), flags: f) }; after(0.1)
             glide(to: CGPoint(x: n[2], y: n[3]), n.count > 4 ? n[4] : 0.8, dragging: true, flags: f); after(0.1); act { self.mouse(.leftMouseUp, CGPoint(x: n[2], y: n[3]), flags: f) }; after(0.15)
@@ -302,8 +304,9 @@ import DirectorCore
             self.say("info " + (((try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) }) ?? "{}"))
         }
         case "wins": act { for w in NSApp.windows { self.say("\(type(of: w)) \(w.windowNumber) visible \(w.isVisible) \(w.frame) sheet \(w.sheetParent != nil) alpha \(w.alphaValue)") }; self.say("export \(self.model.showExport) ordered \(NSApp.orderedWindows.map(\.windowNumber))") }
-        case "keys": act { self.say("front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { "\(type(of: $0))" } ?? "none")") }
-        case "state": act { self.say("state cut=\(self.model.cut?.title ?? "none") len=\(self.model.cut.map { String(format: "%.2f", $0.duration) } ?? "-") at=\(String(format: "%.2f", self.model.clock.time)) selected=\(self.model.selection.count) problem=\(self.model.problem ?? "") banner=\(self.model.banner?.text ?? "")") }
+        case "keys": act { self.say("key \(self.win?.isKeyWindow as Any) main \(self.win?.isMainWindow as Any) active \(NSApp.isActive) movable \(self.win?.isMovableByWindowBackground as Any) front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { "\(type(of: $0))" } ?? "none")") }
+        case "state": act { self.say("state cut=\(self.model.cut?.title ?? "none") len=\(self.model.cut.map { String(format: "%.2f", $0.duration) } ?? "-") at=\(String(format: "%.2f", self.model.clock.time)) selected=\(self.model.selection.count) picking=\(self.model.pickingColour) problem=\(self.model.problem ?? "") banner=\(self.model.banner?.text ?? "")") }
+        case "hit": act { guard let (w, q) = self.target(CGPoint(x: n[0], y: n[1])) else { return }; var v = w.contentView?.hitTest(w.contentView!.superview?.convert(q, from: nil) ?? q), l: [String] = []; while let x = v, l.count < 6 { l.append("\(type(of: x)) \(x.frame)"); v = x.superview }; self.say("hit \(type(of: w)) \(l.joined(separator: " < "))") }
         case "quit": act { exit(0) }
         default: say("FAIL unknown \(line)")
         }

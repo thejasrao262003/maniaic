@@ -33,7 +33,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 case 53 where model.pickingColour: model.pickingColour = false; return nil
                 case 53 where model.bigPicture: model.bigPicture = false; return nil
                 case 53 where model.watchingSource: model.showCut(); return nil
+                case 53 where model.trail.last != nil && model.cut?.kind == .nest: model.closeNest(); return nil
                 default:
+                    if model.showCameras, !model.watchingSource, let n = e.characters.flatMap({ Int($0) }), n > 0 { if !e.isARepeat { model.show(camera: n - 1) }; return nil }
                     guard let k = e.characters, let s = Shortcut.on(k) else { return e }
                     if !(e.isARepeat && [.play, .back, .forward, .loop, .big, .off, .insert, .overwrite, .onTop, .append].contains(s)) { s.run(model) }
                     return nil
@@ -157,6 +159,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             say(model.problem == nil, "no problem shown: \(model.problem ?? "none")")
             guard let start = model.cut else { exit(1) }
             await ready(); say(model.player.currentItem?.status == .readyToPlay, "preview is ready to play")
+            if ProcessInfo.processInfo.environment["DIRECTOR_PART"] == "4" { await later(model, say, shot); say(model.problem == nil, "no problem shown: \(model.problem ?? "none")"); exit(bad == 0 ? 0 : 1) }
             if ProcessInfo.processInfo.environment["DIRECTOR_PART"] == "3" { await editing(model, say, shot); say(model.problem == nil, "no problem shown: \(model.problem ?? "none")"); exit(bad == 0 ? 0 : 1) }
             await shot("03-script")
             model.player.volume = 0.0005   // not isMuted: macOS stops feeding a muted player after a second, which empties the meters
