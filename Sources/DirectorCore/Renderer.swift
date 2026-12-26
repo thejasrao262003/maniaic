@@ -148,6 +148,8 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         case .zoom:
             func grow(_ i: CIImage, _ s: Double) -> CIImage { i.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: s, y: s).translatedBy(x: -r.midX, y: -r.midY)) }
             return fade(grow(b, 1.25 - 0.25 * e), e).composited(over: grow(a, 1 + 0.35 * e)).composited(over: black)
+        case .flip: return Space.flip(a, b, e, r, over: black)
+        case .cube: return Space.cube(a, b, e, r, over: black)
         }
     }
 
@@ -166,12 +168,15 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         if l.fadeOut > 0, !moves { fade *= min(max((l.length - local) / l.fadeOut, 0), 1) }
         guard fade > 0.001 else { return nil }
 
-        var img: CIImage, words = CGRect.zero
+        var img: CIImage, words = CGRect.zero, lean = (x: v(.tiltX), y: v(.tiltY)), thick = 0.0
         switch l.what {
         case .adjust: return nil
         case .title(let text):
             let m = Moving(text, local, l, canvas); guard m.fade > 0.001 else { return nil }
-            let still = TextPainter.title(text, canvas: canvas, shown: m.shown)
+            // A soft shadow would be drawn again on every slice of the letters.
+            var flat = text; if (text.depth ?? 0) > 0 { flat.shadow = false; flat.depth = nil }
+            let still = TextPainter.title(flat, canvas: canvas, shown: m.shown); lean.y += m.turn
+            thick = (text.depth ?? 0) * text.size * min(canvas.width, canvas.height) * 0.55 * v(.scale)
             words = still.extent; img = m.apply(still); fade *= m.fade
         case .still(let s): img = s.image(at: local)
         case .footage(let id):
@@ -210,14 +215,18 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             }
         }
         let s = k * v(.scale)
+        func tilted(_ i: CIImage) -> CIImage? {
+            guard lean.x != 0 || lean.y != 0 else { return i }
+            return Space.tilt(i, about: CGPoint(x: canvas.width * (0.5 + v(.x)) + dx, y: canvas.height * (0.5 + v(.y)) + dy), x: lean.x, y: lean.y, depth: thick, canvas: canvas)
+        }
         if l.isMain || l.length > 0, look[.blurredBackdrop] > 0, !isText {
             let big = max(canvas.width / box.width, canvas.height / box.height) * 1.1
             let back = img.transformed(by: CGAffineTransform(translationX: canvas.width / 2, y: canvas.height / 2).scaledBy(x: big, y: big).translatedBy(x: -box.midX, y: -box.midY))
                 .clampedToExtent().applyingGaussianBlur(sigma: canvas.height * 0.045 * look[.blurredBackdrop]).cropped(to: CGRect(origin: .zero, size: canvas))
-            let front = img.transformed(by: at(canvas, box, s, v, dx, dy))
+            let front = tilted(img.transformed(by: at(canvas, box, s, v, dx, dy))) ?? CIImage.empty()
             return opacity(front.composited(over: basic(back, brightness: -0.1)), fade)
         }
-        return opacity(img.transformed(by: at(canvas, box, s, v, dx, dy)), fade)
+        return tilted(img.transformed(by: at(canvas, box, s, v, dx, dy))).map { opacity($0, fade) }
     }
 
     private static func at(_ canvas: CGSize, _ box: CGRect, _ s: Double, _ v: (Param) -> Double, _ dx: Double, _ dy: Double) -> CGAffineTransform {
@@ -277,6 +286,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             case .comic: o = mix(o, o.applyingFilter("CIComicEffect"), a)
             case .halftone: o = mix(o, o.applyingFilter("CICMYKHalftone", parameters: ["inputWidth": max(3, h / 160), "inputCenter": CIVector(x: r.midX, y: r.midY)]), a)
             case .greenScreen: o = keyed(o, a)
+            case .snow, .rain, .confetti, .sparks, .dust: o = Particles.over(o, e, a, at: t)
             case .rounded, .blurredBackdrop: break
             }
             o = o.cropped(to: r)
@@ -329,6 +339,8 @@ final class WideRenderer: Renderer, @unchecked Sendable {
 /// Where moving text is on its way in or out.
 struct Moving {
     var shown: Int?, fade = 1.0
+    /// Degrees still to turn, for titles that swing in.
+    var turn = 0.0
     private var kind: TextMotion?, e = 1.0, leaving = false, canvas: CGSize
     init(_ t: TitleText, _ local: Double, _ l: Show.Layer, _ canvas: CGSize) {
         self.canvas = canvas
@@ -343,7 +355,8 @@ struct Moving {
         }
         let inn = min(max(l.fadeIn, 0.45), l.length / 2), out = min(max(l.fadeOut, 0.35), l.length / 2)
         if local < inn { e = max(0, local / inn) } else if local > l.length - out { e = max(0, (l.length - local) / out); leaving = true }
-        fade = k == .wipe ? 1 : min(1, e * (k == .pop ? 3 : 1.6))
+        fade = k == .wipe ? 1 : min(1, e * (k == .pop || k == .turn ? 3 : 1.6))
+        if k == .turn { turn = (leaving ? 1 : -1) * 88 * pow(1 - e, 3) }
     }
     /// Offset, size and reveal, applied around the text's own middle.
     func apply(_ i: CIImage) -> CIImage {
@@ -357,7 +370,7 @@ struct Moving {
             return i.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: max(0.01, s), y: max(0.01, s)).translatedBy(x: -r.midX, y: -r.midY)).composited(over: CIImage(color: .clear).cropped(to: r)).cropped(to: r.insetBy(dx: -r.width * 0.15, dy: -r.height * 0.15))
         case .blur: return i.applyingGaussianBlur(sigma: (1 - out) * canvas.height * 0.03)
         case .wipe: return i.cropped(to: CGRect(x: leaving ? r.maxX - r.width * out : r.minX, y: r.minY, width: max(1, r.width * out), height: r.height)).composited(over: CIImage(color: .clear).cropped(to: r))
-        case .typewriter, .words: return i
+        case .typewriter, .words, .turn: return i
         }
     }
     private func moved(_ i: CIImage, _ r: CGRect, x: Double, y: Double) -> CIImage { i.transformed(by: CGAffineTransform(translationX: x, y: y)) }

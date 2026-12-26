@@ -308,6 +308,13 @@ private struct TransitionArt: View {
             case .slide: g.fill(Path(CGRect(x: s.width * 0.55, y: 0, width: s.width, height: s.height)), with: b); arrow(g, s, 0.72)
             case .push: g.fill(Path(CGRect(x: s.width * 0.5, y: 0, width: s.width, height: s.height)), with: b); arrow(g, s, 0.7); arrow(g, s, 0.2)
             case .wipe: g.fill(Path(CGRect(x: 0, y: 0, width: s.width * 0.45, height: s.height)), with: b)
+            case .flip:
+                func leaf(_ x: Double, _ w: Double, _ d: Double) -> Path { Path { p in p.move(to: CGPoint(x: x, y: s.height * 0.12)); p.addLine(to: CGPoint(x: x + w, y: s.height * (0.12 + d))); p.addLine(to: CGPoint(x: x + w, y: s.height * (0.88 - d))); p.addLine(to: CGPoint(x: x, y: s.height * 0.88)); p.closeSubpath() } }
+                g.fill(Path(r), with: .color(.black)); g.fill(leaf(s.width * 0.34, s.width * 0.32, 0.14), with: b)
+            case .cube:
+                func side(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint) -> Path { Path { p in p.move(to: a); p.addLine(to: b); p.addLine(to: c); p.addLine(to: d); p.closeSubpath() } }
+                let w = s.width, h = s.height; g.fill(Path(r), with: .color(.black))
+                g.fill(side(CGPoint(x: w * 0.12, y: h * 0.24), CGPoint(x: w * 0.5, y: h * 0.08), CGPoint(x: w * 0.5, y: h * 0.92), CGPoint(x: w * 0.12, y: h * 0.76)), with: a); g.fill(side(CGPoint(x: w * 0.5, y: h * 0.08), CGPoint(x: w * 0.88, y: h * 0.24), CGPoint(x: w * 0.88, y: h * 0.76), CGPoint(x: w * 0.5, y: h * 0.92)), with: b)
             case .zoom: g.fill(Path(roundedRect: r.insetBy(dx: s.width * 0.24, dy: s.height * 0.24), cornerRadius: 3), with: b)
             }
         }

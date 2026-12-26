@@ -3,6 +3,8 @@ import Foundation
 /// Everything about how a piece looks and sounds that a person can set or animate, by name.
 public enum Param: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyRepresentable {
     case scale, x, y, rotation, opacity
+    /// Leans the picture back or turns it sideways, with perspective.
+    case tiltX, tiltY
     case cropLeft, cropRight, cropTop, cropBottom
     case exposure, contrast, saturation, warmth, tint, highlights, shadows, sharpness, blur
     case volume
@@ -13,6 +15,7 @@ public enum Param: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyR
         case .scale: 0.05...5
         case .x, .y: -1.5...1.5
         case .rotation: -180...180
+        case .tiltX, .tiltY: -85...85
         case .opacity: 0...1
         case .cropLeft, .cropRight, .cropTop, .cropBottom: 0...0.9
         case .exposure: -3...3
@@ -28,6 +31,8 @@ public enum Param: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyR
         case .x: "Left / right"
         case .y: "Down / up"
         case .scale: "Size"
+        case .tiltX: "Lean back"
+        case .tiltY: "Turn sideways"
         case .cropLeft: "Crop left"
         case .cropRight: "Crop right"
         case .cropTop: "Crop top"
@@ -57,6 +62,8 @@ public enum Filter: String, Codable, CaseIterable, Sendable { case none, mono, w
 /// Effects with one strength from 0 to 1.
 public enum Effect: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyRepresentable {
     case vignette, glow, grain, pixelate, comic, halftone, greenScreen, rounded, blurredBackdrop
+    case snow, rain, confetti, sparks, dust
+    public static let particles: [Effect] = [.snow, .rain, .confetti, .sparks, .dust]
     public var title: String {
         switch self { case .greenScreen: "Green screen"; case .rounded: "Rounded corners"; case .blurredBackdrop: "Blurred backdrop"; case .pixelate: "Pixels"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
     }
@@ -130,7 +137,7 @@ public struct Look: Codable, Hashable, Sendable {
     }
     public enum Part: String, CaseIterable, Sendable { case colour, position, effects
         public var title: String { switch self { case .colour: "Colour"; case .position: "Position and size"; case .effects: "Effects and masks" } }
-        var params: [Param] { switch self { case .colour: [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows]; case .position: [.scale, .x, .y, .rotation, .opacity, .cropLeft, .cropRight, .cropTop, .cropBottom]; case .effects: [.sharpness, .blur] } }
+        var params: [Param] { switch self { case .colour: [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows]; case .position: [.scale, .x, .y, .rotation, .tiltX, .tiltY, .opacity, .cropLeft, .cropRight, .cropTop, .cropBottom]; case .effects: [.sharpness, .blur] } }
     }
     /// Takes over some of another look, and leaves the rest alone.
     public mutating func take(_ parts: Set<Part>, from o: Look) {
@@ -249,7 +256,7 @@ public struct Backdrop: Codable, Hashable, Sendable {
 
 public struct Transition: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case dissolve, black, slide, push, zoom, wipe
+        case dissolve, black, slide, push, zoom, wipe, flip, cube
         public var title: String { self == .black ? "Through black" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
     }
     public var kind: Kind
@@ -277,6 +284,8 @@ public struct TitleText: Codable, Hashable, Sendable {
     public var motion: TextMotion?
     /// A strip of colour down the left edge.
     public var bar: String?
+    /// Thickness of the letters, 0 to 1. Seen once the title is tilted or turned.
+    public var depth: Double?
     public init(_ text: String, style: Style = .headline) {
         self.text = text; self.style = style; color = "#FFFFFF"; align = .center; outline = 0; shadow = true; box = nil
         switch style {
@@ -289,8 +298,8 @@ public struct TitleText: Codable, Hashable, Sendable {
 }
 
 public enum TextMotion: String, Codable, CaseIterable, Sendable {
-    case rise, slide, pop, typewriter, words, blur, wipe
-    public var title: String { self == .words ? "Word by word" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    case rise, slide, pop, typewriter, words, blur, wipe, turn
+    public var title: String { self == .words ? "Word by word" : self == .turn ? "Turn in" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 }
 
 /// Something placed on top of, or alongside, the main track.

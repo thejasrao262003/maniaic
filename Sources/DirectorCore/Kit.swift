@@ -43,9 +43,14 @@ extension Cut {
 /// Titles that come designed: words, look, place and movement together.
 public struct TitleTemplate: Identifiable, Sendable {
     public let id: String, name: String, title: TitleText, x: Double, y: Double, seconds: Double
+    /// How it leans and turns, for titles with depth.
+    var tilt: (x: Double, y: Double, sway: Double) = (0, 0, 0)
     public func item(at: Double, captions: Captions = Captions()) -> Item {
         var i = Item(kind: .title, at: at, length: seconds); i.title = title; i.look[.x] = x
-        i.look[.y] = title.style == .lowerThird ? TitleText.lowerThirdHeight(captions) : y; i.fadeIn = 0.3; i.fadeOut = 0.3; return i
+        i.look[.y] = title.style == .lowerThird ? TitleText.lowerThirdHeight(captions) : y; i.fadeIn = 0.3; i.fadeOut = 0.3
+        i.look[.tiltX] = tilt.x; i.look[.tiltY] = tilt.y
+        if tilt.sway != 0 { i.look.setKey(.tiltY, at: 0, tilt.y - tilt.sway); i.look.setKey(.tiltY, at: seconds, tilt.y + tilt.sway) }
+        return i
     }
     private static func make(_ id: String, _ name: String, _ text: String, _ style: TitleText.Style, _ m: TextMotion, x: Double = 0, y: Double = 0, seconds: Double = 3, _ f: (inout TitleText) -> Void = { _ in }) -> TitleTemplate {
         var t = TitleText(text, style: style); t.motion = m; f(&t); return TitleTemplate(id: id, name: name, title: t, x: x, y: y, seconds: seconds)
@@ -59,6 +64,7 @@ public struct TitleTemplate: Identifiable, Sendable {
         make("chapter", "Chapter", "Part one\nWhere it begins", .plain, .wipe, x: -0.22, y: 0, seconds: 3) { $0.font = "Avenir Next Demi Bold"; $0.size = 0.07; $0.align = .left; $0.bar = "#FFB454" },
         make("label", "Label", "Step 1", .boxed, .pop, x: -0.36, y: 0.38, seconds: 4) { $0.size = 0.05; $0.box = "#FFB454" },
         make("soft", "Soft focus", "Some time later", .plain, .blur, seconds: 3) { $0.font = "Avenir Next Medium"; $0.size = 0.07 },
+        { var t = make("deep", "Solid letters", "BIG NEWS", .headline, .turn, seconds: 3.5) { $0.size = 0.18; $0.color = "#FFD23F"; $0.depth = 0.6; $0.shadow = false }; t.tilt = (-8, -18, 16); return t }(),
         make("end", "End card", "Thanks for watching", .headline, .rise, y: 0.08, seconds: 5) { $0.size = 0.09 }
     ]
 }
