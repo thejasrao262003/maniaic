@@ -161,6 +161,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             say(model.problem == nil, "no problem shown: \(model.problem ?? "none")")
             guard let start = model.cut else { exit(1) }
             await ready(); say(model.player.currentItem?.status == .readyToPlay, "preview is ready to play")
+            if ProcessInfo.processInfo.environment["DIRECTOR_PART"] == "5" { await chatting(model, say, shot); say(model.problem == nil, "no problem shown: \(model.problem ?? "none")"); exit(bad == 0 ? 0 : 1) }
             if ProcessInfo.processInfo.environment["DIRECTOR_PART"] == "4" { await later(model, say, shot); say(model.problem == nil, "no problem shown: \(model.problem ?? "none")"); exit(bad == 0 ? 0 : 1) }
             if ProcessInfo.processInfo.environment["DIRECTOR_PART"] == "3" { await editing(model, say, shot); say(model.problem == nil, "no problem shown: \(model.problem ?? "none")"); exit(bad == 0 ? 0 : 1) }
             await shot("03-script")
