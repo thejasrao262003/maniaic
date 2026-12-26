@@ -30,7 +30,14 @@ enum Grading {
         }
         let bad = ManiaicError("\(url.lastPathComponent) isn't a colour table MANIAIC can use. It needs a .cube file.")
         guard zip(lo, hi).allSatisfy({ abs($0) < 0.001 && abs($1 - 1) < 0.001 }) else { throw ManiaicError("\(url.lastPathComponent) is made for a colour range MANIAIC can't use yet.") }
-        if n3 >= 2, n3 <= 65, v.count == n3 * n3 * n3 * 3 { return Cube(n3, stride(from: 0, to: v.count, by: 3).flatMap { [min(max(v[$0], 0), 1), min(max(v[$0 + 1], 0), 1), min(max(v[$0 + 2], 0), 1), 1] }) }
+        if n3 >= 2, n3 <= 65, v.count == n3 * n3 * n3 * 3 {
+            var rgba = [Float](); rgba.reserveCapacity(n3 * n3 * n3 * 4)
+            for (i, x) in v.enumerated() {
+                rgba.append(min(max(x, 0), 1))
+                if i % 3 == 2 { rgba.append(1) }
+            }
+            return Cube(n3, rgba)
+        }
         guard n1 >= 2, n1 <= 65536, v.count == n1 * 3 else { throw bad }
         func at(_ x: Float, _ c: Int) -> Float { let p = x * Float(n1 - 1), i = min(Int(p), n1 - 2), f = p - Float(i); return min(max(v[i * 3 + c] * (1 - f) + v[i * 3 + 3 + c] * f, 0), 1) }
         return bake(33) { (at($0, 0), at($1, 1), at($2, 2)) }
