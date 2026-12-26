@@ -62,6 +62,8 @@ public struct SourceClip: Codable, Identifiable, Hashable, Sendable {
     public var voice = VoiceCleanup.off
     /// The language spoken, such as "fr_FR". Nil is English.
     public var language: String?
+    /// The cut this clip shows, when it's a nested clip rather than a file.
+    public var nest: UUID?
     public var locale: Locale { Locale(identifier: language ?? "en_US") }
     public init(id: UUID = UUID(), path: String, name: String, duration: Double, rate: FrameRate = FrameRate(num: 30, den: 1),
                 width: Int = 0, height: Int = 0, hasVideo: Bool = true, hasAudio: Bool = true, words: [Word] = [], levels: [Float] = []) {
@@ -80,6 +82,7 @@ public struct SourceClip: Codable, Identifiable, Hashable, Sendable {
         extra = try c.decodeIfPresent(Bool.self, forKey: .extra) ?? false
         voice = try c.decodeIfPresent(VoiceCleanup.self, forKey: .voice) ?? .off
         language = try c.decodeIfPresent(String.self, forKey: .language)
+        nest = try c.decodeIfPresent(UUID.self, forKey: .nest)
     }
     public var url: URL { URL(fileURLWithPath: path) }
 
@@ -208,6 +211,8 @@ public struct Removal: Codable, Identifiable, Hashable, Sendable {
 
 public enum CutKind: String, Codable, CaseIterable, Sendable {
     case tight, story, natural, short
+    /// What's inside a nested clip.
+    case nest
     /// The three versions made from every recording.
     public static let main: [CutKind] = [.tight, .story, .natural]
     public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
@@ -217,6 +222,7 @@ public enum CutKind: String, Codable, CaseIterable, Sendable {
         case .story: "Keeps the thread and some breathing room. Side remarks go."
         case .natural: "Closest to how you said it. Only repeats and long gaps go."
         case .short: "A short clip from the longer video."
+        case .nest: "The inside of a nested clip."
         }
     }
 }

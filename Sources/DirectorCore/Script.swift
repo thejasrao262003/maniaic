@@ -25,7 +25,7 @@ public enum Script {
 
     public static func sentences(_ clips: [SourceClip]) -> [Sentence] {
         var out: [Sentence] = []
-        for c in clips {
+        for c in clips where c.nest == nil {   // a nested clip repeats words its footage already has
             var from = 0
             for i in c.words.indices {
                 let last = i == c.words.count - 1

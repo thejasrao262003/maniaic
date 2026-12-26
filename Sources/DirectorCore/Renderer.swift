@@ -29,6 +29,8 @@ final class Show: @unchecked Sendable {
     var lines: [CaptionLine] = []
     var canvas = Canvas()
     var shape = 16.0 / 9
+    /// Leaves out the black behind everything.
+    var clear = false
 }
 
 final class Direction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
@@ -86,7 +88,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
 
     static func picture(_ d: Direction, at t: Double, size: CGSize, frame: (CMPersistentTrackID) -> CIImage?) -> CIImage {
         let full = CGRect(origin: .zero, size: size), show = d.show
-        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: full)
+        let black = CIImage(color: show.clear ? .clear : CIColor(red: 0, green: 0, blue: 0)).cropped(to: full)
         let live = d.use.map { show.layers[$0] }.filter { t >= $0.begin - 1e-4 && t < $0.end - 1e-4 }
         func draw(_ l: Show.Layer) -> CIImage? { place(l, at: t, show: show, canvas: size, frame: frame) }
         var out = black

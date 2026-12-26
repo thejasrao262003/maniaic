@@ -81,6 +81,8 @@ public struct Look: Codable, Hashable, Sendable {
     public var steady: Double?
     /// Smooths away grain and speckle, 0 to 1.
     public var denoise: Double?
+    /// Removes noise by comparing each frame with its neighbours, 0 to 1. Footage is prepared first, so it takes a moment.
+    public var clean: Double?
     /// Changes one range of colours and leaves the rest.
     public var pick: ColourPick?
     public init() {}
@@ -135,7 +137,7 @@ public struct Look: Codable, Hashable, Sendable {
         for p in parts.flatMap(\.params) { values[p] = o.values[p]; keys[p] = o.keys[p] }
         if parts.contains(.colour) { filter = o.filter; lut = o.lut; grade = o.grade; pick = o.pick }
         if parts.contains(.position) { mirrored = o.mirrored; fit = o.fit }
-        if parts.contains(.effects) { effects = o.effects; mask = o.mask; blend = o.blend; backdrop = o.backdrop; steady = o.steady; denoise = o.denoise }
+        if parts.contains(.effects) { effects = o.effects; mask = o.mask; blend = o.blend; backdrop = o.backdrop; steady = o.steady; denoise = o.denoise; clean = o.clean }
     }
     /// The same animation, seen from a piece that starts later (or earlier, when negative).
     public func shifted(by d: Double) -> Look {
@@ -148,7 +150,7 @@ public struct Look: Codable, Hashable, Sendable {
         }
         return l
     }
-    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil && denoise == nil && pick == nil }
+    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil && denoise == nil && clean == nil && pick == nil }
 }
 
 /// A colour table from a .cube file.

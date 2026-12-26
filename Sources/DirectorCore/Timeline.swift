@@ -254,7 +254,7 @@ extension Cut {
     }
 
     /// Next to sped-up pieces, footage can start between frames. Trims a leftover fraction so every piece fills whole frames.
-    private mutating func square(_ rate: FrameRate) {
+    mutating func square(_ rate: FrameRate) {
         for i in segments.indices where segments[i].freeze == 0 && segments[i].speed == 1 && segments[i].rampTo == nil {
             let s = segments[i], f = s.length * rate.fps
             guard abs(f - f.rounded()) > 1e-4 else { continue }

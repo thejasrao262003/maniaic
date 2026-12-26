@@ -31,14 +31,17 @@ public enum Compositor {
         var baseTrack = kCMPersistentTrackID_Invalid
         /// Camera movement, by segment or item id.
         var steps: [UUID: [Steadier.Step]] = [:]
+        /// Nothing behind the picture, for nested overlays.
+        var clear = false
     }
 
     public static func layoutKey(_ cut: Cut, _ project: Project) -> String {
         var k = "\(project.rate)"
-        for s in cut.segments { k += "|\(s.id)\(s.source)\(s.start),\(s.end),\(s.speed),\(s.reversed),\(s.freeze),\(s.muted),\(s.transition?.duration ?? 0),\(s.rampTo ?? -1),\(s.smooth),\(s.lead),\(s.look.steady != nil),\(s.off)" }
-        for i in cut.items where cut.shows(i) { k += "|\(i.id)\(i.kind)\(i.source?.uuidString ?? "")\(i.start),\(i.at),\(i.length),\(i.speed),\(i.lane),\(i.look.steady != nil)" }
-        k += "|\(cut.mixer.filter { $0.value.pan != 0 }.keys.sorted())"
-        for c in project.clips { k += "|\(c.path)\(c.voice)" }
+        for s in cut.segments { k += "|\(s.id)\(s.source)\(s.start),\(s.end),\(s.speed),\(s.reversed),\(s.freeze),\(s.muted),\(s.transition?.duration ?? 0),\(s.rampTo ?? -1),\(s.smooth),\(s.lead),\(s.look.steady != nil),\(s.off),\(s.look.clean ?? 0)" }
+        for i in cut.items where cut.shows(i) { k += "|\(i.id)\(i.kind)\(i.source?.uuidString ?? "")\(i.start),\(i.at),\(i.length),\(i.speed),\(i.lane),\(i.look.steady != nil),\(i.look.clean ?? 0)" }
+        k += "|\(cut.mixer.filter { $0.value.pan != 0 }.keys.sorted())|\(cut.canvas.hdr == true)|\(cut.mixer.keys.sorted().map { cut.mixer[$0]!.plugins?.map(\.id) ?? [] })"
+        // A nested clip's file changes name with its content, so the content is what counts.
+        for c in project.clips { if c.nest == nil { k += "|\(c.path)\(c.voice)" } else if let n = project.nestKey(c) { k += "|\(c.id)\(n)\(c.voice)" } }
         return k
     }
 
@@ -49,7 +52,7 @@ public enum Compositor {
     /// Size in pixels for a cut whose shorter side is `short`. Nil keeps the footage's own size.
     public static func renderSize(_ cut: Cut, _ project: Project, short: Double? = nil) -> CGSize {
         let first = cut.segments.lazy.compactMap { project.clip($0.source) }.first { $0.hasVideo && $0.width > 0 && !$0.isSolid }
-        let own = CGSize(width: Double(first?.width ?? 1920), height: Double(first?.height ?? 1080))
+        let own = cut.canvas.fixed.flatMap { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil } ?? CGSize(width: Double(first?.width ?? 1920), height: Double(first?.height ?? 1080))
         var ratio = cut.canvas.shape.ratio ?? own.width / own.height
         // Footage a pixel or two off a standard shape exports at the standard size.
         if short != nil, let near = [16.0 / 9, 9.0 / 16, 1, 4.0 / 3, 4.0 / 5].first(where: { abs($0 / ratio - 1) < 0.01 }) { ratio = near }
@@ -64,12 +67,13 @@ public enum Compositor {
         return rate.snapDown(min(t.duration / 2, cut.segments[i].length / 2, cut.segments[i - 1].length / 2))
     }
 
-    public static func build(_ cut: Cut, project: Project, cache: MediaCache, videoless: Bool = false, short: Double? = nil, meters: Meters? = nil, proxies: Bool = false) async throws -> Playable {
+    public static func build(_ cut: Cut, project: Project, cache: MediaCache, videoless: Bool = false, short: Double? = nil, meters: Meters? = nil, proxies: Bool = false, clear: Bool = false) async throws -> Playable {
+        let key = layoutKey(cut.visible, project), project = try await Nests.ready(project, for: cut.visible, cache: cache)
         let comp = AVMutableComposition(), rate = project.rate, cut = cut.visible
         let scale = CMTimeScale(rate.num * 20)
         func time(_ s: Double) -> CMTime { CMTime(value: CMTimeValue((s * Double(scale)).rounded()), timescale: scale) }
         func track(_ m: AVMediaType) -> AVMutableCompositionTrack { comp.addMutableTrack(withMediaType: m, preferredTrackID: kCMPersistentTrackID_Invalid)! }
-        var layout = Layout()
+        var layout = Layout(); layout.clear = clear
         let visual = cut.items.filter { !$0.isSound }
         let picture = !visual.isEmpty || cut.segments.contains { project.clip($0.source)?.hasVideo == true }
         layout.hasPicture = !videoless && picture
@@ -177,7 +181,7 @@ public enum Compositor {
             let b = track(.video), src = try await cache.blank(), range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
             try b.insertTimeRange(range, of: src, at: .zero); b.scaleTimeRange(range, toDuration: time(layout.total)); layout.baseTrack = b.trackID
         }
-        return restyle(Playable(composition: comp, audioMix: nil, videoComposition: nil, layoutKey: layoutKey(cut, project), layout: layout), cut, project: project, short: short, meters: meters)
+        return restyle(Playable(composition: comp, audioMix: nil, videoComposition: nil, layoutKey: key, layout: layout), cut, project: project, short: short, meters: meters)
     }
 
     /// Applies looks, titles, captions and volume to footage that's already laid out. Cheap enough to run while a slider moves.
@@ -188,7 +192,7 @@ public enum Compositor {
 
     private static func direct(_ layout: Layout, _ cut: Cut, _ project: Project, _ short: Double?) -> AVMutableVideoComposition {
         let rate = project.rate, size = renderSize(cut, project, short: short), show = Show()
-        show.canvas = cut.canvas; show.captions = cut.captions; show.captions.lines = nil; show.shape = size.width / size.height
+        show.canvas = cut.canvas; show.captions = cut.captions; show.captions.lines = nil; show.shape = size.width / size.height; show.clear = layout.clear
         if cut.captions.on { show.lines = CaptionMaker.lines(cut, project: project, maxCharacters: show.shape < 1 ? 20 : show.shape < 1.2 ? 26 : 40) }
         for p in cut.placed where cut.tracks["main"]?.hidden != true {
             let s = p.segment

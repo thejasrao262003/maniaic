@@ -37,7 +37,7 @@ public enum Library {
             let len = c?.segments.reduce(0.0) { sum, s in let v = s.speed ?? 1; return sum + ((s.freeze ?? 0) > 0 ? s.freeze! : (s.end - s.start) / (s.rampTo.map { ($0 + v) / 2 } ?? v)) } ?? 0
             let paths = Dictionary(p.clips.filter(\.hasVideo).map { ($0.id, $0.path) }) { a, _ in a }
             let pieces = (c?.segments ?? []).prefix(400).compactMap { s in paths[s.source].map { Piece(path: $0, start: s.start, length: (s.freeze ?? 0) > 0 ? s.freeze! : (s.end - s.start) / (s.speed ?? 1), speed: (s.freeze ?? 0) > 0 ? 0 : s.speed ?? 1) } }
-            return Entry(url: u, name: u.deletingPathExtension().lastPathComponent, changed: (try? fm.attributesOfItem(atPath: u.path)[.modificationDate] as? Date) ?? .distantPast, seconds: len, shape: c?.canvas?.shape ?? .source, clips: p.clips.count, cuts: p.cuts.count, pieces: pieces, footage: p.clips.first { $0.hasVideo }?.path)
+            return Entry(url: u, name: u.deletingPathExtension().lastPathComponent, changed: (try? fm.attributesOfItem(atPath: u.path)[.modificationDate] as? Date) ?? .distantPast, seconds: len, shape: c?.canvas?.shape ?? .source, clips: p.clips.count, cuts: p.cuts.filter { $0.kind != "nest" }.count, pieces: pieces, footage: p.clips.first { $0.hasVideo }?.path)
         }.sorted { $0.changed > $1.changed }
     }
 

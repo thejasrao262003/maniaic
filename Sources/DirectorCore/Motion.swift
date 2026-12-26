@@ -173,9 +173,11 @@ enum Smoother {
 
 /// Small copies of big footage, for editing without stutter. Exports always use the originals.
 public enum Proxy {
-    public static func helps(_ c: SourceClip) -> Bool { c.hasVideo && !c.isImage && min(c.width, c.height) > 1080 }
+    public static func helps(_ c: SourceClip) -> Bool { c.hasVideo && !c.isImage && c.nest == nil && min(c.width, c.height) > 1080 }
     static func url(_ c: SourceClip) -> URL? { (try? Derived.url(c, "proxy1", "mov")).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }
     public static func ready(_ c: SourceClip) -> Bool { url(c) != nil }
+    /// The small copy, when there is one.
+    public static func small(_ c: SourceClip) -> URL? { helps(c) ? url(c) : nil }
     public static func make(_ c: SourceClip, progress: (@Sendable (Double) -> Void)? = nil) async throws {
         guard helps(c), url(c) == nil else { return }
         let to = try Derived.url(c, "proxy1", "mov"), tmp = Analysis.tempFile("mov"); defer { try? FileManager.default.removeItem(at: tmp) }
