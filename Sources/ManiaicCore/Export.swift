@@ -32,7 +32,7 @@ public enum Exporter {
 
     public static func movie(_ cut: Cut, project: Project, cache: MediaCache, to url: URL, preset: Preset = .source, options: Options = Options(), progress: (@Sendable (Double) -> Void)? = nil) async throws {
         guard cut.fullDuration > 0 else { throw ManiaicError("This cut is empty.") }
-        let p = try await Compositor.build(cut, project: project, cache: cache, videoless: preset == .sound, short: preset.short)
+        let p = try await Compositor.build(cut, project: project, cache: cache, videoless: preset == .sound, short: preset.short, from: options.range?.start ?? 0)
         let sound = !p.hasPicture
         let name = sound ? AVAssetExportPresetAppleM4A : preset == .prores ? AVAssetExportPresetAppleProRes422LPCM : preset == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
         let begin = max(0, options.range?.start ?? 0), finish = min(options.range?.end ?? p.length, p.length)
@@ -162,7 +162,7 @@ public enum Exporter {
     /// One finished frame, as a picture.
     public static func still(_ cut: Cut, project: Project, cache: MediaCache, at t: Double, maxSide: Double = 1280) async throws -> CGImage {
         var cut = cut; cut.canvas.hdr = nil   // a still picture has the ordinary range of light
-        let p = try await Compositor.build(cut, project: project, cache: cache, short: 1080)
+        let p = try await Compositor.build(cut, project: project, cache: cache, short: 1080, from: project.rate.snap(t))
         guard let vc = p.videoComposition else { throw ManiaicError("This cut has no picture.") }
         // Read it the way an export does. AVAssetImageGenerator never hands HEVC footage to a renderer of our own, which leaves the picture black.
         let end = max(0, p.layout.total - project.rate.frame), at = CMTime(seconds: min(max(0, project.rate.snap(t)), end), preferredTimescale: 60000)
