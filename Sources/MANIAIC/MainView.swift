@@ -96,7 +96,7 @@ struct TopBar: View {
     var body: some View {
         ZStack {
             HStack(spacing: 8) {
-                if model.atHome { Text("MANIAIC").font(.system(size: 14, weight: .bold)).fontWidth(.expanded).padding(.leading, 6) }
+                if model.atHome { Text("MANI\(Text("AI").foregroundStyle(Theme.accent.ui))C").font(.system(size: 14, weight: .bold)).fontWidth(.expanded).padding(.leading, 6) }
                 else {
                     Button { model.goHome() } label: { HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)); Text("Projects") }.font(.system(size: 13)).foregroundStyle(Theme.second.ui).padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle()) }.buttonStyle(.plain).help("Back to all projects")
                     Text(model.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading).help(model.fileURL.map { $0.path + "\nSaves by itself" } ?? "")
