@@ -88,7 +88,8 @@ public enum Reviewer {
             let bad = best.notes.filter { [.clippedWord, .wrongWords, .loudnessJump].contains($0.kind) }
             guard !bad.isEmpty else { break }
             var next = best
-            for n in bad { repair(n, &next, project: project) }
+            // Find every joint first: each repair makes the cut longer, which moves the ones after it.
+            for (n, b) in bad.map({ ($0, joint($0, best)) }) { if let b { repair(n, at: b, &next, project: project) } }
             guard next.segments != best.segments else { break }
             progress?("Fixing \(bad.count) joint\(bad.count == 1 ? "" : "s"), then listening again")
             next.notes = try await all(next)
@@ -105,9 +106,11 @@ public enum Reviewer {
         return best
     }
 
-    static func repair(_ n: ReviewNote, _ cut: inout Cut, project: Project) {
-        let p = cut.placed, rate = project.rate
-        guard let b = p.firstIndex(where: { abs($0.at - n.time) < 0.12 }) ?? p.lastIndex(where: { $0.at <= n.time }) else { return }
+    /// The piece that starts at the joint a note is about.
+    static func joint(_ n: ReviewNote, _ cut: Cut) -> Int? { let p = cut.placed; return p.firstIndex { abs($0.at - n.time) < 0.12 } ?? p.lastIndex { $0.at <= n.time } }
+
+    static func repair(_ n: ReviewNote, at b: Int, _ cut: inout Cut, project: Project) {
+        let rate = project.rate
         switch n.kind {
         case .clippedWord, .wrongWords:
             // Give both sides of the joint a little more room, without reaching the next word.
@@ -125,8 +128,8 @@ public enum Reviewer {
         case .loudnessJump:
             guard b > 0, let ca = project.clip(cut.segments[b - 1].source), let cb = project.clip(cut.segments[b].source), ca.id != cb.id,
                   let la = ca.speechLevel(in: TimeSpan(0, ca.duration)), let lb = cb.speechLevel(in: TimeSpan(0, cb.duration)) else { return }
-            // Different recordings: match the whole second clip to the first, not just one joint.
-            let gain = min(max((la - lb).rounded(), -12), 9)
+            // Different recordings: match the whole second clip to the first, not just one joint. The first may have been matched itself.
+            let gain = min(max((la + cut.segments[b - 1].volumeDB - lb).rounded(), -12), 9)
             for i in cut.segments.indices where cut.segments[i].source == cb.id { cut.segments[i].volumeDB = gain }
         default: break
         }
