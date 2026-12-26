@@ -107,6 +107,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     ForEach(Array(CutKind.main.enumerated()), id: \.1) { i, k in Button("Show \(k.title)") { model.choose(k) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)"))) }
                     Divider()
                     Button("Listen Again") { model.reviewAgain() }.disabled(model.cut == nil || model.busy)
+                    Button("Chat with Claude") { model.side = .chat; model.mentionSelection() }.keyboardShortcut("k").disabled(model.cut == nil)
+                    Button("Snapshot for Claude") { model.chat.snapPicture() }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(model.cut == nil)
                     Button("Recut with Claude") { model.recut() }.disabled(model.cut == nil || model.busy)
                 }
             }
@@ -208,9 +210,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
             model.choose(.tight); model.zoom = 80; model.seek(4); await ready(); await shot("09-tight")
             model.choose(start.id); model.zoom = 0; await ready(); if model.project.clips.contains(where: \.hasVideo) { await studio(model, say, shot) }
             if let ask = ProcessInfo.processInfo.environment["DIRECTOR_ASK"] {   // uses the real Claude; needs -maySendTranscript YES
-                let was = model.cut; model.recut(request: ask); await wait(300); say(model.busy, "Claude is asked")
-                for _ in 0..<600 { await wait(100); if !model.busy { break } }
-                say(model.problem == nil && model.cut != was, "Claude changed the cut: \(model.banner?.text ?? model.problem ?? "nothing said")"); await ready(); await shot("11-asked")
+                let was = model.cut; model.ask(ask); await wait(300); say(model.chat.working, "Claude is asked")
+                for _ in 0..<1200 { await wait(100); if !model.chat.working { break } }
+                say(model.problem == nil && model.cut != was, "Claude changed the cut: \(model.chat.messages.last?.text ?? model.problem ?? "nothing said")"); await ready(); await shot("11-asked")
                 model.undo(); say(model.cut?.segments == was?.segments && model.cut?.items == was?.items && model.cut?.captions == was?.captions, "one undo takes it back")
             }
             // Saving, and edits made elsewhere

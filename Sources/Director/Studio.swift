@@ -14,7 +14,7 @@ extension AppModel {
         case .captions: edit("Captions") { $0.captions.on = true; $0.captions.style = .highlight }; browser = .text
         case .sound: browser = .audio; Task { await cleanAndLevel() }
         case .shorts: findShorts()
-        case .ask(let s): recut(request: s)
+        case .ask(let s): ask(s)
         }
     }
     private func cleanAndLevel() async {

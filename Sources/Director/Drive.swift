@@ -290,7 +290,7 @@ import DirectorCore
         case "wait": after(n[0])
         case "idle":
             after(0.4); let end = CACurrentMediaTime() + (n.first ?? 90)
-            queue.append { if CACurrentMediaTime() > end { self.say("FAIL still busy"); return true }; return !self.model.busy && self.model.exportProgress == nil }; after(0.4)
+            queue.append { if CACurrentMediaTime() > end { self.say("FAIL still busy"); return true }; return !self.model.busy && !self.model.chat.working && self.model.exportProgress == nil }; after(0.4)
         case "shot": act { if let w = self.win { _ = Film.gather(w, self.model.player) } }; after(0.4); act { let o = self.dir.appendingPathComponent(rest + ".png"); if let w = self.win, let i = Film.picture(w, self.model.player, self.cursor) { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: o) } else { self.say("FAIL shot") } }
         case "size": act { if let w = self.win { w.isMovable = false; w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - n[1], width: n[0], height: n[1]), display: true); w.center() } }
         case "film": if rest == "stop" { act { self.film?.stop { self.say("film saved") }; self.film = nil } } else { act { if let w = self.win { self.film = Film(w, self.model.player, self.dir.appendingPathComponent(rest), self.cursor) } } }

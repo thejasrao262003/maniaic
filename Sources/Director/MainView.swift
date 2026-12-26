@@ -81,10 +81,10 @@ struct MainView: View {
         } message: { Text("Claude or another program edited this project while you had unsaved changes. If you load those changes, undo brings yours back.") }
         .sheet(isPresented: $model.showExport) { ExportSheet(model: model) }
         .alert("That didn't work", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) { Button("OK") {} } message: { Text(model.problem ?? "") }
-        .alert("Send the transcript to Claude?", isPresented: Binding(get: { model.askingToSend != nil }, set: { if !$0 { model.askingToSend = nil } })) {
-            Button("Send transcript") { let go = model.askingToSend; UserDefaults.standard.set(true, forKey: "maySendTranscript"); model.askingToSend = nil; go?() }
+        .alert("Send this project's words to Claude?", isPresented: Binding(get: { model.askingToSend != nil }, set: { if !$0 { model.askingToSend = nil } })) {
+            Button("Send") { let go = model.askingToSend; UserDefaults.standard.set(true, forKey: "maySendTranscript"); model.askingToSend = nil; go?() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("The words you said, your titles and the names of your files go to Anthropic through your own Claude Code sign-in and count toward your usage. Your video and sound stay on this Mac. Director won't ask again; you can turn this off in Settings.") }
+        } message: { Text("What was said, your titles, the names of your files and any pictures you attach go to Anthropic through your own Claude Code sign-in and count toward your usage. Your video and sound stay on this Mac. Director won't ask again; you can turn this off in Settings.") }
     }
     private func load(_ i: NSItemProvider) async -> URL? {
         await withCheckedContinuation { c in _ = i.loadObject(ofClass: URL.self) { u, _ in c.resume(returning: u) } }
@@ -179,7 +179,7 @@ struct SidePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             Tabs(pick: $model.side).padding(10)
-            if model.side == .script { ScriptPanel(model: model) } else if model.side == .captions { CaptionsPanel(model: model, clock: model.clock) } else { Inspector(model: model, clock: model.clock) }
+            if model.side == .chat { ChatPanel(model: model, chat: model.chat) } else if model.side == .script { ScriptPanel(model: model) } else if model.side == .captions { CaptionsPanel(model: model, clock: model.clock) } else { Inspector(model: model, clock: model.clock) }
         }
     }
 }
@@ -285,7 +285,7 @@ struct ScriptPanel: View {
     @ViewState private var request = ""
     @ViewState private var showReview = false
     @ViewState private var finding = false
-    private var canSend: Bool { !request.trimmingCharacters(in: .whitespaces).isEmpty && !model.busy && !model.sentences.isEmpty }
+    private var canSend: Bool { !request.trimmingCharacters(in: .whitespaces).isEmpty && !model.chat.working }
     var body: some View {
         if let cut = model.cut {
             VStack(spacing: 0) {
@@ -301,7 +301,7 @@ struct ScriptPanel: View {
             }
         }
     }
-    private func send() { guard canSend else { return }; model.recut(request: request.trimmingCharacters(in: .whitespacesAndNewlines)); request = "" }
+    private func send() { guard canSend else { return }; model.ask(request); request = "" }
 
     @ViewBuilder private func reviewButton(_ cut: Cut) -> some View {
         if cut.reviewIsCurrent {
@@ -425,7 +425,7 @@ struct SettingsView: View {
             }
             Section("Claude") {
                 Toggle("Send transcripts to Claude without asking", isOn: $maySend)
-                Text(Planner.claudePath() == nil ? "Claude Code isn't installed on this Mac." : "Uses the Claude Code sign-in on this Mac. Words, titles and file names are sent, never video or sound.").foregroundStyle(.secondary)
+                Text(Planner.claudePath() == nil ? "Claude Code isn't installed on this Mac." : "Uses the Claude Code sign-in on this Mac. Words, titles, file names and pictures you attach are sent, never video or sound. Claude only takes its own stills from a cut if you turn that on under + in the chat.").foregroundStyle(.secondary)
             }
         }.formStyle(.grouped).frame(width: 540, height: 620)
     }

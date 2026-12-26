@@ -89,7 +89,7 @@ import DirectorCore
     struct Snap { var cuts: [Cut]; var clips: [SourceClip] }
     struct Correction: Identifiable { let id = UUID(); let clip: UUID; let words: Range<Int>; var text: String }
     enum Browser: String, CaseIterable { case media = "Media", text = "Text", effects = "Effects", audio = "Audio" }
-    enum Side: String, CaseIterable { case script = "Script", captions = "Captions", adjust = "Adjust" }
+    enum Side: String, CaseIterable { case script = "Script", captions = "Captions", adjust = "Adjust", chat = "Chat" }
     enum Bottom: String, CaseIterable { case timeline = "Timeline", mixer = "Mixer" }
     enum Template: String, CaseIterable, Identifiable {
         case talking, vertical, square, tutorial, interview, podcast, montage, blank
@@ -120,7 +120,7 @@ import DirectorCore
     private var live: (String, Snap)?
     private var clipboard: (segments: [Segment], items: [Item]) = ([], [])
     /// Counts changes, to tell whether something moved on while work ran in the background.
-    private var rev = 0
+    private(set) var rev = 0
     private var diskStamp: Date?
     private var watch: Timer?
     private var saving = false
@@ -131,6 +131,8 @@ import DirectorCore
     /// The cut as it's being switched live. It becomes one change when playback stops.
     @Published var pass: Cut?
     let wall = CameraWall()
+    /// The conversation with Claude about this project.
+    private(set) lazy var chat: Chat = { let c = Chat(); c.model = self; return c }()
     /// Cuts to go back to after opening nested clips.
     @Published var trail: [UUID] = []
     var plugWindow: PlugInWindow?
@@ -373,30 +375,22 @@ import DirectorCore
 
     // MARK: Claude
 
-    func recut(request: String? = nil) {
+    func recut() {
         guard Planner.claudePath() != nil else { problem = "This needs Claude Code on your Mac. Install it from claude.com/claude-code and sign in. Everything else works without it."; return }
         guard !busy else { return }
-        let go: () -> Void = { [weak self] in self?.startRecut(request) }
+        let go: () -> Void = { [weak self] in self?.startRecut() }
         if UserDefaults.standard.bool(forKey: "maySendTranscript") { go() } else { askingToSend = go }
     }
 
     static var toolServer: URL? { Bundle.main.executableURL.map { $0.deletingLastPathComponent().appendingPathComponent("director-mcp") }.flatMap { FileManager.default.isExecutableFile(atPath: $0.path) ? $0 : nil } }
 
-    private func startRecut(_ request: String?) {
+    private func startRecut() {
         guard let cut, aiTask == nil else { return }
         aiTask = Task {
             defer { working = nil; aiTask = nil }
-            working = request == nil ? "Claude is reading the transcript" : "Claude is working on your change"
+            working = "Claude is reading the transcript"
             do {
                 let started = rev
-                if let request {
-                    guard let server = Self.toolServer else { throw DirectorError("The part of Director that Claude uses is missing. Reinstall the app.") }
-                    let done = try await Planner.edit(project, cut: cut, request: request, server: server)
-                    guard rev == started else { problem = "You edited the project while Claude was working, so its version was not used."; return }
-                    push("Change by Claude"); take(done.project)
-                    banner = Banner(text: done.said, action: "Undo") { [weak self] in self?.undo() }
-                    return
-                }
                 let made = try await Planner.claude(sentences, prefs: prefs, kinds: CutKind.main, request: nil, current: nil, brief: project.brief)
                 guard rev == started else { problem = "You edited the cut while Claude was working, so its version was not used."; return }
                 push("Recut with Claude")
@@ -795,7 +789,7 @@ import DirectorCore
         cutID = p.cuts.first { $0.kind == .story }?.id ?? p.cuts.first?.id
         sentences = Script.sentences(p.clips); clock.time = 0; zoom = 0; rev += 1
         p.clips.filter { !isMissing($0) }.forEach(thumbs.load)
-        dirty = false; hits = nil; ideas = nil; kit = nil; trackBox = nil; preparing = false; proxyTask?.cancel(); proxyTask = nil; rebuild(); makeProxies()
+        dirty = false; chat.open(url); hits = nil; ideas = nil; kit = nil; trackBox = nil; preparing = false; proxyTask?.cancel(); proxyTask = nil; rebuild(); makeProxies()
     }
 
     private func stamp(_ u: URL) -> Date? { try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate] as? Date }
@@ -855,7 +849,7 @@ import DirectorCore
     func rename(_ e: Library.Entry, to name: String) {
         let u = Library.place(name, in: e.url.deletingLastPathComponent())
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty, name != e.name else { return }
-        do { try FileManager.default.moveItem(at: e.url, to: u); Library.noteOpened(u); shelf.moved(e.id, to: u.path); shelf.save(); library = Library.list() } catch { problem = "Couldn't rename: \(error.localizedDescription)" }
+        do { try FileManager.default.moveItem(at: e.url, to: u); Chat.moved(e.url, u); Library.noteOpened(u); shelf.moved(e.id, to: u.path); shelf.save(); library = Library.list() } catch { problem = "Couldn't rename: \(error.localizedDescription)" }
     }
     func duplicate(_ e: Library.Entry) { do { let u = Library.place(e.name + " copy", in: e.url.deletingLastPathComponent()); try FileManager.default.copyItem(at: e.url, to: u); Library.noteOpened(u); library = Library.list() } catch { problem = "Couldn't duplicate: \(error.localizedDescription)" } }
     func trash(_ e: Library.Entry) { do { try FileManager.default.trashItem(at: e.url, resultingItemURL: nil); library = Library.list() } catch { problem = "Couldn't move it to the Trash: \(error.localizedDescription)" } }
