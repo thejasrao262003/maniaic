@@ -27,7 +27,7 @@ public actor Toolbox {
         return ["type": "object", "description": "Look settings. x and y move by shares of the frame (0.25 is a quarter; up is positive y). scale 1 fits the frame.", "properties": p, "additionalProperties": false]
     }()
     private static let effects: [String: Any] = ["type": "object", "description": "Effects and strengths from 0 (off) to 1", "properties": Dictionary(uniqueKeysWithValues: Effect.allCases.map { ($0.rawValue, n($0.title)) }), "additionalProperties": false]
-    private static let keyframes = list(obj(["param": s("Setting to animate", Param.allCases.map(\.rawValue)), "time": n("Seconds from the start of the clip"), "value": n("Value at that time")], ["param", "time", "value"]), "Animate settings. Replaces earlier keyframes for the settings named.")
+    private static let keyframes = list(obj(["param": s("Setting to animate", Param.allCases.map(\.rawValue)), "time": n("Seconds from the start of the clip"), "value": n("Value at that time"), "ease": s("How it moves on to the next keyframe; smooth if left out", Ease.allCases.map(\.rawValue))], ["param", "time", "value"]), "Animate settings. Replaces earlier keyframes for the settings named.")
     private static let titleBits: [String: Any] = [
         "text": s("Words to show"), "style": s("Starting style", TitleText.Style.allCases.map(\.rawValue)), "font": s("Font name, such as Avenir Next Heavy"), "size": n("Letter size as a share of the frame's shorter side, e.g. 0.08"),
         "color": s("Letter colour, #RRGGBB"), "outline": n("Outline thickness 0 to 1"), "shadow": b("Drop shadow"), "box": s("Background colour #RRGGBB or #RRGGBBAA, or none"), "align": s("Alignment", TitleText.Align.allCases.map(\.rawValue)),
@@ -36,6 +36,8 @@ public actor Toolbox {
         let wheel: [String: Any] = obj(["x": n("-1 to 1, right is red"), "y": n("-1 to 1, up-left is green, down-left is blue"), "level": n("Brightness, -1 to 1")])
         return [
             "smooth": b("Main clips slower than normal: draw in-between frames"), "sound_lead": n("Main clips: seconds the sound starts before the picture (J cut). Negative lets the clip before be heard under this one (L cut)."),
+            "off": b("Turn it off: it keeps its place but isn't seen or heard"), "denoise": n("Smooth away grain and speckle, 0 to 1"),
+            "color_range": obj(["hue": n("Colour to change, degrees: 0 red, 60 yellow, 120 green, 240 blue. -1 removes the change"), "width": n("Degrees either side, normally 25"), "min_saturation": n("Leave duller colours alone, 0 to 1, normally 0.2"), "dark": n("Leave darker colours alone, 0 to 1"), "light": n("Leave lighter colours alone, 0 to 1"), "soft": n("Soft edge, 0 to 1"), "turn": n("Shift the colour by degrees"), "saturation": n("0 to 2, 1 is unchanged"), "brightness": n("-1 to 1"), "rest": n("Saturation of everything else; 0 makes the rest black and white")]),
             "steady": n("Hold shaky footage still, 0 to 1"), "background": s("What to do behind a person: none, remove, blur, or a colour #RRGGBB"), "blend": s("Overlays: how they mix with what's underneath", ["normal"] + Blend.allCases.map(\.rawValue)),
             "lut": s("Name of a colour table the person has added, or none"), "lut_strength": n("0 to 1"),
             "mask": obj(["shape": s("Shape, or none to remove it", ["none"] + Mask.Shape.allCases.map(\.rawValue)), "x": n("Middle, share of the picture from its centre"), "y": n("Up is positive"), "w": n("Width, share of the picture"), "h": n("Height"), "feather": n("Soft edge, 0 to 1"), "rotation": n("Degrees"), "inverted": b("Hide the inside instead")]),
@@ -96,13 +98,26 @@ public actor Toolbox {
             t("set_canvas", "Change the shape of the picture. Cropped shapes can follow the speaker's face.", ["shape": s("Shape", Canvas.Shape.allCases.map(\.rawValue)), "follow_face": b("Keep the face in frame")]),
             t("punch_in", "Alternate a slight zoom between neighbouring clips of the same shot, to hide jump cuts.", ["amount": n("1.1 to 1.25 looks natural; 1 removes it")], ["amount"]),
             t("clean_voice", "Remove background noise and even out a recording's voice.", ["clip": s("Footage name; all recordings if left out"), "level": s("Strength", VoiceCleanup.allCases.map(\.rawValue))], ["level"], cut: false),
-            t("set_mixer", "Set a mixer channel. Channels: voice (main track), sound 1, sound 2, overlay 1 and so on.", ["channel": s("Channel"), "gain_db": n("-60 to 12"), "pan": n("-1 left to 1 right"), "low": n("Bass, -12 to 12 dB"), "mid": n("Mids, -12 to 12 dB"), "high": n("Treble, -12 to 12 dB"), "compress": n("0 to 1"), "mute": b("Mute"), "solo": b("Solo")], ["channel"]),
+            t("set_mixer", "Set a mixer channel. Channels: voice (main track), sound 1, sound 2, overlay 1 and so on.", ["channel": s("Channel"), "gain_db": n("-60 to 12"), "pan": n("-1 left to 1 right"), "low": n("Bass, -12 to 12 dB"), "mid": n("Mids, -12 to 12 dB"), "high": n("Treble, -12 to 12 dB"), "compress": n("0 to 1"), "gate": n("Turn down background sound between words, 0 to 1"), "deess": n("Soften harsh S sounds, 0 to 1"), "mute": b("Mute"), "solo": b("Solo")], ["channel"]),
             t("match_loudness", "Set overall loudness for a platform.", ["target": s("Platform", Loudness.Target.allCases.map(\.rawValue))], ["target"]),
-            t("add_marker", "Leave a note at a time.", ["time": n("Seconds"), "text": s("Note")], ["time", "text"]),
+            t("add_marker", "Leave a note at a time.", ["time": n("Seconds"), "text": s("Name"), "note": s("Longer note"), "color": s("#RRGGBB")], ["time", "text"]),
+            t("edit_marker", "Change, move or delete the marker nearest a time.", ["time": n("Where it is now, seconds"), "to": n("Move it here"), "text": s("Name"), "note": s("Longer note"), "color": s("#RRGGBB"), "delete": b("Remove it")], ["time"]),
+            t("place_footage", "Put footage on the main track. insert pushes later clips along, overwrite covers what's there, append adds to the end, replace swaps the footage of one clip, fit changes the speed to exactly fill a stretch of the cut.", ["media": s("Media name from get_project"), "how": s("Which", Cut.Way.allCases.map(\.rawValue)), "from": n("Where to start in the footage, seconds"), "to": n("Where to stop in the footage; its end if left out"), "time": n("insert, overwrite, fit: where in the cut"), "until": n("fit: end of the stretch to fill"), "id": s("replace: the clip or item to change")], ["media", "how"]),
+            t("add_color", "Add black or a plain colour to the main track, for a pause, a gap or a background under a title.", ["color": s("#RRGGBB; black if left out"), "time": n("Seconds"), "seconds": n("How long"), "overwrite": b("Cover what's there instead of pushing it along")], ["time", "seconds"]),
+            t("delete_range", "Take a stretch of the cut out, by time.", ["from": n("Seconds"), "to": n("Seconds"), "leave_gap": b("Leave black of the same length, so nothing after it moves")], ["from", "to"]),
+            t("lift", "Remove clips but leave a gap of the same length, so nothing after them moves.", ["ids": list(["type": "string"], "Ids")], ["ids"]),
+            t("trim_to", "Trim to a time. start or end cuts that side off the main clip playing then; join moves the nearest join there without changing the cut's length.", ["time": n("Seconds"), "side": s("Which", ["start", "end", "join"])], ["time", "side"]),
+            t("set_track", "Lock or hide a whole track. Locked tracks can't be changed until unlocked. Mute tracks with set_mixer.", ["track": s("main, overlay 1, sound 1 and so on"), "locked": b("Lock it"), "hidden": b("Hide its picture; sound tracks go silent")], ["track"]),
+            t("paste_settings", "Copy settings from one clip to others.", ["from": s("Id to copy from"), "ids": list(["type": "string"], "Ids to change"), "what": list(["type": "string", "enum": ["colour", "position", "effects", "volume", "speed"]], "What to copy; everything but speed if left out")], ["from", "ids"]),
+            t("auto_color", "Balance clips' colour and brightness, or match them to another clip in the cut. Check the result with view_frame.", ["ids": list(["type": "string"], "Ids"), "match": s("Id of the clip they should look like")], ["ids"]),
+            t("level_clips", "Set clips' volumes so their louder parts sound equally loud.", ["ids": list(["type": "string"], "Ids"), "target_db": n("Average level of the voice, normally -20")], ["ids"]),
+            t("get_captions", "The captions line by line, with times.", [:], writes: false),
+            t("edit_captions", "Change captions line by line, without touching the sound or script. Line numbers are from get_captions. After the first change captions stop following spelling fixes in the script; set automatic to go back.", ["changes": list(obj(["line": ["type": "integer"], "text": s("New words; empty deletes the line"), "start": n("Seconds"), "end": n("Seconds")], ["line"]), "Changes"), "add": list(obj(["text": s("Words"), "start": n("Seconds"), "end": n("Seconds")], ["text", "start", "end"]), "New lines"), "automatic": b("Throw away edited lines and use the words as spoken")]),
+            t("import_captions", "Use captions from an SRT or VTT file.", ["path": s("The file")], ["path"], files: true),
             t("make_short", "Make a vertical, captioned short from a run of lines, as a new cut. Pick lines that make sense alone.", ["from_line": ["type": "integer"], "to_line": ["type": "integer"], "name": s("Short name")], ["from_line", "to_line", "name"]),
             t("review", "Listen to a cut and look at its joins for clipped words, long pauses, blinks, blur and framing. Repairs clipped words.", [:]),
             t("view_frame", "See one finished frame as a picture.", ["time": n("Seconds")], ["time"], writes: false, files: true),
-            t("export", "Write a finished file. Won't replace an existing file unless told to.", ["path": s("Where to save it"), "format": s("Format", Exporter.Preset.allCases.map(\.rawValue) + ["srt", "fcpxml", "premiere", "otio"]), "replace": b("Replace an existing file")], ["path", "format"], writes: false, files: true),
+            t("export", "Write a finished file. Won't replace an existing file unless told to.", ["path": s("Where to save it"), "format": s("Format", Exporter.Preset.allCases.map(\.rawValue) + ["srt", "vtt", "fcpxml", "premiere", "otio"]), "from": n("Export only from here, seconds"), "to": n("Export only up to here"), "fps": n("Frames per second; the footage's own if left out"), "max_mb": n("Keep a finished video under about this many megabytes"), "replace": b("Replace an existing file")], ["path", "format"], writes: false, files: true),
             t("undo", "Undo the last change made with these tools.", [:], cut: false),
         ]
     }()
@@ -361,14 +376,75 @@ public actor Toolbox {
             guard have.contains(ch) else { throw DirectorError("There's no channel “\(ch)”. Channels: \(have.joined(separator: ", ")).") }
             var m = c.mixer[ch] ?? Channel()
             func db(_ k: String, _ lo: Double, _ hi: Double) -> Double? { a.num(k).map { min(max($0, lo), hi) } }
-            if let v = db("gain_db", -60, 12) { m.gainDB = v }; if let v = db("pan", -1, 1) { m.pan = v }; if let v = db("low", -12, 12) { m.low = v }; if let v = db("mid", -12, 12) { m.mid = v }; if let v = db("high", -12, 12) { m.high = v }; if let v = db("compress", 0, 1) { m.compress = v }
+            if let v = db("gain_db", -60, 12) { m.gainDB = v }; if let v = db("pan", -1, 1) { m.pan = v }; if let v = db("low", -12, 12) { m.low = v }; if let v = db("mid", -12, 12) { m.mid = v }; if let v = db("high", -12, 12) { m.high = v }; if let v = db("compress", 0, 1) { m.compress = v }; if let v = db("gate", 0, 1) { m.gate = v == 0 ? nil : v }; if let v = db("deess", 0, 1) { m.deess = v == 0 ? nil : v }
             if let v = a.flag("mute") { m.mute = v }; if let v = a.flag("solo") { m.solo = v }
             c.mixer[ch] = m == Channel() ? nil : m
         case "match_loudness":
             guard let t = try a.pick("target", Loudness.Target.self) else { throw DirectorError("“target” is missing.") }
             let r = try await Loudness.match(c, project: p, cache: cache, target: t); c.gainDB = r.gainDB
             said = "Loudness is now about \(String(format: "%.1f", r.lufs)) LUFS." + (r.limited ? " Going louder would distort. Compressing the voice channel first leaves more room." : "")
-        case "add_marker": c.markers.append(Marker(time: rate.snap(max(0, try a.needNum("time"))), text: a.str("text") ?? ""))
+        case "add_marker": var m = Marker(time: rate.snap(max(0, try a.needNum("time"))), text: a.str("text") ?? ""); m.note = a.str("note"); m.color = a.str("color"); c.markers.append(m)
+        case "edit_marker":
+            let t = try a.needNum("time"); guard let i = c.markers.indices.min(by: { abs(c.markers[$0].time - t) < abs(c.markers[$1].time - t) }), abs(c.markers[i].time - t) < 1 else { throw DirectorError("There's no marker near \(f(t)) s.") }
+            if a.flag("delete") == true { c.markers.remove(at: i); said = "Deleted the marker."; break }
+            if let v = a.str("text") { c.markers[i].text = v }; if let v = a.str("note") { c.markers[i].note = v.isEmpty ? nil : v }; if let v = a.str("color") { c.markers[i].color = v }; if let v = a.num("to") { c.markers[i].time = rate.snap(max(0, v)) }
+        case "place_footage":
+            let m = try media(try a.need("media"), p); guard let how = try a.pick("how", Cut.Way.self) else { throw DirectorError("“how” is missing.") }
+            let from = max(0, a.num("from") ?? 0), to = min(a.num("to") ?? (m.isImage ? from + 4 : m.duration), m.isImage ? 3600 : m.duration)
+            guard to - from > rate.frame / 2 else { throw DirectorError("“to” must come after “from”, inside the footage.") }
+            let s = Cut.piece(m, TimeSpan(from, to), rate: rate)
+            switch how {
+            case .insert: c.insert([s], at: try a.needNum("time"), rate: rate)
+            case .overwrite: c.overwrite([s], at: try a.needNum("time"), rate: rate)
+            case .append: c.segments.append(s)
+            case .replace: guard c.replace(try find(try a.need("id"), c), with: m, from: from, rate: rate) else { throw DirectorError("\(m.name) is too short, or isn't the same kind of thing.") }
+            case .fit: guard c.fit(m, TimeSpan(from, to), over: TimeSpan(try a.needNum("time"), try a.needNum("until")), rate: rate) else { throw DirectorError("That would need a speed outside 0.1 to 16 times.") }
+            }
+            said = "\(how == .replace ? "" : "New id: \(short(how == .fit ? c.segments.first { x in !old.segments.contains { $0.id == x.id } && x.source == m.id }?.id ?? s.id : s.id)). ")The cut is now \(clockText(c.duration)) long."
+        case "add_color":
+            let k = try p.solid(a.str("color") ?? "#000000"), s = Cut.piece(k, TimeSpan(0, min(max(try a.needNum("seconds"), rate.frame), 3600)), rate: rate), t = try a.needNum("time")
+            if a.flag("overwrite") == true { c.overwrite([s], at: t, rate: rate) } else { c.insert([s], at: t, rate: rate) }
+            said = "Added \(short(s.id)). The cut is now \(clockText(c.duration)) long."
+        case "delete_range":
+            let x = try a.needNum("from"), y = try a.needNum("to"); guard y > x else { throw DirectorError("“to” must come after “from”.") }
+            if a.flag("leave_gap") == true { c.lift(x, y, leaving: try p.solid(), rate: rate) } else { c.deleteRange(x, y, rate: rate) }
+            guard !c.segments.isEmpty else { throw DirectorError("That would leave nothing in the cut.") }
+            said = "The cut is now \(clockText(c.duration)) long."
+        case "lift": let l = Set(try ids(a, c)); c.lift(l, leaving: try p.solid())
+        case "trim_to":
+            let t = try a.needNum("time")
+            switch a.str("side") {
+            case "start": guard c.trim(.head, to: t, rate: rate) else { throw DirectorError("There's already a join there, or that's outside the cut.") }
+            case "end": guard c.trim(.tail, to: t, rate: rate) else { throw DirectorError("There's already a join there, or that's outside the cut.") }
+            case "join": guard c.extend(to: rate.snap(t), project: p) else { throw DirectorError("There's no spare footage to do that.") }
+            default: throw DirectorError("“side” can be: start, end, join.")
+            }
+            said = "The cut is now \(clockText(c.duration)) long."
+        case "set_track":
+            let k = try a.need("track").lowercased(), have = ["main"] + Set(c.items.map(\.track)).sorted(); guard have.contains(k) else { throw DirectorError("There's no track “\(k)”. Tracks: \(have.joined(separator: ", ")).") }
+            c.setTrack(k) { if let v = a.flag("locked") { $0.locked = v }; if let v = a.flag("hidden") { $0.hidden = v } }
+        case "paste_settings":
+            let from = try find(try a.need("from"), c); let w = a.strs("what").compactMap { x -> Cut.Paste? in x == "volume" ? .volume : x == "speed" ? .speed : Look.Part(rawValue: x).map { .look($0) } }
+            c.paste(c.settings(of: from)!, w.isEmpty ? Cut.Paste.usual : Set(w), to: Set(try ids(a, c)).subtracting([from]), rate: rate)
+        case "auto_color":
+            let l = try ids(a, c), r = try await AutoColour.settings(for: l, in: c, project: p, matching: try a.str("match").map { try find($0, c) }); c.apply(r)
+            said = l.compactMap { id in r[id].map { v in "\(short(id)): " + v.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key.rawValue) \(f($0.value))" }.joined(separator: ", ") } }.joined(separator: "\n")
+        case "level_clips": let n = c.level(Set(try ids(a, c)), project: p, to: min(max(a.num("target_db") ?? -20, -40), -10)); guard n > 0 else { throw DirectorError("Those clips have no sound loud enough to measure.") }; said = "Set the volume of \(n) clip\(n == 1 ? "" : "s")."
+        case "get_captions": return .text((c.captions.on ? "" : "Captions are off.\n") + CaptionMaker.editable(c, p).enumerated().map { "[\($0 + 1)] \(f($1.start))-\(f($1.end)) \($1.text)" }.joined(separator: "\n").ifEmpty("There's no speech to caption."))
+        case "edit_captions":
+            if a.flag("automatic") == true { c.captions.lines = nil; said = "Captions follow the words as spoken again."; break }
+            var l = CaptionMaker.editable(c, p); let n = l.count; var gone: Set<UUID> = []
+            for x in (a.d["changes"] as? [[String: Any]] ?? []).map(Args.init) {
+                guard let k = x.int("line"), k >= 1, k <= n else { throw DirectorError("There's no caption line \(x.int("line").map(String.init) ?? "without a number").") }
+                if let t = x.str("text") { if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { gone.insert(l[k - 1].id) } else { l[k - 1].text = t } }
+                if let v = x.num("start") { l[k - 1].start = max(0, v) }; if let v = x.num("end") { l[k - 1].end = v }
+                guard l[k - 1].end > l[k - 1].start else { throw DirectorError("Line \(k) would end before it starts.") }
+            }
+            for x in (a.d["add"] as? [[String: Any]] ?? []).map(Args.init) { let s = max(0, try x.needNum("start")), e = try x.needNum("end"); guard e > s else { throw DirectorError("A caption must end after it starts.") }; l.append(Subtitle(start: s, end: e, text: try x.need("text"))) }
+            c.captions.lines = l.filter { !gone.contains($0.id) }.sorted { $0.start < $1.start }; c.captions.on = true; said = "There are now \(c.captions.lines!.count) caption lines."
+        case "import_captions":
+            let l = try Subtitles.read(URL(fileURLWithPath: (try a.need("path") as NSString).expandingTildeInPath)); c.captions.lines = l; c.captions.on = true
+            said = "Loaded \(l.count) lines, from \(f(l[0].start)) to \(f(l.map(\.end).max()!)) s."
         case "make_short":
             guard let x = a.int("from_line"), let y = a.int("to_line"), x <= y else { throw DirectorError("“from_line” must come before “to_line”.") }
             try await scan(&p)
@@ -386,18 +462,22 @@ public actor Toolbox {
             let u = URL(fileURLWithPath: (try a.need("path") as NSString).expandingTildeInPath), k = try a.need("format")
             guard !p.clips.contains(where: { $0.path == u.path }) else { throw DirectorError("That would replace the original footage.") }
             guard a.flag("replace") == true || !FileManager.default.fileExists(atPath: u.path) else { throw DirectorError("A file already exists there.") }
-            if let pre = Exporter.Preset(rawValue: k) { try await Exporter.movie(c, project: p, cache: cache, to: u, preset: pre) }
+            var part: TimeSpan?
+            if a.num("from") != nil || a.num("to") != nil { let x = TimeSpan(max(0, a.num("from") ?? 0), min(a.num("to") ?? c.fullDuration, c.fullDuration)); guard x.length > rate.frame else { throw DirectorError("“to” must come after “from”, inside the cut.") }; part = x }
+            if let pre = Exporter.Preset(rawValue: k) { try await Exporter.movie(c, project: p, cache: cache, to: u, preset: pre, options: .init(range: part, fps: a.num("fps"), megabytes: a.num("max_mb"))) }
             else {
-                let t = switch k { case "srt": Exporter.srt(c, project: p); case "fcpxml": Exporter.fcpxml(c, project: p, title: c.title); case "premiere": Exporter.premiereXML(c, project: p, title: c.title); case "otio": try Exporter.otio(c, project: p, title: c.title); default: throw DirectorError("Unknown format \(k).") }
+                if let part { c = c.slice(part.start, part.end, rate: rate) }
+                let t = switch k { case "srt": Exporter.srt(c, project: p); case "vtt": Exporter.vtt(c, project: p); case "fcpxml": Exporter.fcpxml(c, project: p, title: c.title); case "premiere": Exporter.premiereXML(c, project: p, title: c.title); case "otio": try Exporter.otio(c, project: p, title: c.title); default: throw DirectorError("Unknown format \(k).") }
                 try t.write(to: u, atomically: true, encoding: .utf8)
-                let o = Exporter.leftOut(c, open: k == "otio"); if k != "srt", !o.isEmpty { return .text("Saved \(u.path). Other editors won't get: \(o.joined(separator: ", ")).") }
+                let o = Exporter.leftOut(c, open: k == "otio"); if k != "srt", k != "vtt", !o.isEmpty { return .text("Saved \(u.path). Other editors won't get: \(o.joined(separator: ", ")).") }
             }
             return .text("Saved \(u.path)")
         default: throw DirectorError("There's no tool called \(name).")
         }
-        if !["move", "trim"].contains(name) || c.segments != old.segments { c.follow(from: old) }
+        let touched = c.finish(from: old, moving: !["move", "trim"].contains(name) || c.segments != old.segments)
+        if touched, c == old { throw DirectorError("That's on a locked track. Unlock it first with set_track.") }
         p.cuts[i] = c
-        return .text(said)
+        return .text(said + (touched ? " Locked tracks stayed as they were." : ""))
     }
 
     private func see(_ p: inout Project) async { for c in p.clips where c.hasVideo && p.sights[c.id] == nil { p.sights[c.id] = await Sights.look(c) } }
@@ -406,10 +486,19 @@ public actor Toolbox {
     private func setClip(_ id: UUID, _ a: Args, _ c: inout Cut, _ rate: FrameRate) throws {
         if let v = a.num("speed") { c.setSpeed(id, v, rate: rate) }
         if let v = a.num("volume_db") { c.setVolume(id, db: v) }
+        if let v = a.flag("off") { c.turnOff([id], v) }
         func dress(_ l: inout Look) throws {
             for (k, v) in a.d["settings"] as? [String: Any] ?? [:] { guard let q = Param(rawValue: k), let x = (v as? NSNumber)?.doubleValue else { throw DirectorError("There's no setting “\(k)”.") }; l.clearKeys(q); l[q] = x }
             for (k, v) in a.d["effects"] as? [String: Any] ?? [:] { guard let e = Effect(rawValue: k), let x = (v as? NSNumber)?.doubleValue else { throw DirectorError("There's no effect “\(k)”.") }; l[e] = x }
             if let v = try a.pick("filter", Filter.self) { l.filter = v }; if let v = try a.pick("fit", Fit.self) { l.fit = v }; if let v = a.flag("mirrored") { l.mirrored = v }
+            if let v = a.num("denoise") { l.denoise = v <= 0 ? nil : min(v, 1) }
+            if let m = a.d["color_range"] as? [String: Any] {
+                let q = Args(d: m); if let h = q.num("hue"), h < 0 { l.pick = nil } else {
+                    var k = l.pick ?? ColourPick(); if let v = q.num("hue") { k.hue = v.truncatingRemainder(dividingBy: 360) }; if let v = q.num("width") { k.width = min(max(v, 2), 180) }; if let v = q.num("min_saturation") { k.minSaturation = min(max(v, 0), 1) }
+                    if let v = q.num("dark") { k.dark = min(max(v, 0), 1) }; if let v = q.num("light") { k.light = min(max(v, 0), 1) }; if let v = q.num("soft") { k.soft = min(max(v, 0), 1) }; if let v = q.num("turn") { k.turn = min(max(v, -180), 180) }
+                    if let v = q.num("saturation") { k.saturation = min(max(v, 0), 2) }; if let v = q.num("brightness") { k.brightness = min(max(v, -1), 1) }; if let v = q.num("rest") { k.rest = min(max(v, 0), 1) }; l.pick = k
+                }
+            }
             if let v = a.num("steady") { l.steady = v <= 0 ? nil : min(v, 1) }
             if let v = a.str("background") { if v == "none" { l.backdrop = nil } else if let k = Backdrop.Kind(rawValue: v), k != .color { l.backdrop = Backdrop(k) } else if v.hasPrefix("#") { l.backdrop = Backdrop(.color); l.backdrop!.color = v } else { throw DirectorError("“background” can be none, remove, blur or a colour like #24465A.") } }
             if let v = a.str("blend") { guard v == "normal" || Blend(rawValue: v) != nil else { throw DirectorError("“blend” can be: normal, \(Blend.allCases.map(\.rawValue).joined(separator: ", ")).") }; l.blend = Blend(rawValue: v) }
@@ -432,7 +521,7 @@ public actor Toolbox {
             if a.flag("clear_keyframes") == true { Param.allCases.forEach { l.clearKeys($0) } }
             let ks = a.d["keyframes"] as? [[String: Any]] ?? []
             for q in Set(ks.compactMap { ($0["param"] as? String).flatMap(Param.init) }) { l.clearKeys(q) }
-            for k in ks { guard let q = (k["param"] as? String).flatMap(Param.init), let t = (k["time"] as? NSNumber)?.doubleValue, let v = (k["value"] as? NSNumber)?.doubleValue else { throw DirectorError("Each keyframe needs param, time and value.") }; l.setKey(q, at: t, v) }
+            for k in ks { guard let q = (k["param"] as? String).flatMap(Param.init), let t = (k["time"] as? NSNumber)?.doubleValue, let v = (k["value"] as? NSNumber)?.doubleValue else { throw DirectorError("Each keyframe needs param, time and value.") }; l.setKey(q, at: t, v); l.setEase((k["ease"] as? String).flatMap(Ease.init) ?? .smooth, near: t, q) }
         }
         if let i = c.segments.firstIndex(where: { $0.id == id }) {
             try dress(&c.segments[i].look)
@@ -482,7 +571,7 @@ public actor Toolbox {
             o += l.effects.map { "\($0.key.rawValue) \(f($0.value))" }.sorted()
             o += l.keys.map { "\($0.key.rawValue) animated \($0.value.map { "\(f($0.time))s=\(f($0.value))" }.joined(separator: " "))" }.sorted()
             if l.mirrored { o.append("mirrored") }; if let v = l.lut { o.append("lut \(v.name) \(f(v.strength))") }; if l.grade != nil { o.append("graded") }; if let v = l.blend { o.append("blend \(v.rawValue)") }
-            if let v = l.backdrop { o.append("background \(v.kind == .color ? v.color : v.kind.rawValue)") }; if let v = l.steady { o.append("steady \(f(v))") }
+            if let v = l.backdrop { o.append("background \(v.kind == .color ? v.color : v.kind.rawValue)") }; if let v = l.steady { o.append("steady \(f(v))") }; if let v = l.denoise { o.append("denoise \(f(v))") }; if let v = l.pick { o.append("changes colours near \(Int(v.hue))°") }
             if let m = l.mask { o.append("mask \(m.shape.rawValue) at \(f(m.x)),\(f(m.y)) size \(f(m.w))x\(f(m.h))\(m.inverted ? " inverted" : "")") }
             return o.isEmpty ? "" : " {" + o.joined(separator: ", ") + "}"
         }
@@ -491,6 +580,7 @@ public actor Toolbox {
             let s = x.segment, clip = p.clip(s.source)
             var e: [String] = []
             if let r = s.rampTo { e.append("speed \(f(s.speed)) to \(f(r))") } else if s.speed != 1 { e.append("speed \(f(s.speed))") }; if s.smooth { e.append("smooth") }; if c.lead(x.index) != 0 { e.append("sound starts \(f(abs(s.lead))) s \(s.lead > 0 ? "early" : "late")") }; if s.reversed { e.append("reversed") }; if s.freeze > 0 { e.append("still frame") }; if s.muted { e.append("muted") }; if s.volumeDB != 0 { e.append("\(f(s.volumeDB)) dB") }
+            if s.off { e.append("off") }
             if let t = s.transition { e.append("\(t.kind.rawValue) in \(f(t.duration)) s") }
             let said = clip?.words.filter { s.span.contains($0.span.mid) }.prefix(9).map(\.text).joined(separator: " ") ?? ""
             o.append("\(x.index + 1). \(short(s.id)) \(f(x.at))-\(f(x.end)) \(clip?.name ?? "missing")\(said.isEmpty ? "" : " “\(said)”")\(e.isEmpty ? "" : " [\(e.joined(separator: ", "))]")\(look(s.look))")
@@ -498,11 +588,13 @@ public actor Toolbox {
         if !c.items.isEmpty { o.append("Other items:") }
         for i in c.items.sorted(by: { $0.at < $1.at }) {
             let what = i.title.map { "title “\($0.text)” (\($0.style.rawValue))" } ?? "\(i.kind.rawValue) \(i.source.flatMap(p.clip)?.name ?? "missing")"
-            o.append("- \(short(i.id)) \(f(i.at))-\(f(i.end)) \(i.isSound ? "sound" : "overlay") lane \(i.lane): \(what)\(i.source != nil && i.volumeDB != 0 ? " \(f(i.volumeDB)) dB" : "")\(i.duck ? " ducks" : "")\(look(i.look))")
+            o.append("- \(short(i.id)) \(f(i.at))-\(f(i.end)) \(i.isSound ? "sound" : "overlay") lane \(i.lane): \(what)\(i.source != nil && i.volumeDB != 0 ? " \(f(i.volumeDB)) dB" : "")\(i.duck ? " ducks" : "")\(i.off == true ? " off" : "")\(look(i.look))")
         }
-        if !c.markers.isEmpty { o.append("Markers: " + c.markers.map { "\(f($0.time)) \($0.text)" }.joined(separator: "; ")) }
+        if !c.markers.isEmpty { o.append("Markers: " + c.markers.map { "\(f($0.time)) \($0.text)\($0.note.map { " (\($0))" } ?? "")" }.joined(separator: "; ")) }
+        for (k, t) in c.tracks.sorted(by: { $0.key < $1.key }) { o.append("Track \(k): \([t.locked ? "locked" : nil, t.hidden ? "hidden" : nil].compactMap { $0 }.joined(separator: ", "))") }
+        if c.captions.lines != nil { o.append("Captions have been edited by hand.") }
         if c.gainDB != 0 { o.append("Overall gain \(f(c.gainDB)) dB") }
-        for (k, m) in c.mixer.sorted(by: { $0.key < $1.key }) { o.append("Mixer \(k): gain \(f(m.gainDB)), pan \(f(m.pan)), eq \(f(m.low))/\(f(m.mid))/\(f(m.high)), compress \(f(m.compress))\(m.mute ? ", muted" : "")\(m.solo ? ", solo" : "")") }
+        for (k, m) in c.mixer.sorted(by: { $0.key < $1.key }) { o.append("Mixer \(k): gain \(f(m.gainDB)), pan \(f(m.pan)), eq \(f(m.low))/\(f(m.mid))/\(f(m.high)), compress \(f(m.compress))\(m.gate.map { ", gate \(f($0))" } ?? "")\(m.deess.map { ", de-ess \(f($0))" } ?? "")\(m.mute ? ", muted" : "")\(m.solo ? ", solo" : "")") }
         return o.joined(separator: "\n")
     }
 }
