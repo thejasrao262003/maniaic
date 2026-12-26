@@ -54,6 +54,7 @@ struct Inspector: View {
                 }.menuStyle(.button).fixedSize().disabled(s.freeze > 0)
                 Toggle("Reverse", isOn: Binding(get: { s.reversed }, set: { v in model.segments("Reverse") { if !v || $0.span.length <= Segment.longestReverse { $0.reversed = v } } })).toggleStyle(.button).disabled(s.freeze > 0 || !s.reversed && s.span.length > Segment.longestReverse).help("Play backwards. For clips up to two minutes.")
                 Toggle("Mute", isOn: Binding(get: { s.muted }, set: { v in model.segments("Mute") { $0.muted = v } })).toggleStyle(.button)
+                offToggle(s.off)
             }.controlSize(.small)
             if let to = s.rampTo {
                 SliderRow(title: "Speed from", value: log2(s.speed), range: -3...4, text: { speed(pow(2, $0)) }, set: { v in liveRamp(pow(2, v), to) }, done: model.endLive)
@@ -61,10 +62,12 @@ struct Inspector: View {
             }
             if min(s.speed, s.rampTo ?? s.speed) < 1, s.freeze == 0, model.project.clip(s.source)?.hasVideo == true { Toggle("Draw the frames in between", isOn: Binding(get: { s.smooth }, set: { v in model.segments("Smooth slow motion") { if !v || $0.span.length <= Segment.longestSmooth { $0.smooth = v } } })).toggleStyle(.checkbox).disabled(!s.smooth && s.span.length > Segment.longestSmooth).help("Makes slow motion smooth instead of repeating frames. Takes a moment to prepare. For clips up to a minute.") }
             volume(s.volumeDB, s.look, clock.time - p.at) { v in let ids = model.targets; model.live("Volume") { c in ids.forEach { c.setVolume($0, db: v) } } }
+            if model.project.clip(s.source)?.hasAudio == true { Button(n > 1 ? "Even out these clips" : "Even out level") { model.evenOut() }.controlSize(.small).help("Sets the volume so speech is as loud as in other evened-out clips") }
             if p.index > 0, model.project.clip(s.source)?.hasAudio == true { SliderRow(title: "Sound starts", value: -s.lead, range: -2...2, text: { abs($0) < 0.02 ? "On cut" : String(format: "%+.2f s", $0) }, set: { v in model.live("Sound start") { c in if let i = c.segments.firstIndex(where: { $0.id == s.id }) { c.segments[i].lead = -v } } }, done: model.endLive) }
         }
         if model.project.clip(s.source)?.hasVideo == true { looks(s.look, clock.time - p.at) }
     }
+    private func offToggle(_ off: Bool) -> some View { Toggle("Off", isOn: Binding(get: { off }, set: { _ in model.toggleOff() })).toggleStyle(.button).help("Leave it on the timeline, but don't show or play it (\(Shortcut.name(Shortcut.off.key)))") }
     private func speed(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))×" : String(format: "%.2g×", v) }
 
     private func ramp(_ a: Double, _ b: Double) { let ids = model.targets, r = model.project.rate; model.edit("Speed ramp") { c in ids.forEach { c.setRamp($0, from: a, to: b, rate: r) } } }
@@ -83,6 +86,7 @@ struct Inspector: View {
             if i.kind == .adjust { Text("Changes everything underneath it, for as long as it lasts. Add a mask to change only part of the picture.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
             SliderRow(title: "Fade in", value: i.fadeIn, range: 0...5, text: secs, set: { v in model.items("Fade in", live: true) { $0.fadeIn = v } }, done: model.endLive)
             SliderRow(title: "Fade out", value: i.fadeOut, range: 0...5, text: secs, set: { v in model.items("Fade out", live: true) { $0.fadeOut = v } }, done: model.endLive)
+            HStack { offToggle(i.off == true); if i.source.flatMap(model.project.clip)?.hasAudio == true { Button("Even out level") { model.evenOut() } } }.controlSize(.small)
             if i.kind == .video || i.kind == .audio { Menu("Speed \(speed(i.speed))") { ForEach([0.5, 0.75, 1, 1.25, 1.5, 2, 4], id: \.self) { v in Button(speed(v)) { model.setSpeed(v) } } }.menuStyle(.button).controlSize(.small).fixedSize() }
             Toggle("Stay at this time when the cut changes", isOn: Binding(get: { i.pinned }, set: { v in model.items("Pin") { $0.pinned = v } })).toggleStyle(.checkbox)
         }
@@ -112,6 +116,7 @@ struct Inspector: View {
 
     private func looks(_ l: Look, _ at: Double, title: Bool = false, over: Bool = false, adjust: Bool = false) -> some View {
         Group {
+            if !l.keyTimes.isEmpty { keyframes(l, at) }
             group("Position") {
                 ForEach([Param.scale, .x, .y, .rotation, .opacity], id: \.self) { row($0, l, at) }
                 if !title, !adjust {
@@ -119,7 +124,9 @@ struct Inspector: View {
                     Toggle("Mirror", isOn: Binding(get: { l.mirrored }, set: { v in model.look("Mirror") { $0.mirrored = v } })).toggleStyle(.checkbox) }
             }
             if !title {
+                if !adjust { HStack(spacing: 6) { Button("Auto colour") { model.autoColour() }.help("Balances light, contrast and colour"); matchMenu; Spacer(minLength: 0) }.controlSize(.small).disabled(model.busy) }
                 fold("Colour", [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows], l, at, open: true)
+                Fold(title: "One colour", open: l.pick != nil) { oneColour(l) }
                 Fold(title: "Colour look", open: l.lut != nil) { lut(l) }
                 Fold(title: "Colour wheels", open: l.grade.map { $0.shadows != .init() || $0.mids != .init() || $0.highlights != .init() } ?? false) { WheelsEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
                 Fold(title: "Curves", open: l.grade?.curves.isEmpty == false) { CurvesEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
@@ -130,11 +137,57 @@ struct Inspector: View {
             Fold(title: "Mask", open: l.mask != nil) { mask(l) }
             if over { Menu("Blend: \(l.blend?.title ?? "Normal")") { Button("Normal") { model.look("Blend") { $0.blend = nil } }; ForEach(Blend.allCases, id: \.self) { b in Button(b.title) { model.look("Blend") { $0.blend = b } } } }.menuStyle(.button).controlSize(.small).fixedSize() }
             fold("Detail", [.sharpness, .blur], l, at)
+            if !title, !adjust { SliderRow(title: "Noise", value: l.denoise ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in model.look("Noise reduction", live: true) { $0.denoise = v == 0 ? nil : v } }, done: model.endLive) }
             if !l.effects.isEmpty {
                 group("Effects") { ForEach(l.effects.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { e in SliderRow(title: e.title, value: l[e], range: 0...1, text: percent, set: { v in model.look(e.title, live: true) { $0[e] = max(0.01, v) } }, done: model.endLive) } }
             }
             if !l.isPlain { Button("Reset look") { model.look("Reset look") { $0 = Look() } }.buttonStyle(PillButton()) }
         }
+    }
+    // MARK: Keyframes
+
+    private func keyframes(_ l: Look, _ at: Double) -> some View {
+        let half = model.project.rate.frame / 2, here = l.keys.values.flatMap { $0 }.first { abs($0.time - at) < 0.05 }
+        return group("Keyframes") {
+            HStack(spacing: 6) {
+                Button { model.jumpKey(forward: false) } label: { Image(systemName: "chevron.left") }.disabled(!l.keyTimes.contains { $0 < at - half }).help("Previous keyframe (\(Shortcut.name(Shortcut.previousKey.key)))").accessibilityLabel("Previous keyframe")
+                Button { model.jumpKey(forward: true) } label: { Image(systemName: "chevron.right") }.disabled(!l.keyTimes.contains { $0 > at + half }).help("Next keyframe (\(Shortcut.name(Shortcut.nextKey.key)))").accessibilityLabel("Next keyframe")
+                if let here {
+                    Text("Then").foregroundStyle(Theme.second.ui)
+                    Menu((here.ease ?? .smooth).title) { ForEach(Ease.allCases, id: \.self) { e in Button(e.title) { model.look("Keyframe movement") { $0.setEase(e, near: at) } } } }.menuStyle(.button).fixedSize().help("How it moves from here to the next keyframe")
+                } else { Text("\(l.keyTimes.count) in this clip").foregroundStyle(Theme.faint.ui) }
+                Spacer()
+            }.controlSize(.small)
+        }
+    }
+
+    // MARK: Colour tools
+
+    private var matchMenu: some View {
+        let on = model.targets, placed = model.cut?.placed ?? [], here = placed.first { on.contains($0.segment.id) }?.index
+        var seen: Set<UUID> = [], picks: [(String, UUID)] = []
+        if let here { if here > 0 { picks.append(("The clip before", placed[here - 1].segment.id)) }; if here + 1 < placed.count { picks.append(("The clip after", placed[here + 1].segment.id)) } }
+        for p in placed where !on.contains(p.segment.id) && model.project.clip(p.segment.source)?.hasVideo == true && model.project.clip(p.segment.source)?.isSolid == false && seen.insert(p.segment.source).inserted { picks.append(("\(model.project.clip(p.segment.source)?.name ?? "Clip") at \(Director.clock(p.at))", p.segment.id)) }
+        return Menu("Match to") { ForEach(picks, id: \.0) { x in Button(x.0) { model.autoColour(matching: x.1) } } }.menuStyle(.button).fixedSize().disabled(picks.isEmpty).help("Makes this clip's colour look like another's")
+    }
+    @ViewBuilder private func oneColour(_ l: Look) -> some View {
+        HStack(spacing: 7) {
+            ForEach([("Red", 0.0), ("Orange", 30), ("Yellow", 55), ("Green", 120), ("Cyan", 185), ("Blue", 220), ("Pink", 315)], id: \.0) { n, h in
+                Button { model.look("One colour") { if $0.pick == nil { $0.pick = ColourPick(hue: h) } else { $0.pick!.hue = h } } } label: { Circle().fill(Color(hue: h / 360, saturation: 0.8, brightness: 0.9)).frame(width: 16, height: 16).overlay(Circle().strokeBorder(.white, lineWidth: l.pick.map { abs($0.hue - h) < 8 } == true ? 2 : 0)) }.buttonStyle(.plain).help(n).accessibilityLabel(n)
+            }
+            Spacer(minLength: 0)
+            Button { if model.playing { model.togglePlay() }; model.pickingColour.toggle() } label: { Image(systemName: "eyedropper") }.controlSize(.small).help("Pick it from the picture").accessibilityLabel("Pick from the picture")
+            if l.pick != nil { Button("Off") { model.look("One colour off") { $0.pick = nil } }.controlSize(.small) }
+        }
+        if let p = l.pick {
+            pickRow("Which colour", p.hue, 0...360, -1, { "\(Int($0))°" }) { $0.hue = $1 }; pickRow("How close", p.width, 5...90, 25, { "\(Int($0))°" }) { $0.width = $1 }
+            pickRow("Change to", p.turn, -180...180, 0, { "\(Int($0))°" }) { $0.turn = $1 }; pickRow("Strength", p.saturation, 0...2, 1, percent) { $0.saturation = $1 }; pickRow("Brightness", p.brightness, -1...1, 0, percent) { $0.brightness = $1 }
+            pickRow("Everything else", p.rest, 0...1, 1, percent) { $0.rest = $1 }
+            Text("Greys and dull colours are left alone. Set “Everything else” to 0% to keep only this colour.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+        } else { Text("Change one colour and leave the rest.").foregroundStyle(Theme.faint.ui) }
+    }
+    private func pickRow(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ n: Double, _ f: @escaping (Double) -> String, _ set: @escaping (inout ColourPick, Double) -> Void) -> some View {
+        SliderRow(title: t, value: v, range: r, neutral: n, text: f, set: { x in model.look("One colour", live: true) { if var p = $0.pick { set(&p, x); $0.pick = p } } }, done: model.endLive)
     }
     private func setGrade(_ n: String, _ g: Grade) { model.look(n, live: true) { $0.grade = g.isPlain ? nil : g } }
 
