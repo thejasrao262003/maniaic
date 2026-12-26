@@ -29,6 +29,8 @@ public enum Compositor {
         var total = 0.0
         var hasPicture = false
         var baseTrack = kCMPersistentTrackID_Invalid
+        /// Which footage sits where, to fetch frames macOS leaves out.
+        var laid: [CMPersistentTrackID: [Laid]] = [:]
         /// Camera movement, by segment or item id.
         var steps: [UUID: [Steadier.Step]] = [:]
         /// Nothing behind the picture, for nested overlays.
@@ -92,20 +94,24 @@ public enum Compositor {
         func lay(_ src: AVAssetTrack, _ avail: CMTimeRange, from: Double, footage: Double, at: Double, length: Double, on t: AVMutableCompositionTrack, hold: Bool) throws {
             let limit = time(layout.total), begin = time(at), len = min(time(length), limit - begin)
             guard len > .zero else { return }
+            func put(_ r: CMTimeRange, at: CMTime, over d: CMTime) throws {
+                try t.insertTimeRange(r, of: src, at: at); if r.duration != d { t.scaleTimeRange(CMTimeRange(start: at, duration: r.duration), toDuration: d) }
+                if t.mediaType == .video, let a = src.asset { layout.laid[t.trackID, default: []].append(Laid(track: src, asset: a, at: at.seconds, length: d.seconds, from: r.start.seconds, footage: r.duration.seconds)) }
+            }
             let gap = begin - (ends[t.trackID] ?? .zero)
             if gap > .zero { t.insertEmptyTimeRange(CMTimeRange(start: ends[t.trackID] ?? .zero, duration: gap)) }
             ends[t.trackID] = begin + len
             let want = CMTimeRange(start: time(from), duration: max(time(footage * len.seconds / max(length, 1e-9)), CMTime(value: 1, timescale: scale)))
             let real = want.intersection(avail), speed = max(1e-6, want.duration.seconds / len.seconds)
             guard real.duration > .zero else {
-                if hold { let f = time(rate.frame), p = min(max(want.start, avail.start), max(avail.start, avail.end - f)); try t.insertTimeRange(CMTimeRange(start: p, duration: min(f, avail.duration)), of: src, at: begin); t.scaleTimeRange(CMTimeRange(start: begin, duration: min(f, avail.duration)), toDuration: len) }
+                if hold { let f = time(rate.frame), p = min(max(want.start, avail.start), max(avail.start, avail.end - f)); try put(CMTimeRange(start: p, duration: min(f, avail.duration)), at: begin, over: len) }
                 else { t.insertEmptyTimeRange(CMTimeRange(start: begin, duration: len)) }
                 return
             }
             var at = begin
             func pad(_ d: CMTime, _ from: CMTime) throws {
                 guard d > .zero else { return }
-                if hold { let f = min(time(rate.frame), avail.duration); try t.insertTimeRange(CMTimeRange(start: from, duration: f), of: src, at: at); t.scaleTimeRange(CMTimeRange(start: at, duration: f), toDuration: d) }
+                if hold { let f = min(time(rate.frame), avail.duration); try put(CMTimeRange(start: from, duration: f), at: at, over: d) }
                 else { t.insertEmptyTimeRange(CMTimeRange(start: at, duration: d)) }
                 at = at + d
             }
@@ -113,8 +119,7 @@ public enum Compositor {
             try pad(headPad, avail.start)
             let mid = len - headPad - tailPad
             guard mid > .zero else { return }
-            try t.insertTimeRange(real, of: src, at: at)
-            if real.duration != mid { t.scaleTimeRange(CMTimeRange(start: at, duration: real.duration), toDuration: mid) }
+            try put(real, at: at, over: mid)
             at = at + mid
             try pad(tailPad, max(avail.start, avail.end - time(rate.frame)))
         }
@@ -203,7 +208,7 @@ public enum Compositor {
 
     private static func direct(_ layout: Layout, _ cut: Cut, _ project: Project, _ short: Double?) -> AVMutableVideoComposition {
         let rate = project.rate, size = renderSize(cut, project, short: short), show = Show()
-        show.canvas = cut.canvas; show.captions = cut.captions; show.captions.lines = nil; show.shape = size.width / size.height; show.clear = layout.clear
+        show.canvas = cut.canvas; show.captions = cut.captions; show.captions.lines = nil; show.shape = size.width / size.height; show.clear = layout.clear; show.laid = layout.laid
         if cut.captions.on { show.lines = CaptionMaker.lines(cut, project: project, maxCharacters: show.shape < 1 ? 20 : show.shape < 1.2 ? 26 : 40) }
         for p in cut.placed where cut.tracks["main"]?.hidden != true {
             let s = p.segment

@@ -4,6 +4,7 @@ import CoreImage.CIFilterBuiltins
 
 /// Everything drawn on screen, frozen at the moment the timeline was built. Safe to read from any thread.
 final class Show: @unchecked Sendable {
+    var laid: [CMPersistentTrackID: [Laid]] = [:]
     struct Layer {
         enum What { case footage(CMPersistentTrackID), still(Still), title(TitleText), adjust }
         var what: What
@@ -31,6 +32,39 @@ final class Show: @unchecked Sendable {
     var shape = 16.0 / 9
     /// Leaves out the black behind everything.
     var clear = false
+}
+
+/// A stretch of footage on a track.
+struct Laid: @unchecked Sendable { let track: AVAssetTrack, asset: AVAsset, at: Double, length: Double, from: Double, footage: Double }
+
+extension Show {
+    /// A frame macOS didn't deliver. In HEVC the frames just after a keyframe can need the ones before it, and a clip that starts there would open on black.
+    /// Decoding from half a second earlier gives them.
+    func missing(_ id: CMPersistentTrackID, at t: Double) -> CVPixelBuffer? {
+        guard let l = laid[id]?.last(where: { t >= $0.at - 1e-4 && t < $0.at + $0.length - 1e-4 }) else { return nil }
+        return Rescue.shared.frame(l, l.from + (t - l.at) * l.footage / max(l.length, 1e-9))
+    }
+}
+final class Rescue: @unchecked Sendable {
+    static let shared = Rescue()
+    private let lock = NSLock()
+    private var kept: [(track: ObjectIdentifier, from: Double, to: Double, frame: CVPixelBuffer)] = []
+    func frame(_ l: Laid, _ want: Double) -> CVPixelBuffer? {
+        lock.lock(); defer { lock.unlock() }
+        let who = ObjectIdentifier(l.track); func have() -> CVPixelBuffer? { kept.last { $0.track == who && want >= $0.from - 1e-3 && want < $0.to - 1e-3 }?.frame }
+        if let f = have() { return f }
+        let deep = (l.track.formatDescriptions.first.map { CMFormatDescriptionGetExtension($0 as! CMFormatDescription, extensionKey: kCMFormatDescriptionExtension_BitsPerComponent) } as? NSNumber)?.intValue ?? 8 > 8
+        guard let r = try? AVAssetReader(asset: l.asset) else { return nil }
+        let o = AVAssetReaderTrackOutput(track: l.track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: deep ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferMetalCompatibilityKey as String: true])
+        o.alwaysCopiesSampleData = false; guard r.canAdd(o) else { return nil }; r.add(o)
+        let begin = max(0, want - 0.5); r.timeRange = CMTimeRange(start: CMTime(seconds: begin, preferredTimescale: 60000), end: CMTime(seconds: want + 0.2, preferredTimescale: 60000)); guard r.startReading() else { return nil }
+        var run: [(Double, CVPixelBuffer)] = []
+        while let b = o.copyNextSampleBuffer() { if let p = CMSampleBufferGetImageBuffer(b) { run.append((CMSampleBufferGetPresentationTimeStamp(b).seconds, p)) } }
+        let first = max(0, (run.lastIndex { $0.0 <= want + 1e-3 } ?? 0))
+        for k in run.indices where k >= first { kept.append((who, run[k].0, k + 1 < run.count ? run[k + 1].0 : run[k].0 + 1e-2 + (k > 0 ? run[k].0 - run[k - 1].0 : 0.03), run[k].1)) }
+        if kept.count > 24 { kept.removeFirst(kept.count - 24) }
+        return have()
+    }
 }
 
 final class Direction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
@@ -71,7 +105,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                 if lock.withLock({ stopped }) != ticket { r.finishCancelledRequest(); return }
                 guard let d = r.videoCompositionInstruction as? Direction, let out = r.renderContext.newPixelBuffer() else { r.finish(with: DirectorError("Couldn't draw this frame.")); return }
                 let size = r.renderContext.size
-                let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { r.sourceFrame(byTrackID: $0).map { Self.read($0, wide: self.wide) } }
+                let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { (r.sourceFrame(byTrackID: $0) ?? d.show.missing($0, at: r.compositionTime.seconds)).map { Self.read($0, wide: self.wide) } }
                 finish(img, out, size)
                 r.finish(withComposedVideoFrame: out)
             }
