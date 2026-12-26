@@ -9,7 +9,6 @@
 **The free, open-source AI video editor for Mac.**<br>
 Tell it what to change. Draw it. Or grab the timeline and drive.
 
-[![Build](https://github.com/thejasrao262003/maniaic/actions/workflows/tests.yml/badge.svg)](https://github.com/thejasrao262003/maniaic/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/thejasrao262003/maniaic?color=FF9A2E&label=release)](https://github.com/thejasrao262003/maniaic/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-FF9A2E)](LICENSE)
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-0B0B0D?logo=apple)
