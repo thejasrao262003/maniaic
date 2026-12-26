@@ -119,6 +119,7 @@ struct Inspector: View {
             if !l.keyTimes.isEmpty { keyframes(l, at) }
             group("Position") {
                 ForEach([Param.scale, .x, .y, .rotation, .opacity], id: \.self) { row($0, l, at) }
+                if !adjust { ForEach([Param.tiltX, .tiltY], id: \.self) { row($0, l, at) } }
                 if !title, !adjust {
                     SliderRow(title: "Stabilise", value: l.steady ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in if l.steady != nil { model.look("Stabilise", live: true) { $0.steady = v == 0 ? nil : v } } else if v > 0.05, !model.busy { model.setSteady(0.6) } }, done: model.endLive)
                     Toggle("Mirror", isOn: Binding(get: { l.mirrored }, set: { v in model.look("Mirror") { $0.mirrored = v } })).toggleStyle(.checkbox) }
@@ -137,13 +138,21 @@ struct Inspector: View {
             Fold(title: "Mask", open: l.mask != nil) { mask(l) }
             if over { Menu("Blend: \(l.blend?.title ?? "Normal")") { Button("Normal") { model.look("Blend") { $0.blend = nil } }; ForEach(Blend.allCases, id: \.self) { b in Button(b.title) { model.look("Blend") { $0.blend = b } } } }.menuStyle(.button).controlSize(.small).fixedSize() }
             fold("Detail", [.sharpness, .blur], l, at)
-            if !title, !adjust { SliderRow(title: "Noise", value: l.denoise ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in model.look("Noise reduction", live: true) { $0.denoise = v == 0 ? nil : v } }, done: model.endLive) }
+            if !title, !adjust {
+                HStack(spacing: 8) {
+                    Text("Clean noise").foregroundStyle((l.clean == nil ? Theme.second : Theme.text).ui).frame(width: 82, alignment: .leading)
+                    Menu(Self.cleans.last { ($0.1 ?? 0) <= (l.clean ?? 0) + 0.01 }?.0 ?? "Off") { ForEach(Self.cleans, id: \.0) { n, v in Button(n) { model.look("Clean noise") { $0.clean = v } } } }.menuStyle(.button).controlSize(.small).fixedSize()
+                    Spacer()
+                }.help("Compares each frame with the ones around it, so grain goes and detail stays. Takes a moment to prepare.")
+                SliderRow(title: "Noise", value: l.denoise ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in model.look("Noise reduction", live: true) { $0.denoise = v == 0 ? nil : v } }, done: model.endLive)
+            }
             if !l.effects.isEmpty {
                 group("Effects") { ForEach(l.effects.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { e in SliderRow(title: e.title, value: l[e], range: 0...1, text: percent, set: { v in model.look(e.title, live: true) { $0[e] = max(0.01, v) } }, done: model.endLive) } }
             }
             if !l.isPlain { Button("Reset look") { model.look("Reset look") { $0 = Look() } }.buttonStyle(PillButton()) }
         }
     }
+    private static let cleans: [(String, Double?)] = [("Off", nil), ("Light", 0.3), ("Medium", 0.8), ("Strong", 1)]
     // MARK: Keyframes
 
     private func keyframes(_ l: Look, _ at: Double) -> some View {
@@ -233,7 +242,7 @@ struct Inspector: View {
         // Most sliders cover the useful middle of the range. Bigger values still work through the preview handles and Claude.
         let r: ClosedRange<Double> = p == .scale ? 0.1...3 : p == .x || p == .y ? -1...1 : p.range
         return SliderRow(title: p.title, value: min(max(v, r.lowerBound), r.upperBound), range: r, neutral: p.neutral, text: { x in
-            switch p { case .scale, .opacity, .saturation, .contrast, .cropLeft, .cropRight, .cropTop, .cropBottom, .sharpness, .blur: percent(x); case .rotation: "\(Int(x.rounded()))°"; case .exposure: String(format: "%+.1f", x); default: String(format: "%+d", Int((x * 100).rounded())) }
+            switch p { case .scale, .opacity, .saturation, .contrast, .cropLeft, .cropRight, .cropTop, .cropBottom, .sharpness, .blur: percent(x); case .rotation, .tiltX, .tiltY: "\(Int(x.rounded()))°"; case .exposure: String(format: "%+.1f", x); default: String(format: "%+d", Int((x * 100).rounded())) }
         }, set: { x in model.look(p.title, live: true) { if keys.isEmpty { $0[p] = x } else { $0.setKey(p, at: at, x) } } }, done: model.endLive,
         key: (here, !keys.isEmpty, { model.look(here ? "Remove keyframe" : "Keyframe") { if here { $0.removeKey(p, near: at); if $0.keys[p] == nil { $0[p] = v } } else { $0.setKey(p, at: at, v) } } }))
     }
@@ -259,6 +268,7 @@ struct Inspector: View {
                 }
             }
             if cut.canvas.shape != .source { Toggle("Follow the speaker's face", isOn: Binding(get: { cut.canvas.followFace }, set: { v in model.edit("Follow face") { $0.canvas.followFace = v } })).toggleStyle(.checkbox) }
+            Toggle("HDR", isOn: Binding(get: { cut.canvas.hdr == true }, set: { v in model.edit("HDR") { $0.canvas.hdr = v ? true : nil } })).toggleStyle(.checkbox).help("Keeps the bright highlights of footage filmed in HDR. Exports are 10-bit HEVC or ProRes.")
         }
     }
 }
@@ -294,6 +304,7 @@ private struct TitleEditor: View {
                 ForEach(TitleText.Align.allCases, id: \.self) { a in Button { set("Align") { $0.align = a } } label: { Image(systemName: "text.align\(a.rawValue)").foregroundStyle((title.align == a ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 22)).accessibilityLabel("Align \(a.rawValue)") }
             }
             SliderRow(title: "Text size", value: title.size, range: 0.02...0.35, neutral: 0.08, text: { "\(Int(($0 * 1000).rounded()))" }, set: { v in set("Text size", live: true) { $0.size = v } }, done: model.endLive)
+            SliderRow(title: "Thickness", value: title.depth ?? 0, range: 0...1, text: { "\(Int(($0 * 100).rounded()))%" }, set: { v in set("Thickness", live: true) { $0.depth = v == 0 ? nil : v } }, done: model.endLive).help("Gives the letters depth. Lean or turn them in Position to see it.")
             SliderRow(title: "Outline", value: title.outline, range: 0...1, text: { "\(Int(($0 * 100).rounded()))%" }, set: { v in set("Outline", live: true) { $0.outline = v } }, done: model.endLive)
             HStack {
                 Menu("Movement: \(title.motion?.title ?? "None")") { Button("None") { set("Title movement") { $0.motion = nil } }; ForEach(TextMotion.allCases, id: \.self) { m in Button(m.title) { set("Title movement") { $0.motion = m } } } }.menuStyle(.button).controlSize(.small).fixedSize()
