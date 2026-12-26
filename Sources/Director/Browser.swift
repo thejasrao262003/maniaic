@@ -79,12 +79,12 @@ private struct MediaTab: View {
     }
     @ViewBuilder private var library: some View {
             section("Recordings", model.project.clips.filter { !$0.extra }, help: "Add a recording and cut it in") { model.addFootage() }
-            section("Pictures, B-roll and sound", model.project.clips.filter(\.extra), help: "Add pictures, B-roll, music or sound effects") { model.addFootage(extra: true) }
+            section("Pictures, B-roll and sound", model.project.clips.filter { $0.extra && !$0.isSolid }, help: "Add pictures, B-roll, music or sound effects") { model.addFootage(extra: true) }
             if let l = model.ideas, !l.isEmpty {
                 HStack { Heading("Suggested B-roll"); Button("Hide") { model.ideas = nil }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.wave.ui) }
                 ForEach(l) { i in Moment(thumbs: thumbs, clip: i.clip, time: i.from, title: "“\(i.line)”", about: "\(i.because) at \(clock(i.at))", action: "Lay it over those words", play: { model.seek(i.at) }) { model.use(i) } }
-            } else if model.cut != nil, !model.sentences.isEmpty, model.project.clips.contains(where: { $0.extra && $0.hasVideo }) { Button("Suggest where B-roll fits") { model.suggestBroll() }.buttonStyle(PillButton()).disabled(model.busy) }
-            if !model.project.clips.contains(where: \.extra) { Text("Add logos, screenshots, B-roll or music, then drag them onto the timeline.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
+            } else if model.cut != nil, !model.sentences.isEmpty, model.project.clips.contains(where: { $0.extra && $0.hasVideo && !$0.isSolid }) { Button("Suggest where B-roll fits") { model.suggestBroll() }.buttonStyle(PillButton()).disabled(model.busy) }
+            if !model.project.clips.contains(where: { $0.extra && !$0.isSolid }) { Text("Add logos, screenshots, B-roll or music, then drag them onto the timeline.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
             ForEach(model.imports) { i in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(i.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
@@ -126,13 +126,15 @@ struct MediaCell: View {
             .overlay(alignment: .topTrailing) { if over, !model.isMissing(c), model.cut != nil { Button { c.extra ? model.place(c) : model.append(c) } label: { Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.base.ui).frame(width: 22, height: 22).background(Theme.text.ui, in: Circle()) }.buttonStyle(.plain).padding(5).help(c.extra ? "Add at the playhead" : "Add the whole recording to the end").accessibilityLabel("Add \(c.name)") } }
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
-                Text(c.name).lineLimit(1).truncationMode(.middle).help(c.path)
+                Text(c.name).lineLimit(1).truncationMode(.middle).help(c.path + "\nDouble-click to watch it and mark the part to use")
                 if model.isMissing(c) { Button("Moved. Locate…") { model.locate(c.id) }.buttonStyle(.plain).foregroundStyle(Theme.accent.ui) }
                 else { Text(c.isImage ? "Picture" : Director.clock(c.duration) + (c.extra ? "" : c.words.isEmpty ? (c.hasAudio ? ", no speech" : ", no sound") : "")).monospacedDigit().foregroundStyle(Theme.faint.ui) }
             }
         }.font(.system(size: 11)).onHover { over = $0 }
+        .onTapGesture(count: 2) { if model.cut != nil { model.watch(c) } }
         .onDrag { NSItemProvider(object: "director-media:\(c.id.uuidString)" as NSString) }
         .contextMenu {
+            Button("Watch and mark") { model.watch(c) }.disabled(model.cut == nil)
             Button("Add at the playhead") { model.place(c) }.disabled(model.cut == nil)
             Menu("Add as") { ForEach(Placement.allCases, id: \.self) { p in Button(p.title) { model.place(c, layout: p) } } }.disabled(model.cut == nil || !c.hasVideo)
             Button("Add to the end of the main track") { model.append(c) }.disabled(model.cut == nil || (!c.hasVideo && !c.hasAudio))
