@@ -53,7 +53,7 @@ public enum Reviewer {
         let tmp = Analysis.tempFile("wav"); defer { try? FileManager.default.removeItem(at: tmp) }
         _ = try await Analysis.extractAudio(p.composition, mix: p.audioMix, to: tmp)
         let heard = try await Analysis.transcribe(tmp, locale: cut.segments.lazy.compactMap { project.clip($0.source) }.first { !$0.words.isEmpty }?.locale ?? Locale(identifier: "en_US"))
-        return compare(expected: cut.spokenWords(project), heard: heard, joints: joints(cut, project.rate))
+        return compare(expected: cut.spokenWords(project, detached: false), heard: heard, joints: joints(cut, project.rate))
     }
 
     static func joints(_ cut: Cut, _ rate: FrameRate) -> [Double] {

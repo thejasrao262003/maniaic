@@ -303,8 +303,8 @@ extension Cut {
         square(rate)
     }
 
-    /// Words heard in the cut, with times on the cut's own clock.
-    public func spokenWords(_ project: Project) -> [(word: Word, segment: Int)] {
+    /// Words heard in the cut, with times on the cut's own clock. Sound detached from its picture still counts, unless `detached` is off.
+    public func spokenWords(_ project: Project, detached: Bool = true) -> [(word: Word, segment: Int)] {
         var out: [(Word, Int)] = [], t = 0.0
         for (i, s) in segments.enumerated() {
             if let c = project.clip(s.source), s.freeze == 0, !s.reversed, !s.muted {
@@ -316,7 +316,21 @@ extension Cut {
             }
             t += s.length
         }
-        return out
+        let voices = detached ? items.compactMap { i in i.kind == .audio ? i.source.flatMap(project.clip).flatMap { $0.words.isEmpty ? nil : (i, $0) } : nil } : []
+        guard !voices.isEmpty else { return out }
+        // Where the main track is already talking, its words win.
+        let main = out.map(\.0.span), ends = placed.map(\.end)
+        for (i, c) in voices {
+            let heard = TimeSpan(i.start, i.start + i.length * i.speed); var n = 0, k = 0
+            for w in c.words where heard.contains(w.span.mid) {
+                var x = Word(w.text, max(i.at, i.at + (w.start - i.start) / i.speed), min(i.end, i.at + (w.end - i.start) / i.speed)); x.heard = w.heard; x.speaker = w.speaker
+                while n < main.count, main[n].end <= x.start { n += 1 }
+                if n < main.count, main[n].start < x.end { continue }
+                while k + 1 < ends.count, ends[k] <= x.start { k += 1 }
+                out.append((x, k))
+            }
+        }
+        return out.sorted { $0.0.start < $1.0.start }
     }
 
     // MARK: Everything else on the timeline
