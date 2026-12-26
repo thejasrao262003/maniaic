@@ -1,0 +1,258 @@
+import SwiftUI
+import DirectorCore
+
+/// A labelled slider. Double-click the name to reset.
+struct SliderRow: View {
+    let title: String, value: Double, range: ClosedRange<Double>
+    var neutral = 0.0
+    var text: (Double) -> String = { String(format: "%.2f", $0) }
+    let set: (Double) -> Void
+    var done: () -> Void = {}
+    /// Nil when it can't be animated; otherwise whether there's a keyframe here and what the diamond does.
+    var key: (on: Bool, any: Bool, toggle: () -> Void)?
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).foregroundStyle((value == neutral ? Theme.second : Theme.text).ui).frame(width: 82, alignment: .leading).lineLimit(1).contentShape(Rectangle()).onTapGesture(count: 2) { set(neutral); done() }.help("Double-click to reset")
+            Slider(value: Binding(get: { value }, set: { v in
+                // A gentle notch at the resting value.
+                set(abs(v - neutral) < (range.upperBound - range.lowerBound) * 0.012 ? neutral : v)
+            }), in: range, onEditingChanged: { if !$0 { done() } }).controlSize(.mini).tint(Theme.second.ui).accessibilityLabel(title)
+            Text(text(value)).monospacedDigit().foregroundStyle(Theme.second.ui).frame(width: 46, alignment: .trailing).lineLimit(1)
+            if let key { Button(action: key.toggle) { Image(systemName: key.on ? "diamond.fill" : "diamond").font(.system(size: 9)).foregroundStyle((key.any ? Theme.accent : Theme.faint).ui).frame(width: 16, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help(key.on ? "Remove this keyframe" : "Add a keyframe here to animate \(title.lowercased())").accessibilityLabel("Keyframe for \(title)") }
+        }.font(.system(size: 12)).frame(height: 22)
+    }
+}
+
+struct Inspector: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var clock: PlayClock
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let cut = model.cut {
+                    let t = model.targets
+                    if let p = cut.placed.first(where: { t.contains($0.segment.id) }) { main(p, t.count) }
+                    else if let i = cut.items.first(where: { t.contains($0.id) }) { item(i) }
+                    else { Text("Select a clip to adjust it.").foregroundStyle(Theme.faint.ui) }
+                    canvas(cut)
+                }
+            }.font(.system(size: 12)).padding(.horizontal, 16).padding(.vertical, 14)
+        }.scrollIndicators(.never)
+    }
+
+    // MARK: Main track clips
+
+    @ViewBuilder private func main(_ p: Cut.Placed, _ n: Int) -> some View {
+        let s = p.segment
+        group(n > 1 ? "\(n) clips" : model.project.clip(s.source)?.name ?? "Clip") {
+            HStack(spacing: 8) {
+                Menu(s.rampTo.map { "Speed \(speed(s.speed)) to \(speed($0))" } ?? "Speed \(speed(s.speed))") { ForEach([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4, 8], id: \.self) { v in Button(speed(v)) { model.setSpeed(v) } }
+                    Divider()
+                    Button("Speed up to 2×") { ramp(1, 2) }; Button("Slow down to 0.5×") { ramp(1, 0.5) }; Button("Start slow, speed up") { ramp(0.5, 1.5) }
+                    Button("Slow in the middle") { middle(0.4) }; Button("Fast in the middle") { middle(3) }
+                }.menuStyle(.button).fixedSize().disabled(s.freeze > 0)
+                Toggle("Reverse", isOn: Binding(get: { s.reversed }, set: { v in model.segments("Reverse") { $0.reversed = v } })).toggleStyle(.button).disabled(s.freeze > 0 || s.length * s.speed > 120).help("Play backwards. For clips up to two minutes.")
+                Toggle("Mute", isOn: Binding(get: { s.muted }, set: { v in model.segments("Mute") { $0.muted = v } })).toggleStyle(.button)
+            }.controlSize(.small)
+            if let to = s.rampTo {
+                SliderRow(title: "Speed from", value: log2(s.speed), range: -3...4, text: { speed(pow(2, $0)) }, set: { v in liveRamp(pow(2, v), to) }, done: model.endLive)
+                SliderRow(title: "Speed to", value: log2(to), range: -3...4, text: { speed(pow(2, $0)) }, set: { v in liveRamp(s.speed, pow(2, v)) }, done: model.endLive)
+            }
+            if min(s.speed, s.rampTo ?? s.speed) < 1, s.freeze == 0, model.project.clip(s.source)?.hasVideo == true { Toggle("Draw the frames in between", isOn: Binding(get: { s.smooth }, set: { v in model.segments("Smooth slow motion") { $0.smooth = v } })).toggleStyle(.checkbox).help("Makes slow motion smooth instead of repeating frames. Takes a moment to prepare.") }
+            volume(s.volumeDB, s.look, clock.time - p.at) { v in let ids = model.targets; model.live("Volume") { c in ids.forEach { c.setVolume($0, db: v) } } }
+            if p.index > 0, model.project.clip(s.source)?.hasAudio == true { SliderRow(title: "Sound starts", value: -s.lead, range: -2...2, text: { abs($0) < 0.02 ? "On cut" : String(format: "%+.2f s", $0) }, set: { v in model.live("Sound start") { c in if let i = c.segments.firstIndex(where: { $0.id == s.id }) { c.segments[i].lead = -v } } }, done: model.endLive) }
+        }
+        if model.project.clip(s.source)?.hasVideo == true { looks(s.look, clock.time - p.at) }
+    }
+    private func speed(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))×" : String(format: "%.2g×", v) }
+
+    private func ramp(_ a: Double, _ b: Double) { let ids = model.targets, r = model.project.rate; model.edit("Speed ramp") { c in ids.forEach { c.setRamp($0, from: a, to: b, rate: r) } } }
+    private func liveRamp(_ a: Double, _ b: Double) { let ids = model.targets, r = model.project.rate; model.live("Speed ramp") { c in ids.forEach { c.setRamp($0, from: a, to: b, rate: r) } } }
+    private func middle(_ v: Double) { let ids = model.targets, r = model.project.rate; model.edit("Speed ramp") { c in ids.forEach { c.rampMiddle($0, to: v, rate: r) } } }
+
+    // MARK: Overlays, titles and sound
+
+    @ViewBuilder private func item(_ i: Item) -> some View {
+        if let t = i.title { TitleEditor(model: model, id: i.id, title: t) }
+        group(i.kind == .adjust ? "Adjustment layer" : i.title != nil ? "Timing" : i.source.flatMap(model.project.clip)?.name ?? "Clip") {
+            if i.source.flatMap(model.project.clip)?.hasAudio == true {
+                volume(i.volumeDB, i.look, clock.time - i.at) { v in model.items("Volume", live: true) { $0.volumeDB = v } }
+                if i.isSound { Toggle("Quieter when someone speaks", isOn: Binding(get: { i.duck }, set: { v in model.items("Ducking") { $0.duck = v } })).toggleStyle(.checkbox) }
+            }
+            if i.kind == .adjust { Text("Changes everything underneath it, for as long as it lasts. Add a mask to change only part of the picture.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
+            SliderRow(title: "Fade in", value: i.fadeIn, range: 0...5, text: secs, set: { v in model.items("Fade in", live: true) { $0.fadeIn = v } }, done: model.endLive)
+            SliderRow(title: "Fade out", value: i.fadeOut, range: 0...5, text: secs, set: { v in model.items("Fade out", live: true) { $0.fadeOut = v } }, done: model.endLive)
+            if i.kind == .video || i.kind == .audio { Menu("Speed \(speed(i.speed))") { ForEach([0.5, 0.75, 1, 1.25, 1.5, 2, 4], id: \.self) { v in Button(speed(v)) { model.setSpeed(v) } } }.menuStyle(.button).controlSize(.small).fixedSize() }
+            Toggle("Stay at this time when the cut changes", isOn: Binding(get: { i.pinned }, set: { v in model.items("Pin") { $0.pinned = v } })).toggleStyle(.checkbox)
+        }
+        if !i.isSound {
+            followRow(i)
+            if i.title == nil, i.kind != .adjust { group("Layout") { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) { ForEach(Placement.allCases, id: \.self) { p in Button { model.items("Layout") { $0.apply(p) } } label: { Text(p.title).frame(maxWidth: .infinity) }.controlSize(.small) } } } }
+            looks(i.look, clock.time - i.at, title: i.title != nil, over: true, adjust: i.kind == .adjust)
+        }
+    }
+    @ViewBuilder private func followRow(_ i: Item) -> some View {
+        group("Follow something") {
+            if model.trackBox == nil {
+                HStack { Text("Moves with a face, a hand, a car…").foregroundStyle(Theme.faint.ui); Spacer(); Button("Choose what") { if model.playing { model.togglePlay() }; model.trackBox = CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.25) }.controlSize(.small).disabled(model.busy) }
+            } else {
+                Text("Put the dashed box over it in the picture. Following starts at the playhead.").foregroundStyle(Theme.second.ui).fixedSize(horizontal: false, vertical: true)
+                HStack { Button("Follow this") { model.follow() }.buttonStyle(PillButton(main: true)); Button("Cancel") { model.trackBox = nil }.buttonStyle(PillButton()) }
+            }
+        }
+    }
+    private func secs(_ v: Double) -> String { String(format: "%.1f s", v) }
+
+    private func volume(_ db: Double, _ l: Look, _ at: Double, _ set: @escaping (Double) -> Void) -> some View {
+        SliderRow(title: "Volume", value: db, range: -60...24, text: { $0 <= -59.5 ? "Off" : String(format: "%+.1f dB", $0) }, set: set, done: model.endLive)
+    }
+
+    // MARK: Looks
+
+    private func looks(_ l: Look, _ at: Double, title: Bool = false, over: Bool = false, adjust: Bool = false) -> some View {
+        Group {
+            group("Position") {
+                ForEach([Param.scale, .x, .y, .rotation, .opacity], id: \.self) { row($0, l, at) }
+                if !title, !adjust {
+                    SliderRow(title: "Stabilise", value: l.steady ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in if l.steady != nil { model.look("Stabilise", live: true) { $0.steady = v == 0 ? nil : v } } else if v > 0.05, !model.busy { model.setSteady(0.6) } }, done: model.endLive)
+                    Toggle("Mirror", isOn: Binding(get: { l.mirrored }, set: { v in model.look("Mirror") { $0.mirrored = v } })).toggleStyle(.checkbox) }
+            }
+            if !title {
+                fold("Colour", [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows], l, at, open: true)
+                Fold(title: "Colour look", open: l.lut != nil) { lut(l) }
+                Fold(title: "Colour wheels", open: l.grade.map { $0.shadows != .init() || $0.mids != .init() || $0.highlights != .init() } ?? false) { WheelsEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
+                Fold(title: "Curves", open: l.grade?.curves.isEmpty == false) { CurvesEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
+                Fold(title: "Scopes", open: false) { Scopes(model: model) }
+                if !adjust { Fold(title: "Background", open: l.backdrop != nil) { background(l) } }
+                fold("Crop", [.cropLeft, .cropRight, .cropTop, .cropBottom], l, at)
+            }
+            Fold(title: "Mask", open: l.mask != nil) { mask(l) }
+            if over { Menu("Blend: \(l.blend?.title ?? "Normal")") { Button("Normal") { model.look("Blend") { $0.blend = nil } }; ForEach(Blend.allCases, id: \.self) { b in Button(b.title) { model.look("Blend") { $0.blend = b } } } }.menuStyle(.button).controlSize(.small).fixedSize() }
+            fold("Detail", [.sharpness, .blur], l, at)
+            if !l.effects.isEmpty {
+                group("Effects") { ForEach(l.effects.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { e in SliderRow(title: e.title, value: l[e], range: 0...1, text: percent, set: { v in model.look(e.title, live: true) { $0[e] = max(0.01, v) } }, done: model.endLive) } }
+            }
+            if !l.isPlain { Button("Reset look") { model.look("Reset look") { $0 = Look() } }.buttonStyle(PillButton()) }
+        }
+    }
+    private func setGrade(_ n: String, _ g: Grade) { model.look(n, live: true) { $0.grade = g.isPlain ? nil : g } }
+
+    @ViewBuilder private func lut(_ l: Look) -> some View {
+        HStack {
+            Menu(l.lut?.name ?? "None") { Button("None") { model.look("Colour look") { $0.lut = nil } }; ForEach(model.luts, id: \.path) { x in Button(x.name) { model.look("Colour look") { $0.lut = x } } } }.menuStyle(.button).controlSize(.small)
+            Button("Add .cube…") { model.importLUT() }.controlSize(.small)
+        }
+        if let x = l.lut { SliderRow(title: "Strength", value: x.strength, range: 0...1, neutral: 1, text: percent, set: { v in model.look("Look strength", live: true) { $0.lut?.strength = v } }, done: model.endLive) }
+    }
+    @ViewBuilder private func background(_ l: Look) -> some View {
+        HStack(spacing: 6) {
+            pick("Keep", l.backdrop == nil) { model.look("Background") { $0.backdrop = nil } }
+            ForEach(Backdrop.Kind.allCases, id: \.self) { k in pick(k.title, l.backdrop?.kind == k) { model.look("Background") { $0.backdrop = Backdrop(k) } } }
+        }
+        if let b = l.backdrop {
+            if b.kind == .blur { SliderRow(title: "Blur", value: b.amount, range: 0...1, neutral: 0.5, text: percent, set: { v in model.look("Background blur", live: true) { $0.backdrop?.amount = v } }, done: model.endLive) }
+            if b.kind == .color { Swatches(title: "Colour", hex: b.color) { h in model.look("Background colour") { $0.backdrop?.color = h } } }
+            Text("Finds people in the picture, on this Mac. Works best with one person and good light.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    @ViewBuilder private func mask(_ l: Look) -> some View {
+        HStack(spacing: 6) {
+            pick("None", l.mask == nil) { model.look("Mask") { $0.mask = nil } }
+            ForEach(Mask.Shape.allCases, id: \.self) { k in pick(k.title, l.mask?.shape == k) { model.look("Mask") { if $0.mask == nil { $0.mask = Mask(k) } else { $0.mask!.shape = k } } } }
+        }
+        if let m = l.mask {
+            maskRow("Across", m.x, -0.5...0.5) { $0.x = $1 }; maskRow("Up", m.y, -0.5...0.5) { $0.y = $1 }
+            if m.shape != .split { maskRow("Width", m.w, 0.02...1.5) { $0.w = $1 }; maskRow("Height", m.h, 0.02...1.5) { $0.h = $1 } }
+            maskRow("Soft edge", m.feather, 0...1) { $0.feather = $1 }
+            SliderRow(title: "Turn", value: m.rotation, range: -180...180, text: { "\(Int($0))°" }, set: { v in model.look("Mask", live: true) { $0.mask?.rotation = v } }, done: model.endLive)
+            Toggle("Keep the outside instead", isOn: Binding(get: { m.inverted }, set: { v in model.look("Invert mask") { $0.mask?.inverted = v } })).toggleStyle(.checkbox)
+        }
+    }
+    private func maskRow(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ f: @escaping (inout Mask, Double) -> Void) -> some View { SliderRow(title: t, value: v, range: r, neutral: r.lowerBound < 0 ? 0 : -9, text: percent, set: { x in model.look("Mask", live: true) { if var m = $0.mask { f(&m, x); $0.mask = m } } }, done: model.endLive) }
+    private func pick(_ t: String, _ on: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Text(t).foregroundStyle((on ? Theme.text : Theme.second).ui).frame(maxWidth: .infinity).frame(height: 24).background((on ? Theme.hover : Theme.raised).ui, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
+
+    private func row(_ p: Param, _ l: Look, _ at: Double) -> some View {
+        let keys = l.keys[p] ?? [], here = keys.contains { abs($0.time - at) < 0.05 }, v = l.value(p, at: at)
+        // Most sliders cover the useful middle of the range. Bigger values still work through the preview handles and Claude.
+        let r: ClosedRange<Double> = p == .scale ? 0.1...3 : p == .x || p == .y ? -1...1 : p.range
+        return SliderRow(title: p.title, value: min(max(v, r.lowerBound), r.upperBound), range: r, neutral: p.neutral, text: { x in
+            switch p { case .scale, .opacity, .saturation, .contrast, .cropLeft, .cropRight, .cropTop, .cropBottom, .sharpness, .blur: percent(x); case .rotation: "\(Int(x.rounded()))°"; case .exposure: String(format: "%+.1f", x); default: String(format: "%+d", Int((x * 100).rounded())) }
+        }, set: { x in model.look(p.title, live: true) { if keys.isEmpty { $0[p] = x } else { $0.setKey(p, at: at, x) } } }, done: model.endLive,
+        key: (here, !keys.isEmpty, { model.look(here ? "Remove keyframe" : "Keyframe") { if here { $0.removeKey(p, near: at); if $0.keys[p] == nil { $0[p] = v } } else { $0.setKey(p, at: at, v) } } }))
+    }
+
+    private func fold(_ t: String, _ ps: [Param], _ l: Look, _ at: Double, open: Bool = false) -> some View {
+        Fold(title: t, open: open || ps.contains { l[$0] != $0.neutral || l.keys[$0] != nil }) { ForEach(ps, id: \.self) { row($0, l, at) } }
+    }
+    private func group<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View { VStack(alignment: .leading, spacing: 8) { Heading(t).lineLimit(1).truncationMode(.middle); c() } }
+
+    // MARK: The frame
+
+    private func canvas(_ cut: Cut) -> some View {
+        group("Frame shape") {
+            HStack(spacing: 6) {
+                ForEach(Frame.Shape.allCases, id: \.self) { s in
+                    let on = cut.canvas.shape == s, r = s.ratio ?? 16.0 / 9
+                    Button { model.edit("Frame shape") { $0.canvas.shape = s } } label: {
+                        VStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2.5).strokeBorder((on ? Theme.accent : Theme.second).ui, lineWidth: 1.5).frame(width: r >= 1 ? 26 : 26 * r, height: r >= 1 ? 26 / r : 26).frame(width: 28, height: 28)
+                            Text(s == .source ? "Original" : s.rawValue).font(.system(size: 11)).foregroundStyle((on ? Theme.text : Theme.second).ui)
+                        }.frame(maxWidth: .infinity).padding(.vertical, 7).background((on ? Theme.raised : Theme.card).ui, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(s.title).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            if cut.canvas.shape != .source { Toggle("Follow the speaker's face", isOn: Binding(get: { cut.canvas.followFace }, set: { v in model.edit("Follow face") { $0.canvas.followFace = v } })).toggleStyle(.checkbox) }
+        }
+    }
+}
+
+struct Fold<C: View>: View {
+    let title: String
+    @ViewState var open: Bool
+    @ViewBuilder var content: C
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { open.toggle() } label: { HStack { Heading(title); Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint.ui).rotationEffect(.degrees(open ? 180 : 0)) }.contentShape(Rectangle()) }.buttonStyle(.plain)
+            if open { content }
+        }
+    }
+}
+
+private struct TitleEditor: View {
+    @ObservedObject var model: AppModel
+    let id: UUID, title: TitleText
+    private static let fonts = ["Avenir Next Heavy", "Avenir Next Bold", "Avenir Next Demi Bold", "Helvetica Neue", "Futura", "Georgia", "Didot", "American Typewriter", "Marker Felt", "Impact", "Menlo"]
+    private func set(_ n: String, live: Bool = false, _ f: @escaping (inout TitleText) -> Void) {
+        let change: (inout Cut) -> Void = { c in if let i = c.items.firstIndex(where: { $0.id == id }), var t = c.items[i].title { f(&t); c.items[i].title = t } }
+        live ? model.live(n, change) : model.edit(n, change)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Heading("Title")
+            TextEditor(text: Binding(get: { title.text }, set: { v in if v != title.text { set("Title text", live: true) { $0.text = String(v.prefix(500)) } } })).font(.system(size: 14)).scrollContentBackground(.hidden).padding(6).frame(height: 66).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 8)).accessibilityLabel("Title text")
+            HStack(spacing: 6) {
+                Menu(title.font) { ForEach(Self.fonts, id: \.self) { f in Button(f) { set("Font") { $0.font = f } } } }.menuStyle(.button).controlSize(.small)
+                Spacer(minLength: 0)
+                ForEach(TitleText.Align.allCases, id: \.self) { a in Button { set("Align") { $0.align = a } } label: { Image(systemName: "text.align\(a.rawValue)").foregroundStyle((title.align == a ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 22)).accessibilityLabel("Align \(a.rawValue)") }
+            }
+            SliderRow(title: "Text size", value: title.size, range: 0.02...0.35, neutral: 0.08, text: { "\(Int(($0 * 1000).rounded()))" }, set: { v in set("Text size", live: true) { $0.size = v } }, done: model.endLive)
+            SliderRow(title: "Outline", value: title.outline, range: 0...1, text: { "\(Int(($0 * 100).rounded()))%" }, set: { v in set("Outline", live: true) { $0.outline = v } }, done: model.endLive)
+            HStack {
+                Menu("Movement: \(title.motion?.title ?? "None")") { Button("None") { set("Title movement") { $0.motion = nil } }; ForEach(TextMotion.allCases, id: \.self) { m in Button(m.title) { set("Title movement") { $0.motion = m } } } }.menuStyle(.button).controlSize(.small).fixedSize()
+                Spacer()
+                Toggle("Side bar", isOn: Binding(get: { title.bar != nil }, set: { v in let c = model.brand?.main ?? "#FFB454"; set("Side bar") { $0.bar = v ? c : nil } })).toggleStyle(.checkbox)
+                if let b = title.bar { Swatches(title: "", hex: b) { h in set("Bar colour") { $0.bar = h } } }
+            }
+            HStack(spacing: 16) {
+                Swatches(title: "Letters", hex: title.color) { h in set("Colour") { $0.color = h } }
+                Toggle("Shadow", isOn: Binding(get: { title.shadow }, set: { v in set("Shadow") { $0.shadow = v } })).toggleStyle(.checkbox)
+                Toggle("Box", isOn: Binding(get: { title.box != nil }, set: { v in set("Box") { $0.box = v ? "#111113CC" : nil } })).toggleStyle(.checkbox)
+                if let b = title.box { Swatches(title: "", hex: b) { h in set("Box colour") { $0.box = h } } }
+            }
+        }
+    }
+}
