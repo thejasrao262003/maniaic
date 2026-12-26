@@ -1,0 +1,444 @@
+import AVFoundation
+import SwiftUI
+import UniformTypeIdentifiers
+import DirectorCore
+
+struct PlayerSurface: NSViewRepresentable {
+    let player: AVPlayer
+    final class V: NSView {
+        let pl = AVPlayerLayer()
+        init(_ p: AVPlayer) { super.init(frame: .zero); wantsLayer = true; pl.player = p; pl.videoGravity = .resizeAspect; layer = CALayer(); layer?.backgroundColor = NSColor.black.cgColor; layer?.addSublayer(pl); setAccessibilityLabel("Preview") }
+        required init?(coder: NSCoder) { fatalError() }
+        override func layout() { super.layout(); CATransaction.begin(); CATransaction.setDisableActions(true); pl.frame = bounds; CATransaction.commit() }
+    }
+    func makeNSView(context: Context) -> V { V(player) }
+    func updateNSView(_ v: V, context: Context) {}
+}
+
+struct MainView: View {
+    @ObservedObject var model: AppModel
+    @ViewState private var dropping = false
+    @AppStorage("timelineHeight") private var low = 268.0
+    @ViewState private var grab: Double?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TopBar(model: model)
+            if model.atHome { Home(model: model).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+            else if let t = model.setup, model.cut == nil { Setup(model: model, template: t).card() }
+            else {
+                HStack(spacing: 8) {
+                    BrowserPanel(model: model, thumbs: model.thumbs).frame(width: 236).card()
+                    VStack(spacing: 0) {
+                        ZStack(alignment: .bottom) {
+                            PlayerSurface(player: model.player)
+                            PreviewHandles(model: model, clock: model.clock)
+                            if model.auditioning { Text("Original footage, not the cut").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12) }
+                        }
+                        Transport(model: model, clock: model.clock)
+                    }.card().frame(minWidth: 340)
+                    if model.cut != nil { SidePanel(model: model).card().frame(minWidth: 310, idealWidth: 390, maxWidth: 410) }
+                }
+                if model.cut != nil {
+                    // Drag the gap to give the timeline more room.
+                    Color.clear.frame(height: 8).contentShape(Rectangle()).onHover { ($0 ? NSCursor.resizeUpDown : .arrow).set() }
+                        .gesture(DragGesture(coordinateSpace: .global).onChanged { d in let g = grab ?? low; grab = g; low = min(max(g - d.translation.height, 190), 520) }.onEnded { _ in grab = nil })
+                    VStack(spacing: 0) {
+                        TimelineTools(model: model)
+                        if model.bottom == .timeline { TimelineView(model: model, thumbs: model.thumbs) } else { MixerView(model: model) }
+                    }.frame(height: low).card()
+                }
+            }
+        }
+        .padding([.horizontal, .bottom], 8)
+        .background(Theme.base.ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui)
+        .ignoresSafeArea(.container, edges: .top)
+        .overlay(alignment: .top) { Toast(model: model).padding(.top, 64) }
+        .overlay { if dropping { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.accent.ui, lineWidth: 2).padding(6).allowsHitTesting(false) } }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
+            Task { @MainActor in
+                var urls: [URL] = []
+                for i in items { if let u = await load(i) { urls.append(u) } }
+                model.add(urls, extra: model.cut != nil)
+            }
+            return true
+        }
+        .navigationTitle(model.title)
+        .sheet(item: $model.sheet) { s in switch s { case .post: PostSheet(model: model); case .brand: BrandSheet(model: model); case .tools: EmptyView() } }
+        .sheet(isPresented: $model.showRecorder) { RecorderSheet(model: model) }
+        .sheet(item: $model.correcting) { c in CorrectSheet(model: model, c: c) }
+        .alert("This project was changed somewhere else", isPresented: $model.changedOutside) {
+            Button("Load those changes") { model.loadOutside() }
+            Button("Keep mine") { model.keepMine() }
+        } message: { Text("Claude or another program edited this project while you had unsaved changes. If you load those changes, undo brings yours back.") }
+        .sheet(isPresented: $model.showExport) { ExportSheet(model: model) }
+        .alert("That didn't work", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) { Button("OK") {} } message: { Text(model.problem ?? "") }
+        .alert("Send the transcript to Claude?", isPresented: Binding(get: { model.askingToSend != nil }, set: { if !$0 { model.askingToSend = nil } })) {
+            Button("Send transcript") { let go = model.askingToSend; UserDefaults.standard.set(true, forKey: "maySendTranscript"); model.askingToSend = nil; go?() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("The words you said, your titles and the names of your files go to Anthropic through your own Claude Code sign-in and count toward your usage. Your video and sound stay on this Mac. Director won't ask again; you can turn this off in Settings.") }
+    }
+    private func load(_ i: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { c in _ = i.loadObject(ofClass: URL.self) { u, _ in c.resume(returning: u) } }
+    }
+}
+
+struct TopBar: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        ZStack {
+            HStack(spacing: 8) {
+                if model.atHome { Text("Director").font(.system(size: 14, weight: .bold)).fontWidth(.expanded).padding(.leading, 6) }
+                else {
+                    Button { model.goHome() } label: { HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)); Text("Projects") }.font(.system(size: 13)).foregroundStyle(Theme.second.ui).padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle()) }.buttonStyle(.plain).help("Back to all projects")
+                    Text(model.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading).help(model.fileURL.map { $0.path + "\nSaves by itself" } ?? "")
+                }
+                Spacer()
+                if model.atHome {
+                    HStack(spacing: 6) { Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint.ui); TextField("", text: $model.homeSearch, prompt: Text("Search projects").foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain); if !model.homeSearch.isEmpty { Button { model.homeSearch = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint.ui) }.buttonStyle(.plain).accessibilityLabel("Clear search") } }
+                        .font(.system(size: 13)).padding(.horizontal, 10).frame(width: 220, height: 30).background(Theme.card.ui, in: RoundedRectangle(cornerRadius: 8))
+                    Button("Open…") { model.openPanel() }.buttonStyle(PillButton())
+                    SettingsLink { Image(systemName: "gearshape").font(.system(size: 14)) }.buttonStyle(IconButton()).help("Settings").accessibilityLabel("Settings")
+                }
+                if model.cut != nil {
+                    Button { model.writePost() } label: { Image(systemName: "text.badge.star").font(.system(size: 14)) }.buttonStyle(IconButton()).disabled(model.sentences.isEmpty || (model.busy && model.kit == nil)).help("Titles, description and chapters for posting").accessibilityLabel("Titles, description and chapters")
+                    Button("Recut with Claude") { model.recut() }.buttonStyle(PillButton()).disabled(model.busy || model.sentences.isEmpty).help("Send the transcript to Claude for a more careful edit of all three cuts")
+                    Button("Export") { model.showExport = true }.buttonStyle(PillButton(main: true)).disabled(model.cut?.segments.isEmpty ?? true || model.exportProgress != nil)
+                }
+            }.padding(.leading, model.fullScreen ? 8 : 82).padding(.trailing, 6)
+            if model.cut != nil { CutPicker(model: model) }
+        }.frame(height: 52).background(WindowButtons(model: model)).contentShape(Rectangle()).gesture(WindowDragGesture())
+    }
+}
+
+/// An empty toolbar gives the window a tall title bar, which centres the close, minimise and zoom buttons in our top bar.
+struct WindowButtons: NSViewRepresentable {
+    let model: AppModel
+    final class V: NSView {
+        weak var model: AppModel?
+        private var watching: [NSObjectProtocol] = []
+        override func viewDidMoveToWindow() {
+            guard let w = window, watching.isEmpty else { return }
+            w.toolbarStyle = .unified; w.titlebarSeparatorStyle = .none; w.titleVisibility = .hidden
+            bars(w, full: w.styleMask.contains(.fullScreen))
+            DispatchQueue.main.async { w.makeFirstResponder(nil) }   // or the search field takes the first key
+            // Full screen puts the toolbar in a strip of its own, on top of ours. Leave it out there.
+            for (n, full) in [(NSWindow.willEnterFullScreenNotification, true), (NSWindow.didEnterFullScreenNotification, true), (NSWindow.willExitFullScreenNotification, false), (NSWindow.didExitFullScreenNotification, false)] {
+                watching.append(NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak self, weak w] _ in MainActor.assumeIsolated { if let w { self?.bars(w, full: full) } } })
+            }
+        }
+        private func bars(_ w: NSWindow, full: Bool) { if full { if w.toolbar != nil { w.toolbar = nil } } else if w.toolbar == nil { w.toolbar = NSToolbar() }; if model?.fullScreen != full { model?.fullScreen = full } }
+    }
+    func makeNSView(context: Context) -> V { let v = V(); v.model = model; return v }
+    func updateNSView(_ v: V, context: Context) {}
+}
+
+struct CutPicker: View {
+    @ObservedObject var model: AppModel
+    private var shorts: [Cut] { model.project.cuts.filter { $0.kind == .short } }
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(model.project.cuts.filter { $0.kind != .short }) { c in
+                let on = c.id == model.cutID
+                Button { model.choose(c.id) } label: { label(c, on) }.buttonStyle(.plain).help(c.name == nil ? c.kind.blurb : "").accessibilityAddTraits(on ? .isSelected : [])
+            }
+            if !model.sentences.isEmpty {
+                let now = shorts.first { $0.id == model.cutID }
+                Menu {
+                    ForEach(shorts) { c in Button("\(c.title)  \(clock(c.duration))") { model.choose(c.id) } }
+                    if !shorts.isEmpty { Divider() }
+                    Button("Find shorts in Story") { model.findShorts() }
+                    if let now { Button("Delete “\(now.title)”") { model.deleteShort(now.id) } }
+                } label: { if let now { label(now, true) } else { Text(shorts.isEmpty ? "Shorts" : "Shorts \(shorts.count)").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.second.ui).padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle()) } }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("Vertical clips from this video")
+            }
+        }.padding(2).background(Theme.card.ui, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+    private func label(_ c: Cut, _ on: Bool) -> some View {
+        HStack(spacing: 7) { Text(c.title.count > 22 ? c.title.prefix(20) + "…" : c.title).fontWeight(.medium).foregroundStyle((on ? Theme.text : Theme.second).ui); Text(clock(c.duration)).monospacedDigit().foregroundStyle((on ? Theme.second : Theme.faint).ui) }
+            .font(.system(size: 13)).lineLimit(1).fixedSize().padding(.horizontal, 12).frame(height: 26)
+            .background(on ? Theme.hover.ui : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous)).contentShape(Rectangle())
+    }
+}
+
+struct SidePanel: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 0) {
+            Tabs(pick: $model.side).padding(10)
+            if model.side == .script { ScriptPanel(model: model) } else { Inspector(model: model, clock: model.clock) }
+        }
+    }
+}
+
+struct CorrectSheet: View {
+    @ObservedObject var model: AppModel
+    @ViewState var c: AppModel.Correction
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Correct spelling").font(.system(size: 17, weight: .semibold))
+            TextField("Words", text: $c.text).textFieldStyle(.roundedBorder).font(.system(size: 14)).onSubmit(save)
+            Text("Changes captions and the script. The sound stays the same.").font(.system(size: 12)).foregroundStyle(.secondary)
+            HStack { Spacer(); Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction); Button("Correct", action: save).keyboardShortcut(.defaultAction).disabled(c.text.trimmingCharacters(in: .whitespaces).isEmpty) }
+        }.padding(22).frame(width: 400)
+    }
+    private func save() { guard !c.text.trimmingCharacters(in: .whitespaces).isEmpty else { return }; model.correct(c); dismiss() }
+}
+
+struct Transport: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var clock: PlayClock
+    var body: some View {
+        ZStack {
+            HStack { (Text(Director.clock(clock.time, tenths: true)) + Text("  /  \(Director.clock(model.cut?.fullDuration ?? 0, tenths: true))").foregroundStyle(Theme.faint.ui)).font(.system(size: 12).monospacedDigit()); Spacer() }
+            HStack(spacing: 6) {
+                Button { model.seek(0) } label: { Image(systemName: "backward.end.fill") }.help("Go to the start").accessibilityLabel("Go to the start")
+                Button { model.step(-1) } label: { Image(systemName: "backward.frame.fill") }.help("Back one frame (←)").accessibilityLabel("Back one frame")
+                Button { model.togglePlay() } label: { Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 18)) }.buttonStyle(IconButton(size: 36)).help("Play or pause (Space)").accessibilityLabel(model.playing ? "Pause" : "Play")
+                Button { model.step(1) } label: { Image(systemName: "forward.frame.fill") }.help("Forward one frame (→)").accessibilityLabel("Forward one frame")
+            }.buttonStyle(IconButton()).font(.system(size: 13))
+            HStack {
+                Spacer()
+                if let c = model.cut, model.project.clips.contains(where: { $0.hasVideo }) {
+                    Menu(c.canvas.shape == .source ? "Original shape" : c.canvas.shape.rawValue) { ForEach(Frame.Shape.allCases, id: \.self) { s in Button(s.title) { model.edit("Frame shape") { $0.canvas.shape = s } } } }.menuStyle(.button).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.second.ui).fixedSize().help("Frame shape")
+                }
+            }
+        }.padding(.horizontal, 16).frame(height: 48)
+    }
+}
+
+struct TimelineTools: View {
+    @ObservedObject var model: AppModel
+    @ViewState private var history = false
+    var body: some View {
+        HStack(spacing: 4) {
+            Tabs(pick: $model.bottom).frame(width: 168).padding(.trailing, 8)
+            tool("arrow.uturn.backward", "Undo", "⌘Z", off: model.undoStack.isEmpty) { model.undo() }
+            tool("arrow.uturn.forward", "Redo", "⇧⌘Z", off: model.redoStack.isEmpty) { model.redo() }
+            tool("clock.arrow.circlepath", "History and versions", "") { history.toggle() }.popover(isPresented: $history, arrowEdge: .top) { HistoryPopover(model: model) }
+            if model.bottom == .timeline {
+                line
+                tool("scissors", "Split at the playhead", "⌘B") { model.splitAtPlayhead() }
+                tool("trash", "Delete and close the gap", "⌫", off: model.selection.isEmpty) { model.deleteSelection() }
+                tool("plus.square.on.square", "Duplicate", "⌘D", off: model.cut == nil) { model.duplicate() }
+                tool("snowflake", "Hold a still frame here", "⇧F") { model.freezeFrame() }
+                tool("bookmark", "Marker at the playhead", "M") { model.addMarker() }
+                line
+                tool("textformat", "Add a title", "T") { model.addTitle(.headline) }
+                tool("circle.lefthalf.filled", "Add an adjustment layer", Shortcut.name(Shortcut.adjustment.key)) { model.addAdjustment() }
+                tool("captions.bubble", model.cut?.captions.on == true ? "Turn captions off" : "Turn captions on", "", lit: model.cut?.captions.on == true) { model.edit("Captions") { $0.captions.on.toggle() } }
+                tool("rectangle.lefthalf.inset.filled.arrow.left", "Snap to edges", "N", lit: model.snapping) { model.snapping.toggle() }
+                if !model.selection.isEmpty { VolumeControl(model: model).padding(.leading, 10) }
+            }
+            Spacer()
+            if model.bottom == .timeline {
+                Image(systemName: "minus.magnifyingglass").foregroundStyle(Theme.faint.ui)
+                Slider(value: Binding(get: { model.zoom <= 0 ? 0 : log(model.zoom / 5) / log(80) }, set: { model.zoom = $0 < 0.02 ? 0 : 5 * pow(80, $0) })).frame(width: 110).controlSize(.mini).tint(Theme.second.ui).accessibilityLabel("Timeline zoom")
+                Image(systemName: "plus.magnifyingglass").foregroundStyle(Theme.faint.ui)
+            }
+        }.buttonStyle(IconButton()).font(.system(size: 13)).padding(.leading, 10).padding(.trailing, 16).frame(height: 44)
+    }
+    private var line: some View { Rectangle().fill(Theme.hairline.ui).frame(width: 1, height: 16).padding(.horizontal, 6) }
+    private func tool(_ icon: String, _ t: String, _ key: String, off: Bool = false, lit: Bool = false, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Image(systemName: icon).foregroundStyle((lit ? Theme.accent : Theme.text).ui) }.disabled(off).help(key.isEmpty ? t : "\(t) (\(key))").accessibilityLabel(t)
+    }
+}
+
+struct VolumeControl: View {
+    @ObservedObject var model: AppModel
+    private var db: Double? { guard let c = model.cut else { return nil }; return c.segments.first { model.selection.contains($0.id) }?.volumeDB ?? c.items.first { model.selection.contains($0.id) && $0.source.flatMap(model.project.clip)?.hasAudio == true }?.volumeDB }
+    var body: some View {
+        if let db {
+            HStack(spacing: 8) {
+                Image(systemName: "speaker.wave.2").foregroundStyle(Theme.second.ui)
+                Slider(value: Binding(get: { max(-36, min(12, db)) }, set: { v in let ids = model.selection; model.live("Volume") { c in ids.forEach { c.setVolume($0, db: v <= -35.5 ? -60 : v.rounded()) } } }), in: -36...12, onEditingChanged: { if !$0 { model.endLive() } }).frame(width: 100).controlSize(.mini).tint(Theme.second.ui).accessibilityLabel("Volume of selected clips")
+                Text(db <= -59.5 ? "Off" : String(format: "%+.0f dB", db)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.second.ui).fixedSize()
+            }.help("Volume of the selected clips")
+        }
+    }
+}
+
+struct ScriptPanel: View {
+    @ObservedObject var model: AppModel
+    @ViewState private var request = ""
+    @ViewState private var showReview = false
+    @ViewState private var finding = false
+    private var canSend: Bool { !request.trimmingCharacters(in: .whitespaces).isEmpty && !model.busy && !model.sentences.isEmpty }
+    var body: some View {
+        if let cut = model.cut {
+            VStack(spacing: 0) {
+                HStack { reviewButton(cut); Spacer(); Button { finding.toggle() } label: { Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle((finding ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 26)).help("Find and replace words").accessibilityLabel("Find and replace words") }.padding(.leading, 16).padding(.trailing, 10).frame(height: 30)
+                if model.openQuestions.count > 0 || showReview { details(cut) }
+                if finding { FindBar(model: model) }
+                Rectangle().fill(Theme.hairline.ui).frame(height: 1)
+                ScriptView(model: model)
+                HStack(spacing: 8) {
+                    TextField("", text: $request, prompt: Text("Ask for a change to this cut").foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain).onSubmit(send).accessibilityLabel("Ask Claude for a change to this cut")
+                    Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle((canSend ? Theme.base : Theme.faint).ui).frame(width: 26, height: 26).background((canSend ? Theme.text : Theme.hover).ui, in: Circle()) }.buttonStyle(.plain).disabled(!canSend).help("Send to Claude").accessibilityLabel("Send to Claude")
+                }.font(.system(size: 13)).padding(.leading, 14).padding(.trailing, 6).frame(height: 38).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 19)).padding(10)
+            }
+        }
+    }
+    private func send() { guard canSend else { return }; model.recut(request: request.trimmingCharacters(in: .whitespacesAndNewlines)); request = "" }
+
+    @ViewBuilder private func reviewButton(_ cut: Cut) -> some View {
+        if cut.reviewIsCurrent {
+            Button { showReview.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: cut.notes.isEmpty ? "checkmark.circle" : "exclamationmark.circle").foregroundStyle((cut.notes.isEmpty ? Theme.second : Theme.accent).ui)
+                    Text(cut.notes.isEmpty ? "Joins sound clean" : "\(cut.notes.count) to check")
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(showReview ? 180 : 0))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.second.ui).padding(.trailing, 6)
+        } else if !model.busy { Button("Check the joins") { model.reviewAgain() }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.wave.ui).padding(.trailing, 6).help("Listen to this cut again after your changes") }
+    }
+
+    private func details(_ cut: Cut) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let asks = model.openQuestions.count
+            if asks > 0 { Label("\(asks) edit\(asks == 1 ? "" : "s") may change your meaning. Look for “Check this”.", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.accent.ui) }
+            if showReview, cut.reviewIsCurrent {
+                ForEach(cut.reviewLog, id: \.self) { Text($0).foregroundStyle(Theme.second.ui) }
+                ForEach(cut.notes.prefix(8)) { n in Button { model.seek(max(0, n.time - 1)) } label: { HStack(alignment: .firstTextBaseline, spacing: 8) { Text(clock(n.time, tenths: true)).monospacedDigit().foregroundStyle(Theme.wave.ui); Text(n.text).multilineTextAlignment(.leading) } }.buttonStyle(.plain) }
+                if cut.notes.count > 8 { Text("and \(cut.notes.count - 8) more, marked on the timeline") }
+            }
+        }.font(.system(size: 12)).padding(.horizontal, 16).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Progress and short confirmations, floating at the top only when there's something to say.
+struct Toast: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Group {
+            if let p = model.exportProgress { bubble { ProgressView(value: p).frame(width: 140); Text("Exporting \(Int(p * 100))%").monospacedDigit() } }
+            else if let w = model.working { bubble { ProgressView().controlSize(.small); Text(w); if w.hasPrefix("Claude") { Button("Stop") { model.stopWork() }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) } } }
+            else if model.preparing { bubble { ProgressView().controlSize(.small); Text("Preparing the preview") } }
+            else if let b = model.banner {
+                bubble {
+                    Text(b.text).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+                    if let a = b.action { Button(a) { b.run?(); if model.banner?.id == b.id { model.banner = nil } }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
+                    if let u = b.share { ShareLink(item: u) { Text("Share…") }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
+                    Button { model.banner = nil } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }.buttonStyle(.plain).foregroundStyle(Theme.second.ui).accessibilityLabel("Dismiss")
+                }
+            }
+        }
+    }
+    private func bubble<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        HStack(spacing: 12, content: c).font(.system(size: 13)).padding(.horizontal, 16).padding(.vertical, 11).frame(minHeight: 40).frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true)
+            .background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 20)).overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.hairline.ui)).shadow(color: .black.opacity(0.45), radius: 16, y: 6)
+    }
+}
+
+struct ExportSheet: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @ViewState private var format = AppModel.Format.movie(.hd)
+    @ViewState private var also: Set<UUID> = []
+    private var many: Bool { !also.isEmpty }
+    private var isFile: Bool { if case .movie = format { false } else { format != .captions } }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Export \(model.cut?.title ?? "")").font(.system(size: 17, weight: .semibold))
+            Picker("Format", selection: $format) {
+                Section("Finished file") { ForEach(Exporter.Preset.allCases, id: \.self) { Text($0.title).tag(AppModel.Format.movie($0)) } }
+                Section("For other editors") { ForEach([AppModel.Format.finalCut, .premiere, .otio, .captions], id: \.self) { Text($0.title).tag($0) } }
+            }
+            if let c = model.cut {
+                if case .movie(let p) = format, p != .sound { let s = size(c, p); Text("\(Int(s.width)) × \(Int(s.height)), \(clock(c.fullDuration))").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary) }
+                let left = Exporter.leftOut(c, open: format == .otio)
+                if isFile, !left.isEmpty { Text("These stay behind, because other editors can't read them: \(left.joined(separator: ", ")).").foregroundStyle(Theme.accent.ui).fixedSize(horizontal: false, vertical: true) }
+                let others = model.project.cuts.filter { $0.id != c.id && !$0.segments.isEmpty }
+                if !others.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Export these too")
+                        ScrollView { VStack(alignment: .leading, spacing: 5) { ForEach(others) { o in Toggle("\(o.title), \(clock(o.duration))", isOn: Binding(get: { also.contains(o.id) }, set: { if $0 { also.insert(o.id) } else { also.remove(o.id) } })).toggleStyle(.checkbox) } }.frame(maxWidth: .infinity, alignment: .leading) }.frame(height: min(120, Double(others.count) * 23))
+                    }
+                }
+            }
+            let n = model.openQuestions.count
+            if n > 0 { Text("\(n) edit\(n == 1 ? "" : "s") may change what you meant. They're marked “Check this” in the script.").foregroundStyle(Theme.accent.ui).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer(); Button(n > 0 ? "Go back and check" : "Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button((n > 0 ? "Export anyway" : many ? "Export \(also.count + 1) cuts" : "Export") + "…") { dismiss(); let f = format, ids = also; DispatchQueue.main.async { ids.isEmpty ? model.export(f) : model.exportAll(ids.union(model.cutID.map { [$0] } ?? []), f) } }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(22).frame(width: 460)
+    }
+    private func size(_ c: Cut, _ p: Exporter.Preset) -> CGSize { Compositor.renderSize(c, model.project, short: p.short) }
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    @AppStorage("maySendTranscript") private var maySend = false
+    @ViewState private var keys = 0
+    var body: some View {
+        Form {
+            Section("Learned from your corrections") {
+                if model.prefs.rules.isEmpty { Text("Nothing yet. If you put the same kind of thing back \(Preferences.needed) times, Director stops removing it.").foregroundStyle(.secondary) }
+                ForEach(Array(model.prefs.rules).sorted { $0.rawValue < $1.rawValue }, id: \.self) { r in HStack { Text(r.text); Spacer(); Button("Forget") { model.forget(r) } } }
+            }
+            Section("Pace") {
+                if let s = model.prefs.style { HStack { VStack(alignment: .leading) { Text("Paced like \(s.name)"); Text(s.summary).font(.system(size: 11)).foregroundStyle(.secondary) }; Spacer(); Button("Forget") { model.prefs.style = nil; model.savePrefs() } } }
+                HStack { Text("Learn the pace of a finished video, and cut new footage the same way.").foregroundStyle(.secondary); Spacer(); Button("Choose…") { model.learnStyle() }.disabled(model.busy) }
+            }
+            Section("Playback") { Toggle("Use small copies of 4K footage while editing", isOn: $model.proxies); Text("Exports always use your original files.").foregroundStyle(.secondary) }
+            Section("Single keys") { ForEach(Shortcut.allCases) { KeyRow(s: $0, change: $keys) }; if keys != 0 || !Shortcut.custom.isEmpty { Button("Put them all back") { Shortcut.custom = [:]; keys += 1 } } }
+            Section("Edit from Claude Code") {
+                Text("Lets Claude open and edit your Director projects with the same tools as the app. Paste this in Terminal once:").foregroundStyle(.secondary)
+                if let u = AppModel.toolServer { HStack { Text("claude mcp add director -- \"\(u.path)\"").font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(2); Spacer(); Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("claude mcp add director -- \"\(u.path)\"", forType: .string) } } }
+            }
+            Section("Claude") {
+                Toggle("Send transcripts to Claude without asking", isOn: $maySend)
+                Text(Planner.claudePath() == nil ? "Claude Code isn't installed on this Mac." : "Uses the Claude Code sign-in on this Mac. Words, titles and file names are sent, never video or sound.").foregroundStyle(.secondary)
+            }
+        }.formStyle(.grouped).frame(width: 540, height: 620)
+    }
+}
+
+/// Click, then press the new key.
+private struct KeyRow: View {
+    let s: Shortcut
+    @Binding var change: Int
+    @ViewState private var watch: Any?
+    var body: some View {
+        HStack {
+            Text(s.title); Spacer()
+            Button(watch != nil ? "Press a key" : { _ = change; return Shortcut.name(s.key) }()) { watch == nil ? listen() : stop() }.monospaced()
+        }.onDisappear { stop() }
+    }
+    private func stop() { if let w = watch { NSEvent.removeMonitor(w) }; watch = nil }
+    private func listen() {
+        watch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            MainActor.assumeIsolated {
+                if e.keyCode != 53, e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = e.characters, c.count == 1, c.unicodeScalars.first.map({ $0.value >= 32 && $0.value != 127 && $0.value < 0xF700 }) == true {
+                    // One key does one thing: whoever had it loses it.
+                    var m = Shortcut.custom; if let had = Shortcut.on(c), had != s { m[had.rawValue] = "" }; m[s.rawValue] = c; Shortcut.custom = m; change += 1
+                }
+                stop()
+            }
+            return nil
+        }
+    }
+}
+
+struct FindBar: View {
+    @ObservedObject var model: AppModel
+    @ViewState private var what = ""
+    @ViewState private var new = ""
+    @ViewState private var n = 0
+    private var found: [Project.Match] { what.trimmingCharacters(in: .whitespaces).isEmpty ? [] : model.project.find(what) }
+    var body: some View {
+        let f = found
+        VStack(spacing: 6) {
+            HStack(spacing: 6) { field("Find", $what).onSubmit { go(f) }; Text(what.isEmpty ? "" : f.isEmpty ? "None" : "\(f.count) found").font(.system(size: 11)).foregroundStyle(Theme.second.ui).frame(width: 56); Button("Next") { go(f) }.controlSize(.small).disabled(f.isEmpty) }
+            HStack(spacing: 6) { field("Replace with", $new); Button("Replace all") { let k = model.replaceWords(what, with: new); model.banner = .init(text: "Replaced \(k). The sound stays the same.", action: "Undo") { model.undo() } }.controlSize(.small).disabled(f.isEmpty || new.trimmingCharacters(in: .whitespaces).isEmpty) }
+        }.font(.system(size: 12)).padding(.horizontal, 14).padding(.bottom, 10)
+    }
+    private func field(_ p: String, _ b: Binding<String>) -> some View { TextField("", text: b, prompt: Text(p).foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 26).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 6)).accessibilityLabel(p) }
+    private func go(_ f: [Project.Match]) {
+        guard !f.isEmpty else { return }; let m = f[n % f.count]; n += 1
+        model.reveal = m
+        if let c = model.project.clip(m.clip), let t = model.cut?.timelineTime(source: m.clip, at: c.words[m.words.lowerBound].span.mid) { model.seek(t) }
+    }
+}
