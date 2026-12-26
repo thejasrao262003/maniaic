@@ -1,4 +1,6 @@
 .build/
 dist/
-Fixtures/
+/Fixtures/
+/Showcase/
+/.claude/
 .DS_Store
