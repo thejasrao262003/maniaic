@@ -17,22 +17,135 @@ public enum Exporter {
         public var short: Double? { switch self { case .hd: 1080; case .uhd, .hevc: 2160; default: nil } }
     }
 
-    public static func movie(_ cut: Cut, project: Project, cache: MediaCache, to url: URL, preset: Preset = .source, progress: (@Sendable (Double) -> Void)? = nil) async throws {
+    /// Choices on top of a preset.
+    public struct Options: Hashable, Sendable {
+        /// Only this part of the cut.
+        public var range: TimeSpan?
+        /// Frames per second. Nil keeps the footage's own.
+        public var fps: Double?
+        /// Keeps the file under about this many megabytes.
+        public var megabytes: Double?
+        public init(range: TimeSpan? = nil, fps: Double? = nil, megabytes: Double? = nil) { self.range = range; self.fps = fps; self.megabytes = megabytes }
+    }
+
+    public static func movie(_ cut: Cut, project: Project, cache: MediaCache, to url: URL, preset: Preset = .source, options: Options = Options(), progress: (@Sendable (Double) -> Void)? = nil) async throws {
         guard cut.fullDuration > 0 else { throw DirectorError("This cut is empty.") }
         let p = try await Compositor.build(cut, project: project, cache: cache, videoless: preset == .sound, short: preset.short)
         let sound = !p.hasPicture
         let name = sound ? AVAssetExportPresetAppleM4A : preset == .prores ? AVAssetExportPresetAppleProRes422LPCM : preset == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
-        guard let s = AVAssetExportSession(asset: p.composition, presetName: name) else { throw DirectorError("macOS can't export this footage.") }
-        s.audioMix = p.audioMix; s.videoComposition = p.videoComposition; s.audioTimePitchAlgorithm = .spectral
+        let begin = max(0, options.range?.start ?? 0), finish = min(options.range?.end ?? p.length, p.length)
+        guard finish - begin > project.rate.frame / 2 else { throw DirectorError("The marked range is outside the cut.") }
+        let part = CMTimeRange(start: CMTime(seconds: begin, preferredTimescale: 60000), end: CMTime(seconds: finish, preferredTimescale: 60000))
+        if let f = options.fps, let vc = p.videoComposition { let r = FrameRate(approx: min(max(f, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
         let type: AVFileType = sound ? .m4a : preset == .prores ? .mov : .mp4
-        s.shouldOptimizeForNetworkUse = type == .mp4
         // Write beside the target, then swap, so a failed export never destroys an older file.
-        let part = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).\(sound ? "m4a" : preset.ext)")
-        let watch = Task { for await st in s.states(updateInterval: 0.2) { if case .exporting(let pr) = st { progress?(pr.fractionCompleted) } } }
-        defer { watch.cancel(); try? FileManager.default.removeItem(at: part) }
-        try await s.export(to: part, as: type)
-        if FileManager.default.fileExists(atPath: url.path) { _ = try FileManager.default.replaceItemAt(url, withItemAt: part) } else { try FileManager.default.moveItem(at: part, to: url) }
+        let draft = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).\(sound ? "m4a" : preset.ext)")
+        defer { try? FileManager.default.removeItem(at: draft) }
+        if let mb = options.megabytes, mb > 0, preset != .prores {
+            try await fit(cut, project: project, cache: cache, plan: p, preset: preset, part: part, fps: options.fps, megabytes: mb, type: type, to: draft) { progress?($0) }
+        } else {
+            guard let s = AVAssetExportSession(asset: p.composition, presetName: name) else { throw DirectorError("macOS can't export this footage.") }
+            if options.range != nil { s.timeRange = part }
+            s.audioMix = p.audioMix; s.videoComposition = p.videoComposition; s.audioTimePitchAlgorithm = .spectral
+            s.shouldOptimizeForNetworkUse = type == .mp4
+            try await run(s, to: draft, as: type) { progress?($0) }
+        }
+        if FileManager.default.fileExists(atPath: url.path) { _ = try FileManager.default.replaceItemAt(url, withItemAt: draft) } else { try FileManager.default.moveItem(at: draft, to: url) }
         progress?(1)
+    }
+
+    /// Encodes to a size. The bitrate comes from the length, and the picture shrinks when there aren't enough bits to keep it clean.
+    private static func fit(_ cut: Cut, project: Project, cache: MediaCache, plan: Playable, preset: Preset, part: CMTimeRange, fps: Double?, megabytes: Double, type: AVFileType, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let most = megabytes * 1_000_000, seconds = part.duration.seconds, tooSmall = DirectorError("\(megabytes.formatted()) MB is too small for \(Int(seconds.rounded())) seconds. Try a larger size or a shorter range.")
+        var budget = most * 8 * 0.95 / seconds
+        for _ in 0..<4 {
+            var p = plan; let hasSound = !p.layout.audio.isEmpty
+            let sound = !hasSound ? 0 : p.hasPicture ? (budget > 1_200_000 ? 128_000 : 64_000) : min(256_000, max(64_000, (budget / 16_000).rounded(.down) * 16_000)), picture = budget - sound
+            guard p.hasPicture ? picture > 80_000 : budget > 60_000 else { throw tooSmall }
+            if p.hasPicture, let full = p.videoComposition {
+                let rate = fps ?? project.rate.fps, now = full.renderSize, side = min(now.width, now.height), need = preset == .hevc ? 0.022 : 0.035
+                let small = [1080.0, 720, 540, 360, 270].filter { $0 < side }.map { ($0, $0 / side) }
+                if picture / (now.width * now.height * rate) < need, let pick = small.first(where: { picture / (now.width * now.height * $0.1 * $0.1 * rate) >= need }) ?? small.last {
+                    p = Compositor.restyle(p, cut, project: project, short: pick.0)
+                }
+                if let fps, let vc = p.videoComposition { let r = FrameRate(approx: min(max(fps, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
+            }
+            try? FileManager.default.removeItem(at: url)
+            try await encode(p, part: part, picture: Int(picture), sound: Int(sound), hevc: preset == .hevc, type: type, to: url, progress: progress)
+            let size = Double((try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
+            if size <= most { return }
+            budget *= most / size * 0.95
+        }
+        throw tooSmall
+    }
+
+    private static func encode(_ p: Playable, part: CMTimeRange, picture: Int, sound: Int, hevc: Bool, type: AVFileType, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        nonisolated(unsafe) let reader = try AVAssetReader(asset: p.composition), writer = try AVAssetWriter(outputURL: url, fileType: type)
+        reader.timeRange = part; writer.shouldOptimizeForNetworkUse = type == .mp4
+        nonisolated(unsafe) var lines: [(AVAssetReaderOutput, AVAssetWriterInput)] = []
+        if let vc = p.videoComposition {
+            let o = AVAssetReaderVideoCompositionOutput(videoTracks: try await p.composition.loadTracks(withMediaType: .video), videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+            o.videoComposition = vc
+            let fps = 1 / max(vc.frameDuration.seconds, 0.001)
+            let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : .h264, AVVideoWidthKey: Int(vc.renderSize.width), AVVideoHeightKey: Int(vc.renderSize.height),
+                AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: picture, AVVideoExpectedSourceFrameRateKey: Int(fps.rounded()), AVVideoMaxKeyFrameIntervalDurationKey: 4] as [String: Any]])
+            lines.append((o, i))
+        }
+        let tracks = try await p.composition.loadTracks(withMediaType: .audio)
+        if !tracks.isEmpty, sound > 0 {
+            let o = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: Analysis.pcm(48000, 2)); o.audioMix = p.audioMix; o.audioTimePitchAlgorithm = .spectral
+            lines.append((o, AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: sound])))
+        }
+        for (o, i) in lines { o.alwaysCopiesSampleData = false; i.expectsMediaDataInRealTime = false; reader.add(o); writer.add(i) }
+        guard writer.startWriting() else { throw writer.error ?? DirectorError("Couldn't write the file.") }
+        guard reader.startReading() else { writer.cancelWriting(); throw reader.error ?? DirectorError("Couldn't read the cut.") }
+        writer.startSession(atSourceTime: part.start)
+        await withTaskCancellationHandler {
+            await withTaskGroup(of: Void.self) { g in
+                for n in lines.indices {
+                    nonisolated(unsafe) let (o, i) = lines[n]
+                    g.addTask {
+                        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                            nonisolated(unsafe) var over = false
+                            i.requestMediaDataWhenReady(on: DispatchQueue(label: "director.encode.\(n)")) {
+                                while !over, i.isReadyForMoreMediaData {
+                                    guard reader.status == .reading, writer.status == .writing, let b = o.copyNextSampleBuffer(), i.append(b) else { over = true; i.markAsFinished(); done.resume(); return }
+                                    if n == 0 { progress(min(1, (CMSampleBufferGetPresentationTimeStamp(b) - part.start).seconds / part.duration.seconds)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } onCancel: { reader.cancelReading() }
+        if Task.isCancelled { writer.cancelWriting(); throw CancellationError() }
+        guard reader.status == .completed else { writer.cancelWriting(); throw reader.error ?? writer.error ?? DirectorError("The export stopped early.") }
+        writer.endSession(atSourceTime: part.end)
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? DirectorError("Couldn't finish the file.") }
+    }
+
+    /// Exports, and gives up with a message when nothing has moved for a while.
+    private static func run(_ s: AVAssetExportSession, to url: URL, as type: AVFileType, patience: Double = 120, progress: @escaping @Sendable (Double) -> Void) async throws {
+        nonisolated(unsafe) let session = s
+        let job = Task { try await session.export(to: url, as: type) }
+        let stuck = Task { () -> Bool in
+            var last = -1.0, since = Date()
+            for await st in session.states(updateInterval: 0.2) {
+                guard case .exporting(let pr) = st else { since = Date(); continue }
+                if pr.fractionCompleted != last { last = pr.fractionCompleted; since = Date(); progress(last) }
+                if Date().timeIntervalSince(since) > patience { job.cancel(); return true }
+            }
+            return false
+        }
+        do { try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() } }
+        catch {
+            stuck.cancel()
+            if !Task.isCancelled, await stuck.value { throw DirectorError("The export stopped moving, so Director ended it. Try again, or export a shorter range.") }
+            throw error
+        }
+        stuck.cancel()
     }
 
     /// One finished frame, as a picture.
@@ -55,10 +168,13 @@ public enum Exporter {
         if open ? cut.items.contains(where: { $0.source == nil }) : !cut.items.isEmpty { o.append(open ? "titles and adjustment layers" : "titles, overlays and added sound") }
         if cut.captions.on { o.append("captions") }
         if !cut.mixer.isEmpty { o.append("mixer settings") }
+        if cut.segments.contains(where: \.off) { o.append("clips that are turned off") }
         return o
     }
     /// Main-track pieces at normal speed, which is what other editors can read back reliably.
-    static func basic(_ cut: Cut) -> [Segment] { cut.segments.filter { $0.freeze == 0 }.map { var s = $0; s.speed = 1; s.rampTo = nil; s.reversed = false; return s } }
+    static func basic(_ cut: Cut, _ project: Project) -> [Segment] { cut.segments.filter { $0.freeze == 0 || isGap($0, project) }.map { var s = $0; s.speed = 1; s.rampTo = nil; s.reversed = false; return s } }
+    /// Black, a colour or a clip that's off: other editors get an empty space of the same length.
+    static func isGap(_ s: Segment, _ p: Project) -> Bool { s.off || p.clip(s.source)?.isSolid == true }
 
     static func esc(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
@@ -66,9 +182,9 @@ public enum Exporter {
 
     /// Final Cut Pro, also read by DaVinci Resolve.
     public static func fcpxml(_ cut: Cut, project: Project, title: String) -> String {
-        let r = project.rate, segments = basic(cut)
+        let r = project.rate, segments = basic(cut, project)
         func t(_ frames: Int) -> String { "\(frames * r.den)/\(r.num)s" }
-        let used = project.clips.filter { c in segments.contains { $0.source == c.id } }
+        let used = project.clips.filter { c in segments.contains { $0.source == c.id && !isGap($0, project) } }
         let base = used.first(where: \.hasVideo)
         var x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE fcpxml>\n<fcpxml version=\"1.10\">\n  <resources>\n"
         x += "    <format id=\"r0\" frameDuration=\"\(r.den)/\(r.num)s\" width=\"\(base?.width ?? 1920)\" height=\"\(base?.height ?? 1080)\"/>\n"
@@ -80,6 +196,7 @@ public enum Exporter {
         x += "        <sequence format=\"r0\" duration=\"\(t(segments.reduce(0) { $0 + r.frames($1.length) }))\" tcStart=\"0s\" tcFormat=\"NDF\">\n          <spine>\n"
         var at = 0
         for s in segments {
+            if isGap(s, project) { let n = r.frames(s.length); x += "            <gap offset=\"\(t(at))\" start=\"0s\" duration=\"\(t(n))\"/>\n"; at += n; continue }
             guard let i = used.firstIndex(where: { $0.id == s.source }) else { continue }
             let n = r.frames(s.length)
             x += "            <asset-clip ref=\"a\(i)\" name=\"\(esc(used[i].name))\" offset=\"\(t(at))\" start=\"\(t(r.frames(s.start)))\" duration=\"\(t(n))\"\(s.muted ? " srcEnable=\"video\"" : "")"
@@ -91,13 +208,14 @@ public enum Exporter {
 
     /// Final Cut 7 XML, which Premiere Pro imports.
     public static func premiereXML(_ cut: Cut, project: Project, title: String) -> String {
-        let segments = basic(cut), r = project.rate, base = Int(r.fps.rounded()), rate = "<rate><timebase>\(base)</timebase><ntsc>\(r.den == 1001 ? "TRUE" : "FALSE")</ntsc></rate>"
-        let used = project.clips.filter { c in segments.contains { $0.source == c.id } }
+        let segments = basic(cut, project), r = project.rate, base = Int(r.fps.rounded()), rate = "<rate><timebase>\(base)</timebase><ntsc>\(r.den == 1001 ? "TRUE" : "FALSE")</ntsc></rate>"
+        let used = project.clips.filter { c in segments.contains { $0.source == c.id && !isGap($0, project) } }
         let v = used.first(where: \.hasVideo), total = segments.reduce(0) { $0 + r.frames($1.length) }
         var defined: Set<UUID> = []
         func items(_ audio: Bool) -> String {
             var at = 0, out = ""
             for (k, s) in segments.enumerated() {
+                if isGap(s, project) { at += r.frames(s.length); continue }
                 guard let i = used.firstIndex(where: { $0.id == s.source }) else { continue }
                 let c = used[i], n = r.frames(s.length), a = r.frames(s.start)
                 defer { at += n }
@@ -136,5 +254,10 @@ public enum Exporter {
         return CaptionMaker.lines(cut, project: project, maxCharacters: 42).enumerated().map { i, l in
             "\(i + 1)\n\(stamp(l.start)) --> \(stamp(l.end))\n\(l.words.map(\.text).joined(separator: " "))\n"
         }.joined(separator: "\n")
+    }
+    /// The subtitle format browsers use.
+    public static func vtt(_ cut: Cut, project: Project) -> String {
+        func stamp(_ s: Double) -> String { let ms = Int((s * 1000).rounded()); return String(format: "%02d:%02d:%02d.%03d", ms / 3_600_000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000) }
+        return "WEBVTT\n\n" + CaptionMaker.lines(cut, project: project, maxCharacters: 42).map { "\(stamp($0.start)) --> \(stamp($0.end))\n\(CaptionMaker.join($0.words).replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;"))\n" }.joined(separator: "\n")
     }
 }
