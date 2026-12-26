@@ -22,6 +22,7 @@ public enum Planner {
     // MARK: Claude, through the command-line tool the person already has
 
     public static func claudePath() -> String? {
+        if ProcessInfo.processInfo.environment["DIRECTOR_NO_CLAUDE"] != nil { return nil }   // to see the app as it is without Claude Code
         let home = NSHomeDirectory()
         let dirs = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.claude/local", "\(home)/.bun/bin", "\(home)/.npm-global/bin"]
         return dirs.map { "\($0)/claude" }.first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -92,6 +93,13 @@ public enum Planner {
         return plans
     }
 
+    static func surroundings(_ exe: String) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] { env[k] = nil }
+        env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":" + URL(fileURLWithPath: exe).deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin"
+        return env
+    }
+
     // MARK: Claude with the editing tools
 
     /// Lets Claude edit a private copy of the project with Director's own tools, and nothing else.
@@ -122,10 +130,7 @@ public enum Planner {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         p.currentDirectoryURL = dir
-        var env = ProcessInfo.processInfo.environment
-        for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] { env[k] = nil }
-        env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":" + URL(fileURLWithPath: exe).deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin"
-        p.environment = env
+        p.environment = surroundings(exe)
         p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
         try p.run()
         return try await withTaskCancellationHandler {
