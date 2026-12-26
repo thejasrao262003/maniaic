@@ -24,7 +24,7 @@ if args.count == 3, args[0] == "--edit" {
     } catch { print("error: \(error.localizedDescription)"); exit(1) }
 }
 if args.count == 3, args[0] == "--finish" {
-    do { print(args[1]); exit(try await Finish.run(args[1], URL(fileURLWithPath: args[2])) == 0 ? 0 : 1) } catch { print("  FAIL \(args[1]): \(error.localizedDescription)"); exit(1) }
+    do { print(args[1]); let u = URL(fileURLWithPath: args[2]); exit(try await (Later.parts.contains(args[1]) ? Later.run(args[1], u) : Finish.run(args[1], u)) == 0 ? 0 : 1) } catch { print("  FAIL \(args[1]): \(error.localizedDescription)"); exit(1) }
 }
 guard !args.isEmpty else { print("usage: director-check <video>... [--claude] [--out folder]"); exit(2) }
 
