@@ -284,6 +284,7 @@ import DirectorCore
             guard let i = project.cuts.firstIndex(where: { $0.id == id }), project.cuts[i].segments == before.segments else { return }
             var c = project.cuts[i]
             c.segments = done.segments; c.notes = done.notes; c.reviewLog = done.reviewLog; c.reviewedSegments = done.reviewedSegments
+            c.follow(from: project.cuts[i])   // repairs change lengths
             project.cuts[i] = c
             changed()
         } catch is CancellationError {} catch { if !Task.isCancelled { problem = "The review stopped: \(error.localizedDescription)" } }

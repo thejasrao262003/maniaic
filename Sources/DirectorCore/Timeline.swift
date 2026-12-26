@@ -205,6 +205,7 @@ extension Cut {
         if let i = items.firstIndex(where: { $0.id == id }), items[i].kind == .video || items[i].kind == .audio {
             let used = items[i].length * items[i].speed
             items[i].speed = v; items[i].length = max(rate.frame, rate.snap(used / v))
+            settle(keep: id)   // slower is longer, and may now reach the next thing in its lane
         }
     }
 
@@ -383,7 +384,13 @@ extension Cut {
                 let o = n.segment.freeze > 0 ? min(t - w.at, n.segment.length) : n.segment.offset(of: st)
                 if o >= -1e-6, o < n.segment.length + 1e-6 { return n.at + o }
             }
-            if let x = timelineTime(source: w.segment.source, at: st) { return x }
+            // The piece was split or merged: look where it sat, up to the next piece that's still there.
+            func here(_ p: Placed) -> Bool { p.segment.source == w.segment.source && p.segment.freeze == 0 && st >= p.segment.start - 1e-6 && st < p.segment.end }
+            func index(_ p: Placed) -> Int? { now.firstIndex { $0.segment.id == p.segment.id } }
+            let from = was[...w.index].reversed().lazy.compactMap(index).first ?? 0, next = was[(w.index + 1)...].lazy.compactMap(index).first ?? now.count
+            if from < next, let n = now[from..<next].first(where: here) { return n.at + n.segment.offset(of: st) }
+            // Elsewhere only if that moment played once. Another copy of the same footage is a different moment.
+            if !was.contains(where: { $0.index != w.index && here($0) }), let x = timelineTime(source: w.segment.source, at: st) { return x }
             // That moment is gone. Go to whatever now plays where it used to be.
             for later in was[w.index...].dropFirst() { if let n = now.first(where: { $0.segment.id == later.segment.id }) { return n.at } }
             return duration
