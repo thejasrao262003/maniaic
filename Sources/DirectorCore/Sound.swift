@@ -17,7 +17,7 @@ final class Strip {
     struct Biquad {
         var b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0
         var z1 = [0.0, 0.0], z2 = [0.0, 0.0]
-        enum Kind { case low, peak, high }
+        enum Kind { case low, peak, high, pass }
         init(_ k: Kind, _ f: Double, _ db: Double, _ sr: Double) {
             let A = pow(10, db / 40), w = 2 * Double.pi * min(f, sr * 0.45) / sr, c = cos(w), s = sin(w)
             var a0 = 1.0
@@ -25,6 +25,7 @@ final class Strip {
             case .peak:
                 let al = s / (2 * 0.9)
                 b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A
+            case .pass: let al = s / 2 * sqrt(2.0); b0 = (1 + c) / 2; b1 = -(1 + c); b2 = b0; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al   // only what's above f
             case .low, .high:
                 let al = s / 2 * sqrt(2.0), r = 2 * sqrt(A) * al, g = k == .low ? 1.0 : -1.0
                 b0 = A * ((A + 1) - g * (A - 1) * c + r); b1 = g * 2 * A * ((A - 1) - g * (A + 1) * c); b2 = A * ((A + 1) - g * (A - 1) * c - r)
@@ -44,10 +45,11 @@ final class Strip {
     let limit: Bool
     private var held = 1.0
     static let ceiling = pow(10, -1.5 / 20)
+    private var hiss = Biquad(.pass, 5500, 0, 48000), sharp = 0.0, whole = 0.0, open = 1.0, near = 0.0
     var bands: [Biquad] = [], env = 0.0, rate = 48000.0
     init(_ name: String, _ set: Channel, _ meters: Meters?, curve: [(Double, Double)] = [], limit: Bool = false) { self.name = name; self.set = set; self.meters = meters; self.curve = curve; self.limit = limit }
     func prepare(_ sr: Double) {
-        rate = sr; env = 0; bands = []
+        rate = sr; env = 0; bands = []; hiss = Biquad(.pass, 5500, 0, sr); sharp = 0; whole = 0; open = 1; near = 0
         if set.low != 0 { bands.append(Biquad(.low, 120, set.low, sr)) }
         if set.mid != 0 { bands.append(Biquad(.peak, 1200, set.mid, sr)) }
         if set.high != 0 { bands.append(Biquad(.high, 6000, set.high, sr)) }
@@ -65,7 +67,25 @@ final class Strip {
         if set.shapes {
             let att = exp(-1 / (0.005 * rate)), rel = exp(-1 / (0.12 * rate)), thr = -10 - 20 * set.compress, ratio = 1 + 5 * set.compress, make = set.compress * 6
             let l = chans.count == 2 ? min(1, 1 - set.pan) : 1, r = min(1, 1 + set.pan)
+            // The gate closes 24 dB down, slowly enough that word endings survive.
+            let gate = set.gate ?? 0, floor = pow(10, (-62 + 30 * gate) / 20), gup = exp(-1 / (0.004 * rate)), gdown = exp(-1 / (0.15 * rate)), slow = exp(-1 / (0.05 * rate))
+            let ess = set.deess ?? 0
             for i in 0..<n {
+                if gate > 0 {
+                    var p = 0.0; for c in chans { p = max(p, Double(abs(c[i]))) }
+                    near = max(p, near * slow)
+                    let want = near > floor ? 1 : 0.063
+                    open = want > open ? gup * open + (1 - gup) * want : gdown * open + (1 - gdown) * want
+                    for c in chans { c[i] *= Float(open) }
+                }
+                if ess > 0 {
+                    var ph = 0.0, pw = 0.0
+                    for c in chans.indices { let x = Double(chans[c][i]); ph = max(ph, abs(hiss.run(x, c))); pw = max(pw, abs(x)) }
+                    sharp = max(ph, sharp * slow); whole = max(pw, whole * slow)
+                    // An S is nearly all high sound, so while one lasts, turning everything down only touches the S.
+                    let much = whole > 0.003 ? min(max((sharp / whole - 0.35) / 0.35, 0), 1) : 0, g = 1 - much * ess * 0.7
+                    if g < 1 { for c in chans { c[i] *= Float(g) } }
+                }
                 var v = [0.0, 0.0], pk = 0.0
                 for c in chans.indices { var x = Double(chans[c][i]); for b in bands.indices { x = bands[b].run(x, c) }; v[c] = x; pk = max(pk, abs(x)) }
                 var g = 1.0

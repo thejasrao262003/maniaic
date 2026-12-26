@@ -84,7 +84,7 @@ struct MixerView: View {
                     HStack(spacing: 6) { Fader(value: c.gainDB, range: -48...12, label: "\(title) fader", set: { v in set { $0.gainDB = v } }, done: model.endLive); Meter(db: levels.db[name] ?? -90) }
                     Text(String(format: "%+.1f", c.gainDB)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.second.ui)
                 }
-                VStack(alignment: .leading, spacing: 3) {
+                ScrollView { VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 4) {
                         Text(title).font(.system(size: 12, weight: .semibold)); Spacer(minLength: 4)
                         toggle("M", c.mute, Theme.hot, "Mute \(title)") { press { $0.mute.toggle() } }
@@ -94,8 +94,10 @@ struct MixerView: View {
                     knob("Mids", c.mid, -12...12) { v in set { $0.mid = v } }
                     knob("Bass", c.low, -12...12) { v in set { $0.low = v } }
                     knob("Compress", c.compress, 0...1, pct: true) { v in set { $0.compress = v } }
+                    knob("Gate", c.gate ?? 0, 0...1, pct: true) { v in set { $0.gate = v == 0 ? nil : v } }.help("Quietens the room between words")
+                    knob("De-ess", c.deess ?? 0, 0...1, pct: true) { v in set { $0.deess = v == 0 ? nil : v } }.help("Softens sharp S sounds")
                     knob("Pan", c.pan, -1...1, pan: true) { v in set { $0.pan = v } }
-                }.frame(width: 178)
+                }.frame(width: 178) }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).frame(width: 178)
             }.padding(12).frame(maxHeight: .infinity).background(Theme.raised.ui.opacity(0.55), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         private func toggle(_ t: String, _ on: Bool, _ col: NSColor, _ label: String, _ go: @escaping () -> Void) -> some View {

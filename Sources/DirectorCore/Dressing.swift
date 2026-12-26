@@ -421,6 +421,10 @@ public struct Channel: Codable, Hashable, Sendable {
     public var compress = 0.0
     public var mute = false
     public var solo = false
+    /// Turns down everything quieter than speech, 0 to 1. Higher closes on louder sounds.
+    public var gate: Double?
+    /// Softens harsh S sounds, 0 to 1.
+    public var deess: Double?
     public init() {}
-    var shapes: Bool { pan != 0 || low != 0 || mid != 0 || high != 0 || compress > 0 }
+    var shapes: Bool { pan != 0 || low != 0 || mid != 0 || high != 0 || compress > 0 || (gate ?? 0) > 0 || (deess ?? 0) > 0 }
 }
