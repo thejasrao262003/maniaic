@@ -383,7 +383,7 @@ extension Cut {
         let play = soundSpan(p.index)   // a J or L cut starts or ends it away from the picture
         var a = Item(kind: .audio, source: p.segment.source, start: p.segment.source(at: play.start), at: p.at + play.start, length: play.length)
         a.volumeDB = p.segment.volumeDB; a.speed = p.segment.speed
-        for k in p.segment.look.shifted(by: play.start).keys[.volume] ?? [] { a.look.setKey(.volume, at: k.time, k.value) }
+        for k in p.segment.look.shifted(by: play.start).keys[.volume] ?? [] { a.look.setKey(.volume, at: k.time, k.value); a.look.setEase(k.ease ?? .smooth, near: k.time, .volume) }
         segments[p.index].muted = true
         return place(a)
     }

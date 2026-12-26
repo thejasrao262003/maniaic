@@ -41,7 +41,16 @@ public struct Key: Codable, Hashable, Sendable {
     /// Seconds from where the piece starts on the timeline.
     public var time: Double
     public var value: Double
-    public init(_ time: Double, _ value: Double) { self.time = time; self.value = value }
+    /// How it gets from here to the next one. Nil is smooth.
+    public var ease: Ease?
+    public init(_ time: Double, _ value: Double, _ ease: Ease? = nil) { self.time = time; self.value = value; self.ease = ease }
+}
+
+/// The way a setting moves between two keyframes.
+public enum Ease: String, Codable, CaseIterable, Sendable {
+    case smooth, linear, slowStart, slowEnd, hold
+    public var title: String { switch self { case .smooth: "Smooth"; case .linear: "Steady"; case .slowStart: "Slow start"; case .slowEnd: "Slow end"; case .hold: "Jump" } }
+    func shape(_ f: Double) -> Double { switch self { case .smooth: f * f * (3 - 2 * f); case .linear: f; case .slowStart: f * f * f; case .slowEnd: 1 - pow(1 - f, 3); case .hold: 0 } }
 }
 
 public enum Filter: String, Codable, CaseIterable, Sendable { case none, mono, warm, cool, film, vivid, faded, noir }
@@ -89,8 +98,9 @@ public struct Look: Codable, Hashable, Sendable {
     }
     public mutating func setKey(_ p: Param, at t: Double, _ v: Double) {
         guard t.isFinite, v.isFinite else { return }
+        let was = keys[p]?.last { abs($0.time - t) <= 0.02 }?.ease
         var k = (keys[p] ?? []).filter { abs($0.time - t) > 0.02 }
-        k.append(Key(max(0, t), min(max(v, p.range.lowerBound), p.range.upperBound))); k.sort { $0.time < $1.time }
+        k.append(Key(max(0, t), min(max(v, p.range.lowerBound), p.range.upperBound), was ?? k.last { $0.time < t }?.ease)); k.sort { $0.time < $1.time }
         keys[p] = k
     }
     public mutating func clearKeys(_ p: Param) { keys[p] = nil }
@@ -101,15 +111,39 @@ public struct Look: Codable, Hashable, Sendable {
         if t >= last.time { return last.value }
         let i = k.firstIndex { $0.time > t }!, a = k[i - 1], b = k[i]
         let f = (t - a.time) / max(1e-6, b.time - a.time)
-        return a.value + (b.value - a.value) * f * f * (3 - 2 * f)   // ease in and out
+        return a.value + (b.value - a.value) * (a.ease ?? .smooth).shape(f)
+    }
+    /// Every moment with a keyframe, in order.
+    public var keyTimes: [Double] { keys.values.flatMap { $0.map(\.time) }.sorted().reduce(into: []) { o, t in if o.last.map({ t - $0 > 0.02 }) ?? true { o.append(t) } } }
+    /// Moves every keyframe at one moment to another.
+    public mutating func moveKeys(from a: Double, to b: Double) {
+        guard b.isFinite else { return }
+        for (p, k) in keys where k.contains(where: { abs($0.time - a) <= 0.02 }) {
+            let moved = k.filter { abs($0.time - a) <= 0.02 }.map { Key(max(0, b), $0.value, $0.ease) }.prefix(1)
+            keys[p] = (k.filter { abs($0.time - a) > 0.02 && abs($0.time - b) > 0.02 } + moved).sorted { $0.time < $1.time }
+        }
+    }
+    public mutating func setEase(_ e: Ease, near t: Double, _ only: Param? = nil) {
+        for p in Array(keys.keys) where only == nil || only == p { for i in keys[p]!.indices where abs(keys[p]![i].time - t) < 0.05 { keys[p]![i].ease = e == .smooth ? nil : e } }
+    }
+    public enum Part: String, CaseIterable, Sendable { case colour, position, effects
+        public var title: String { switch self { case .colour: "Colour"; case .position: "Position and size"; case .effects: "Effects and masks" } }
+        var params: [Param] { switch self { case .colour: [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows]; case .position: [.scale, .x, .y, .rotation, .opacity, .cropLeft, .cropRight, .cropTop, .cropBottom]; case .effects: [.sharpness, .blur] } }
+    }
+    /// Takes over some of another look, and leaves the rest alone.
+    public mutating func take(_ parts: Set<Part>, from o: Look) {
+        for p in parts.flatMap(\.params) { values[p] = o.values[p]; keys[p] = o.keys[p] }
+        if parts.contains(.colour) { filter = o.filter; lut = o.lut; grade = o.grade; pick = o.pick }
+        if parts.contains(.position) { mirrored = o.mirrored; fit = o.fit }
+        if parts.contains(.effects) { effects = o.effects; mask = o.mask; blend = o.blend; backdrop = o.backdrop; steady = o.steady; denoise = o.denoise }
     }
     /// The same animation, seen from a piece that starts later (or earlier, when negative).
     public func shifted(by d: Double) -> Look {
         guard d != 0, !keys.isEmpty else { return self }
         var l = self
         for (p, k) in keys {
-            var n = k.map { Key($0.time - d, $0.value) }
-            if n.contains(where: { $0.time < 0 }) { n = [Key(0, value(p, at: d))] + n.filter { $0.time > 0.001 } }
+            var n = k.map { Key($0.time - d, $0.value, $0.ease) }
+            if let before = n.last(where: { $0.time < 0 }) { n = [Key(0, value(p, at: d), before.ease)] + n.filter { $0.time > 0.001 } }
             l.keys[p] = n
         }
         return l
