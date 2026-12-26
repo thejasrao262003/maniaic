@@ -30,13 +30,13 @@ public actor Toolbox {
     private static let keyframes = list(obj(["param": s("Setting to animate", Param.allCases.map(\.rawValue)), "time": n("Seconds from the start of the clip"), "value": n("Value at that time"), "ease": s("How it moves on to the next keyframe; smooth if left out", Ease.allCases.map(\.rawValue))], ["param", "time", "value"]), "Animate settings. Replaces earlier keyframes for the settings named.")
     private static let titleBits: [String: Any] = [
         "text": s("Words to show"), "style": s("Starting style", TitleText.Style.allCases.map(\.rawValue)), "font": s("Font name, such as Avenir Next Heavy"), "size": n("Letter size as a share of the frame's shorter side, e.g. 0.08"),
-        "color": s("Letter colour, #RRGGBB"), "outline": n("Outline thickness 0 to 1"), "shadow": b("Drop shadow"), "box": s("Background colour #RRGGBB or #RRGGBBAA, or none"), "align": s("Alignment", TitleText.Align.allCases.map(\.rawValue)),
+        "color": s("Letter colour, #RRGGBB"), "depth": n("Thickness of the letters, 0 flat to 1. Tilt them with tiltX and tiltY in set_clip's settings to see it"), "outline": n("Outline thickness 0 to 1"), "shadow": b("Drop shadow"), "box": s("Background colour #RRGGBB or #RRGGBBAA, or none"), "align": s("Alignment", TitleText.Align.allCases.map(\.rawValue)),
         "motion": s("How the words arrive and leave", ["none"] + TextMotion.allCases.map(\.rawValue)), "bar": s("Colour of a strip down the left edge, #RRGGBB, or none")]
     private static let finish: [String: Any] = {
         let wheel: [String: Any] = obj(["x": n("-1 to 1, right is red"), "y": n("-1 to 1, up-left is green, down-left is blue"), "level": n("Brightness, -1 to 1")])
         return [
             "smooth": b("Main clips slower than normal: draw in-between frames"), "sound_lead": n("Main clips: seconds the sound starts before the picture (J cut). Negative lets the clip before be heard under this one (L cut)."),
-            "off": b("Turn it off: it keeps its place but isn't seen or heard"), "denoise": n("Smooth away grain and speckle, 0 to 1"),
+            "off": b("Turn it off: it keeps its place but isn't seen or heard"), "clean_noise": n("Remove grain and flicker by comparing neighbouring frames, 0 off to 1. Better than denoise, slower to prepare"), "denoise": n("Smooth away grain and speckle, 0 to 1"),
             "color_range": obj(["hue": n("Colour to change, degrees: 0 red, 60 yellow, 120 green, 240 blue. -1 removes the change"), "width": n("Degrees either side, normally 25"), "min_saturation": n("Leave duller colours alone, 0 to 1, normally 0.2"), "dark": n("Leave darker colours alone, 0 to 1"), "light": n("Leave lighter colours alone, 0 to 1"), "soft": n("Soft edge, 0 to 1"), "turn": n("Shift the colour by degrees"), "saturation": n("0 to 2, 1 is unchanged"), "brightness": n("-1 to 1"), "rest": n("Saturation of everything else; 0 makes the rest black and white")]),
             "steady": n("Hold shaky footage still, 0 to 1"), "background": s("What to do behind a person: none, remove, blur, or a colour #RRGGBB"), "blend": s("Overlays: how they mix with what's underneath", ["normal"] + Blend.allCases.map(\.rawValue)),
             "lut": s("Name of a colour table the person has added, or none"), "lut_strength": n("0 to 1"),
@@ -95,7 +95,13 @@ public actor Toolbox {
             t("add_overlay", "Place a picture or B-roll video over the main track.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; the whole thing if left out"), "from": n("Where to begin inside the video"), "layout": s("Where it sits", ["full", "top_right", "top_left", "bottom_right", "bottom_left", "left_half", "right_half"]), "volume_db": n("Its own sound; silent if left out")], ["media", "time"]),
             t("add_sound", "Place music or a sound effect.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; to the end of the cut for music if left out"), "from": n("Where to begin inside the file"), "volume_db": n("Default -12 for music"), "duck": b("Quieter under speech; true if left out"), "fade_in": n("Seconds"), "fade_out": n("Seconds")], ["media", "time"]),
             t("set_captions", "Turn on-screen captions on or off and style them.", ["on": b("Show captions"), "style": s("Style", Captions.Style.allCases.map(\.rawValue)), "size": n("0.03 to 0.15"), "height": n("0 bottom to 1 top"), "color": s("#RRGGBB"), "accent": s("Colour of the word being said, #RRGGBB"), "uppercase": b("All capitals")]),
-            t("set_canvas", "Change the shape of the picture. Cropped shapes can follow the speaker's face.", ["shape": s("Shape", Canvas.Shape.allCases.map(\.rawValue)), "follow_face": b("Keep the face in frame")]),
+            t("set_canvas", "Change the shape of the picture. Cropped shapes can follow the speaker's face.", ["shape": s("Shape", Canvas.Shape.allCases.map(\.rawValue)), "follow_face": b("Keep the face in frame"), "hdr": b("Keep the bright highlights of HDR footage. Exports become 10-bit")]),
+            t("nest_clips", "Turn neighbouring main clips, or overlays, into one clip that can be moved, slowed and given a look as a whole. What's inside becomes a cut of its own, which other tools can edit by name.", ["ids": list(["type": "string"], "Clip ids; titles and overlays go inside only when listed too"), "name": s("Name for the new cut")], ["ids"]),
+            t("unnest_clip", "Put what's inside a nested clip back on the timeline.", ["id": s("Id of the nested clip")], ["id"]),
+            t("line_up_cameras", "Line up recordings of the same moment by their sound, so show_camera can switch between them.", ["media": list(["type": "string"], "Names of the recordings, two to nine")], ["media"]),
+            t("show_camera", "Switch the picture to another camera from a time until the next switch. The sound stays. Use line_up_cameras first.", ["media": s("The camera's recording"), "time": n("Seconds in the cut")], ["media", "time"]),
+            t("list_plug_ins", "Audio Unit effects on this Mac.", [:], writes: false),
+            t("set_plug_in", "Add an Audio Unit to a mixer channel, or change one that's there. Replies with its settings and their ranges.", ["channel": s("Channel, as in set_mixer"), "name": s("Name of the plug-in"), "settings": ["type": "object", "description": "Setting names and values"], "off": b("Leave it in place but skip it"), "remove": b("Take it off the channel")], ["channel", "name"]),
             t("punch_in", "Alternate a slight zoom between neighbouring clips of the same shot, to hide jump cuts.", ["amount": n("1.1 to 1.25 looks natural; 1 removes it")], ["amount"]),
             t("clean_voice", "Remove background noise and even out a recording's voice.", ["clip": s("Footage name; all recordings if left out"), "level": s("Strength", VoiceCleanup.allCases.map(\.rawValue))], ["level"], cut: false),
             t("set_mixer", "Set a mixer channel. Channels: voice (main track), sound 1, sound 2, overlay 1 and so on.", ["channel": s("Channel"), "gain_db": n("-60 to 12"), "pan": n("-1 left to 1 right"), "low": n("Bass, -12 to 12 dB"), "mid": n("Mids, -12 to 12 dB"), "high": n("Treble, -12 to 12 dB"), "compress": n("0 to 1"), "gate": n("Turn down background sound between words, 0 to 1"), "deess": n("Soften harsh S sounds, 0 to 1"), "mute": b("Mute"), "solo": b("Solo")], ["channel"]),
@@ -153,6 +159,9 @@ public actor Toolbox {
 
     public func call(_ name: String, _ raw: [String: Any]) async throws -> Reply {
         guard let tool = tools.first(where: { $0.name == name }) else { throw DirectorError("There's no tool called \(name).") }
+        // A misspelled setting would otherwise be left out without a word.
+        let may = Set((tool.schema["properties"] as? [String: Any] ?? [:]).keys).union(["project", "cut"])
+        if let odd = raw.keys.filter({ !may.contains($0) }).min() { throw DirectorError("\(name) has no “\(odd)”, so nothing was changed. It takes: \(may.sorted().joined(separator: ", ")).") }
         let a = Args(d: raw)
         if name == "list_projects" { return .text(Library.list().map { "\($0.name): \($0.url.path) (\($0.minutes))" }.joined(separator: "\n").ifEmpty("No projects yet.")) }
         let path = try only ?? (a.need("project") as NSString).expandingTildeInPath
@@ -168,6 +177,8 @@ public actor Toolbox {
         var p = try Project.load(url)
         let was = p
         let reply = try await run(name, a, &p)
+        if tool.writes { p.syncNests() }
+        for k in p.cuts { if let bad = p.clips.first(where: { x in x.nest != nil && !p.mayUse(x, in: k.id) && (k.segments.contains { $0.source == x.id } || k.items.contains { $0.source == x.id }) }) { throw DirectorError("\(bad.name) can't go inside itself.") } }
         if tool.writes, p != was {
             if let now = try? Data(contentsOf: url), now != before { throw DirectorError("The project changed while this was running, so nothing was saved. Look again and retry.") }
             try p.save(to: url)
@@ -218,6 +229,7 @@ public actor Toolbox {
         if let v = a.str("font") { t.font = v }
         if let v = a.num("size") { t.size = min(max(v, 0.015), 0.6) }
         if let v = a.str("color") { t.color = v }
+        if let v = a.num("depth") { t.depth = v <= 0 ? nil : min(v, 1) }
         if let v = a.num("outline") { t.outline = min(max(v, 0), 1) }
         if let v = a.flag("shadow") { t.shadow = v }
         if let v = a.str("box") { t.box = v == "none" ? nil : v }
@@ -257,6 +269,14 @@ public actor Toolbox {
         case "search_footage":
             await see(&p); let h = Finder.search(try a.need("query"), in: p)
             return .text(h.map { "- \(p.clip($0.clip)?.name ?? "") \(f($0.span.start))-\(f($0.span.end)) s, \($0.why.rawValue): \($0.text)" }.joined(separator: "\n").ifEmpty("Nothing matches."))
+        case "nest_clips", "unnest_clip":
+            let i = try index(p, a)
+            if name == "nest_clips" { let k = p.cuts[i], new = try p.nest(Set(try ids(a, k)), in: k.id, name: a.str("name")); return .text("They're one clip now, \(short(new)). What's inside is the cut “\(p.cuts.last!.title)”.") }
+            let lost = try p.unnest(try find(try a.need("id"), p.cuts[i]), in: p.cuts[i].id); return .text("Its clips are back on the timeline.\(lost.map { " " + $0 } ?? "")")
+        case "line_up_cameras":
+            let missed = try p.lineUp(try a.strs("media").map { try media($0, p).id })
+            return .text("Lined up: \(p.cameras.last!.map { "\(p.clip($0.clip)!.name) (starts at \(f($0.offset)) s)" }.joined(separator: ", ")).\(missed.isEmpty ? "" : " These don't sound like the same moment: \(missed.joined(separator: ", ")).")")
+        case "list_plug_ins": return .text(PlugIns.all().map { "- \($0.name) by \($0.maker)" }.joined(separator: "\n").ifEmpty("There are none."))
         case "make_montage":
             let m = try media(try a.need("music"), p), b = try await Beat.find(m); guard m.hasAudio else { throw DirectorError("\(m.name) has no sound.") }
             guard var k = Cut.montage(p.clips.filter { $0.id != m.id }, music: m, beats: b, every: min(max(a.int("beats") ?? 4, 1), 16), project: p) else { throw DirectorError("A montage needs some video or pictures, and music longer than a few seconds.") }
@@ -335,6 +355,22 @@ public actor Toolbox {
             let who = Set(try ids(a, c)); var off: [UUID: Double] = [:]; for s in c.segments where who.contains(s.id) && off[s.source] == nil { if let x = p.clip(s.source).flatMap({ Sync.offset($0, m) }) { off[s.source] = x } }
             guard !off.isEmpty else { throw DirectorError("\(m.name) doesn't sound like the same moment, so it can't be lined up.") }
             said = "Switched \(c.switchCamera(who, to: m, offsets: off, rate: rate)) clips."
+        case "show_camera":
+            let m = try media(try a.need("media"), p); guard c.show(m.id, at: try a.needNum("time"), project: p) else { throw DirectorError("\(m.name) isn't lined up with the clip at that time, or wasn't filming. Use line_up_cameras first.") }
+        case "set_plug_in":
+            let ch = try a.need("channel").lowercased(), have = c.channels(p), want = try a.need("name")
+            guard have.contains(ch) else { throw DirectorError("There's no channel “\(ch)”. Channels: \(have.joined(separator: ", ")).") }
+            var m = c.mixer[ch] ?? Channel(), l = m.plugins ?? []; let at = l.firstIndex { $0.name.lowercased() == want.lowercased() || $0.name.lowercased() == "au" + want.lowercased() }
+            if a.flag("remove") == true { guard let at else { throw DirectorError("\(want) isn't on that channel.") }; l.remove(at: at); said = "Removed it." }
+            else {
+                guard var x = at.map({ l[$0] }) ?? PlugIns.find(want) else { throw DirectorError("There's no plug-in called “\(want)”. Use list_plug_ins.") }
+                if at == nil { x.id = UUID() }; if let v = a.flag("off") { x.off = v }
+                guard let u = PlugIns.unit(x, live: false) else { throw DirectorError("\(x.name) didn't start.") }
+                for (k, v) in a.d["settings"] as? [String: Any] ?? [:] { guard let v = (v as? NSNumber)?.doubleValue, u.set(k, v) else { throw DirectorError("\(x.name) has no setting “\(k)”. It has: \(u.settings.map(\.name).joined(separator: ", ")).") } }
+                x.state = u.state(); if let at { l[at] = x } else { l.append(x) }
+                said = "\(x.name) is \(x.off ? "off" : "on") \(ch).\n" + u.settings.map { "- \($0.name): \(f($0.value)) \($0.unit) (\(f($0.least)) to \(f($0.most)))" }.joined(separator: "\n")
+            }
+            m.plugins = l.isEmpty ? nil : l; c.mixer[ch] = m == Channel() ? nil : m
         case "apply_brand":
             guard let b = Brand.load() else { throw DirectorError("There's no brand kit yet. The person can make one on Director's start screen.") }
             var logo: SourceClip?; if let l = b.logo { if let have = p.clips.first(where: { $0.path == l }) { logo = have } else if let n = try? await Analysis.analyze(URL(fileURLWithPath: l), extra: true) { p.clips.append(n); logo = n } }
@@ -368,7 +404,7 @@ public actor Toolbox {
             if let v = a.num("size") { c.captions.size = min(max(v, 0.02), 0.2) }; if let v = a.num("height") { c.captions.height = min(max(v, 0), 1) }
             if let v = a.str("color") { c.captions.color = v }; if let v = a.str("accent") { c.captions.accent = v }; if let v = a.flag("uppercase") { c.captions.uppercase = v }
         case "set_canvas":
-            if let v = try a.pick("shape", Canvas.Shape.self) { c.canvas.shape = v }; if let v = a.flag("follow_face") { c.canvas.followFace = v }
+            if let v = try a.pick("shape", Canvas.Shape.self) { c.canvas.shape = v }; if let v = a.flag("follow_face") { c.canvas.followFace = v }; if let v = a.flag("hdr") { c.canvas.hdr = v ? true : nil }
             try await scan(&p)
         case "punch_in": try await scan(&p); c.punchIn(min(max(try a.needNum("amount"), 1), 2), project: p)
         case "set_mixer":
@@ -467,6 +503,7 @@ public actor Toolbox {
             if let pre = Exporter.Preset(rawValue: k) { try await Exporter.movie(c, project: p, cache: cache, to: u, preset: pre, options: .init(range: part, fps: a.num("fps"), megabytes: a.num("max_mb"))) }
             else {
                 if let part { c = c.slice(part.start, part.end, rate: rate) }
+                var p = p; if ["fcpxml", "premiere", "otio"].contains(k) { (c, p) = try await Exporter.forOthers(c, project: p, cache: cache, beside: u) }
                 let t = switch k { case "srt": Exporter.srt(c, project: p); case "vtt": Exporter.vtt(c, project: p); case "fcpxml": Exporter.fcpxml(c, project: p, title: c.title); case "premiere": Exporter.premiereXML(c, project: p, title: c.title); case "otio": try Exporter.otio(c, project: p, title: c.title); default: throw DirectorError("Unknown format \(k).") }
                 try t.write(to: u, atomically: true, encoding: .utf8)
                 let o = Exporter.leftOut(c, open: k == "otio"); if k != "srt", k != "vtt", !o.isEmpty { return .text("Saved \(u.path). Other editors won't get: \(o.joined(separator: ", ")).") }
@@ -491,6 +528,7 @@ public actor Toolbox {
             for (k, v) in a.d["settings"] as? [String: Any] ?? [:] { guard let q = Param(rawValue: k), let x = (v as? NSNumber)?.doubleValue else { throw DirectorError("There's no setting “\(k)”.") }; l.clearKeys(q); l[q] = x }
             for (k, v) in a.d["effects"] as? [String: Any] ?? [:] { guard let e = Effect(rawValue: k), let x = (v as? NSNumber)?.doubleValue else { throw DirectorError("There's no effect “\(k)”.") }; l[e] = x }
             if let v = try a.pick("filter", Filter.self) { l.filter = v }; if let v = try a.pick("fit", Fit.self) { l.fit = v }; if let v = a.flag("mirrored") { l.mirrored = v }
+            if let v = a.num("clean_noise") { l.clean = v <= 0 ? nil : min(max(v, 0.05), 1) }
             if let v = a.num("denoise") { l.denoise = v <= 0 ? nil : min(v, 1) }
             if let m = a.d["color_range"] as? [String: Any] {
                 let q = Args(d: m); if let h = q.num("hue"), h < 0 { l.pick = nil } else {
@@ -544,16 +582,18 @@ public actor Toolbox {
 
     private func overview(_ p: Project) -> String {
         var o = ["Media:"]
-        for c in p.clips { o.append("- \(c.name): \(c.isImage ? "picture" : c.hasVideo ? "video" : "sound"), \(c.isImage ? "" : clockText(c.duration) + ", ")\(c.extra ? "for placing by hand" : c.words.isEmpty ? "no speech" : "\(c.words.count) words")\(c.voice == .off ? "" : ", voice cleanup \(c.voice.rawValue)")") }
+        for c in p.clips { o.append("- \(c.name): \(c.nest != nil ? "nested clip" : c.isImage ? "picture" : c.hasVideo ? "video" : "sound"), \(c.isImage ? "" : clockText(c.duration) + ", ")\(c.extra ? "for placing by hand" : c.words.isEmpty ? "no speech" : "\(c.words.count) words")\(c.voice == .off ? "" : ", voice cleanup \(c.voice.rawValue)")") }
         o.append("Cuts:")
-        for c in p.cuts { o.append("- \(c.title): \(clockText(c.duration)), \(c.segments.count) clips, \(c.items.count) other items, shape \(c.canvas.shape.rawValue), captions \(c.captions.on ? c.captions.style.rawValue : "off"), channels: \(c.channels(p).joined(separator: ", "))") }
+        for c in p.cuts { o.append("- \(c.title): \(clockText(c.duration)), \(c.segments.count) clips, \(c.items.count) other items, \(c.kind == .nest ? "inside a nested clip, " : "")shape \(c.canvas.shape.rawValue)\(c.canvas.hdr == true ? " in HDR" : ""), captions \(c.captions.on ? c.captions.style.rawValue : "off"), channels: \(c.channels(p).joined(separator: ", "))") }
+        for s in p.cameras { o.append("Cameras of one moment: " + s.compactMap { p.clip($0.clip)?.name }.joined(separator: ", ")) }
         if !p.versions.isEmpty { o.append("Saved versions: " + p.versions.map(\.name).joined(separator: ", ")) }
         if !p.speakers.isEmpty { o.append("Speakers: " + p.speakers.joined(separator: ", ")) }
         return o.joined(separator: "\n")
     }
 
-    private func script(_ c: Cut, _ p: Project, _ lines: [Sentence]) -> String {
-        lines.map { l in
+    private func script(_ cut: Cut, _ p: Project, _ lines: [Sentence]) -> String {
+        let c = p.opened(cut)
+        return lines.map { l in
             let clip = p.clip(l.source)!, inside = l.words.filter { c.covers(l.source, clip.words[$0].span.mid) }
             let why = c.removals.first { $0.source == l.source && $0.kind != .pause && $0.span.contains(l.span.mid) && c.isOut($0) }
             let warn = why?.risk.map { " May change the meaning: \($0)" } ?? ""
@@ -571,7 +611,7 @@ public actor Toolbox {
             o += l.effects.map { "\($0.key.rawValue) \(f($0.value))" }.sorted()
             o += l.keys.map { "\($0.key.rawValue) animated \($0.value.map { "\(f($0.time))s=\(f($0.value))" }.joined(separator: " "))" }.sorted()
             if l.mirrored { o.append("mirrored") }; if let v = l.lut { o.append("lut \(v.name) \(f(v.strength))") }; if l.grade != nil { o.append("graded") }; if let v = l.blend { o.append("blend \(v.rawValue)") }
-            if let v = l.backdrop { o.append("background \(v.kind == .color ? v.color : v.kind.rawValue)") }; if let v = l.steady { o.append("steady \(f(v))") }; if let v = l.denoise { o.append("denoise \(f(v))") }; if let v = l.pick { o.append("changes colours near \(Int(v.hue))°") }
+            if let v = l.backdrop { o.append("background \(v.kind == .color ? v.color : v.kind.rawValue)") }; if let v = l.steady { o.append("steady \(f(v))") }; if let v = l.denoise { o.append("denoise \(f(v))") }; if let v = l.clean { o.append("clean_noise \(f(v))") }; if let v = l.pick { o.append("changes colours near \(Int(v.hue))°") }
             if let m = l.mask { o.append("mask \(m.shape.rawValue) at \(f(m.x)),\(f(m.y)) size \(f(m.w))x\(f(m.h))\(m.inverted ? " inverted" : "")") }
             return o.isEmpty ? "" : " {" + o.joined(separator: ", ") + "}"
         }
@@ -588,13 +628,13 @@ public actor Toolbox {
         if !c.items.isEmpty { o.append("Other items:") }
         for i in c.items.sorted(by: { $0.at < $1.at }) {
             let what = i.title.map { "title “\($0.text)” (\($0.style.rawValue))" } ?? "\(i.kind.rawValue) \(i.source.flatMap(p.clip)?.name ?? "missing")"
-            o.append("- \(short(i.id)) \(f(i.at))-\(f(i.end)) \(i.isSound ? "sound" : "overlay") lane \(i.lane): \(what)\(i.source != nil && i.volumeDB != 0 ? " \(f(i.volumeDB)) dB" : "")\(i.duck ? " ducks" : "")\(i.off == true ? " off" : "")\(look(i.look))")
+            o.append("- \(short(i.id)) \(f(i.at))-\(f(i.end)) \(i.isSound ? "sound" : "overlay") lane \(i.lane): \(what)\(i.source != nil && i.volumeDB != 0 ? " \(f(i.volumeDB)) dB" : "")\(i.duck ? " ducks" : "")\(i.off == true ? " off" : "")\(i.angle == true ? " (camera switch)" : "")\(look(i.look))")
         }
         if !c.markers.isEmpty { o.append("Markers: " + c.markers.map { "\(f($0.time)) \($0.text)\($0.note.map { " (\($0))" } ?? "")" }.joined(separator: "; ")) }
         for (k, t) in c.tracks.sorted(by: { $0.key < $1.key }) { o.append("Track \(k): \([t.locked ? "locked" : nil, t.hidden ? "hidden" : nil].compactMap { $0 }.joined(separator: ", "))") }
         if c.captions.lines != nil { o.append("Captions have been edited by hand.") }
         if c.gainDB != 0 { o.append("Overall gain \(f(c.gainDB)) dB") }
-        for (k, m) in c.mixer.sorted(by: { $0.key < $1.key }) { o.append("Mixer \(k): gain \(f(m.gainDB)), pan \(f(m.pan)), eq \(f(m.low))/\(f(m.mid))/\(f(m.high)), compress \(f(m.compress))\(m.gate.map { ", gate \(f($0))" } ?? "")\(m.deess.map { ", de-ess \(f($0))" } ?? "")\(m.mute ? ", muted" : "")\(m.solo ? ", solo" : "")") }
+        for (k, m) in c.mixer.sorted(by: { $0.key < $1.key }) { o.append("Mixer \(k): gain \(f(m.gainDB)), pan \(f(m.pan)), eq \(f(m.low))/\(f(m.mid))/\(f(m.high)), compress \(f(m.compress))\(m.gate.map { ", gate \(f($0))" } ?? "")\(m.deess.map { ", de-ess \(f($0))" } ?? "")\(m.mute ? ", muted" : "")\(m.solo ? ", solo" : "")\((m.plugins ?? []).map { ", \($0.name)\($0.off ? " (off)" : "")" }.joined())") }
         return o.joined(separator: "\n")
     }
 }
