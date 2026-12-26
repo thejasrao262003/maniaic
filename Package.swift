@@ -4,19 +4,19 @@ import PackageDescription
 let settings: [SwiftSetting] = [.swiftLanguageMode(.v5)]
 
 let package = Package(
-    name: "Director",
+    name: "MANIAIC",
     platforms: [.macOS("26.0")],
     products: [
-        .executable(name: "Director", targets: ["Director"]),
-        .executable(name: "director-check", targets: ["director-check"]),
-        .executable(name: "director-mcp", targets: ["director-mcp"]),
-        .library(name: "DirectorCore", targets: ["DirectorCore"]),
+        .executable(name: "MANIAIC", targets: ["MANIAIC"]),
+        .executable(name: "maniaic-check", targets: ["maniaic-check"]),
+        .executable(name: "maniaic-mcp", targets: ["maniaic-mcp"]),
+        .library(name: "ManiaicCore", targets: ["ManiaicCore"]),
     ],
     targets: [
-        .target(name: "DirectorCore", swiftSettings: settings),
-        .executableTarget(name: "Director", dependencies: ["DirectorCore"], swiftSettings: settings),
-        .executableTarget(name: "director-check", dependencies: ["DirectorCore"], swiftSettings: settings),
-        .executableTarget(name: "director-mcp", dependencies: ["DirectorCore"], swiftSettings: settings),
-        .testTarget(name: "DirectorCoreTests", dependencies: ["DirectorCore"], swiftSettings: settings),
+        .target(name: "ManiaicCore", swiftSettings: settings),
+        .executableTarget(name: "MANIAIC", dependencies: ["ManiaicCore"], swiftSettings: settings),
+        .executableTarget(name: "maniaic-check", dependencies: ["ManiaicCore"], swiftSettings: settings),
+        .executableTarget(name: "maniaic-mcp", dependencies: ["ManiaicCore"], swiftSettings: settings),
+        .testTarget(name: "ManiaicCoreTests", dependencies: ["ManiaicCore"], swiftSettings: settings),
     ]
 )
