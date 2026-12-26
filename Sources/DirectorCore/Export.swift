@@ -82,7 +82,7 @@ public enum Exporter {
         for s in segments {
             guard let i = used.firstIndex(where: { $0.id == s.source }) else { continue }
             let n = r.frames(s.length)
-            x += "            <asset-clip ref=\"a\(i)\" name=\"\(esc(used[i].name))\" offset=\"\(t(at))\" start=\"\(t(r.frames(s.start)))\" duration=\"\(t(n))\""
+            x += "            <asset-clip ref=\"a\(i)\" name=\"\(esc(used[i].name))\" offset=\"\(t(at))\" start=\"\(t(r.frames(s.start)))\" duration=\"\(t(n))\"\(s.muted ? " srcEnable=\"video\"" : "")"
             x += s.volumeDB != 0 ? "><adjust-volume amount=\"\(s.volumeDB)dB\"/></asset-clip>\n" : "/>\n"
             at += n
         }
@@ -101,7 +101,7 @@ public enum Exporter {
                 guard let i = used.firstIndex(where: { $0.id == s.source }) else { continue }
                 let c = used[i], n = r.frames(s.length), a = r.frames(s.start)
                 defer { at += n }
-                guard audio ? c.hasAudio : c.hasVideo else { continue }
+                guard audio ? c.hasAudio && !s.muted : c.hasVideo else { continue }
                 out += "<clipitem id=\"\(audio ? "a" : "v")\(k)\"><name>\(esc(c.name))</name><duration>\(r.frames(c.duration))</duration>\(rate)<start>\(at)</start><end>\(at + n)</end><in>\(a)</in><out>\(a + n)</out>"
                 if defined.insert(c.id).inserted {
                     out += "<file id=\"f\(i)\"><name>\(esc(c.name))</name><pathurl>\(esc(c.url.absoluteString))</pathurl>\(rate)<duration>\(r.frames(c.duration))</duration><media>"
