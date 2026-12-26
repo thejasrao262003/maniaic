@@ -29,11 +29,16 @@ final class TimelineNSView: NSView {
         case move(UUID, slot: Int, x: Double)
         case item(UUID, from: Cut, grab: NSPoint)
         case box(NSPoint, NSPoint, Set<UUID>)
+        case mark(start: Bool)
+        case key(UUID, from: Cut, was: Double)
+        case marker(UUID, from: Cut, grab: Double)
     }
 
     /// Edits that leave the cut the same length.
     private enum Fine: String { case roll = "Move the join", slip = "Slip", slide = "Slide" }
-    private let ruler = 24.0, pad = 16.0, gap = 2.0, up = 28.0, down = 34.0
+    /// Track names, eyes and locks, down the left side.
+    static let side = 74.0
+    private let ruler = 24.0, pad = TimelineNSView.side + 10, gap = 2.0, up = 28.0, down = 34.0
     private var over: Int { max(cut?.items.filter { !$0.isSound }.map(\.lane).max() ?? 0, dropAt.map { $0.sound ? 0 : $0.lane } ?? 0) }
     private var under: Int { max(cut?.items.filter(\.isSound).map(\.lane).max() ?? 0, dropAt.map { $0.sound ? $0.lane : 0 } ?? 0) }
     private var rowHeight: Double { max(74, bounds.height - ruler - 22 - Double(over) * up - Double(under) * down) }
@@ -62,7 +67,7 @@ final class TimelineNSView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private var span: Double { max(cut?.fullDuration ?? 1, cut?.items.map(\.end).max() ?? 0, 1) }
-    private var fit: Double { max(0.5, (bounds.width - pad * 2) / span) }
+    private var fit: Double { max(0.5, (bounds.width - pad - 16) / span) }
     /// Held while dragging, or the timeline would rescale and slide the edge away from the mouse.
     private var held: Double?
     var scale: Double { held ?? (model.zoom <= 0 ? fit : max(fit, model.zoom)) }
@@ -74,7 +79,7 @@ final class TimelineNSView: NSView {
     /// Where a time is on a track: 0 is the main one, above it 1, 2…, sound -1, -2…; nil is the ruler.
     func spot(_ t: Double, _ track: Int?) -> NSPoint { NSPoint(x: x(t), y: track.map { $0 == 0 ? row.midY : laneRect(abs($0), $0 < 0).midY } ?? ruler / 2) }
 
-    private var midDrag: Bool { switch drag { case .trim, .item, .fine: true; default: false } }
+    private var midDrag: Bool { switch drag { case .trim, .item, .fine, .key, .marker: true; default: false } }
     func refresh() {
         if !midDrag { cut = model.cut }
         if lastCut != model.cutID { lastCut = model.cutID; offset = 0; lift = 0 }
@@ -92,13 +97,13 @@ final class TimelineNSView: NSView {
     private func rect(_ p: Cut.Placed) -> CGRect { CGRect(x: x(p.at), y: row.minY, width: p.segment.length * scale, height: row.height) }
     private func rect(_ i: Item) -> CGRect { let l = lane(i); return CGRect(x: x(i.at), y: l.minY, width: max(3, i.length * scale), height: l.height) }
 
-    private func clampOffset() { offset = min(max(0, offset), max(0, span * scale + pad * 2 - bounds.width)); lift = min(max(0, lift), max(0, content - bounds.height)) }
+    private func clampOffset() { offset = min(max(0, offset), max(0, span * scale + pad + 16 - bounds.width)); lift = min(max(0, lift), max(0, content - bounds.height)) }
     private func placeHead(_ time: Double, follow: Bool) {
         if follow, model.playing, scale > fit {
             let px = x(time)
-            if px > bounds.width - 40 || px < 0 { offset += px - 60; clampOffset(); needsDisplay = true }
+            if px > bounds.width - 40 || px < Self.side { offset += px - pad - 40; clampOffset(); needsDisplay = true }
         }
-        head.isHidden = cut == nil || (cut!.segments.isEmpty && cut!.items.isEmpty)
+        head.isHidden = cut == nil || (cut!.segments.isEmpty && cut!.items.isEmpty) || x(time) < Self.side
         head.frame = CGRect(x: x(time) - 0.75, y: 6, width: 1.5, height: bounds.height - 12)
         knob.frame = CGRect(x: -4.25, y: 0, width: 10, height: 12)
     }
@@ -131,17 +136,72 @@ final class TimelineNSView: NSView {
         for p in cut.placed where cut.lead(p.index) != 0 { early(cut.lead(p.index), x(p.at), g) }
         for p in cut.placed { if let tr = p.segment.transition, p.index > 0 || tr.kind != .black { transition(tr, x(p.at), g) } }
         for i in cut.items { let r = rect(i); if r.maxX > -2, r.minX < bounds.width + 2 { drawItem(i, in: r.insetBy(dx: min(1, r.width / 4), dy: 0), g) } }
+        if let a = cut.tracks["main"], a.hidden || a.locked { shade(CGRect(x: 0, y: row.minY, width: bounds.width, height: row.height), a, g) }
+        for (n, sound) in lanes { if let a = cut.tracks[name(n, sound)] { shade(laneRect(n, sound), a, g) } }
         for n in cut.notes where cut.reviewIsCurrent { marker(x(n.time), Theme.accent, g) }
         g.setFillColor(Theme.card.cgColor); g.fill(CGRect(x: 0, y: 0, width: bounds.width, height: ruler + 2))
         drawRuler(cut)
-        for m in cut.markers { flag(x(m.time), m.text, g) }
+        range(g)
+        for m in cut.markers { flag(x(m.time), m.text, m.color.map { let c = RGBA($0); return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1) } ?? Theme.wave, g) }
         if case .move(_, let slot, _) = drag {
             let sx = slot < cut.segments.count ? x(cut.placed[slot].at) : x(cut.duration)
             g.setFillColor(Theme.accent.cgColor); g.fill(CGRect(x: sx - 2, y: row.minY - 4, width: 4, height: row.height + 8))
         }
         if let guide { g.setFillColor(Theme.text.withAlphaComponent(0.7).cgColor); g.fill(CGRect(x: x(guide) - 0.5, y: ruler, width: 1, height: bounds.height)) }
         if let d = dropAt { g.setFillColor(Theme.accent.withAlphaComponent(0.35).cgColor); let l = laneRect(d.lane, d.sound); g.fill(CGRect(x: x(d.time), y: l.minY, width: 90, height: l.height)) }
+        headers(cut, g)
         if case .box(let a, let b, _) = drag { let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)); g.setFillColor(Theme.text.withAlphaComponent(0.1).cgColor); g.fill(r); g.setStrokeColor(Theme.text.withAlphaComponent(0.5).cgColor); g.stroke(r, width: 1) }
+    }
+
+    // MARK: Tracks and marks
+
+    /// Every overlay and sound lane in use.
+    private var lanes: [(Int, Bool)] { stride(from: 1, through: over, by: 1).map { ($0, false) } + stride(from: 1, through: under, by: 1).map { ($0, true) } }
+    private func name(_ n: Int, _ sound: Bool) -> String { n == 0 ? "main" : "\(sound ? "sound" : "overlay") \(n)" }
+    /// The eye or speaker, and the lock, of one track.
+    private func buttons(_ n: Int, _ sound: Bool) -> (show: CGRect, lock: CGRect) {
+        let r = n == 0 ? row : laneRect(n, sound), y = n == 0 ? r.minY + 14 : r.midY
+        return (CGRect(x: 34, y: y - 9, width: 18, height: 18), CGRect(x: 53, y: y - 9, width: 18, height: 18))
+    }
+    /// For tests.
+    func button(_ track: Int, lock: Bool) -> NSPoint { let b = buttons(abs(track), track < 0), r = lock ? b.lock : b.show; return NSPoint(x: r.midX, y: r.midY) }
+    /// Where a keyframe's diamond is, for tests.
+    func key(_ id: UUID, _ t: Double) -> NSPoint? { let r = cut?.placed.first { $0.segment.id == id }.map(rect) ?? cut?.items.first { $0.id == id }.map(rect); return r.map { NSPoint(x: $0.minX + t * scale, y: $0.maxY - 6) } }
+    private func shade(_ r: CGRect, _ a: Track, _ g: CGContext) {
+        if a.hidden { g.setFillColor(Theme.card.withAlphaComponent(0.65).cgColor); g.fill(r) }
+        guard a.locked else { return }
+        g.saveGState(); g.clip(to: r); g.setStrokeColor(NSColor(white: 1, alpha: 0.09).cgColor); g.setLineWidth(2)
+        for k in stride(from: r.minX - r.height, to: r.maxX, by: 9) { g.move(to: CGPoint(x: k, y: r.maxY)); g.addLine(to: CGPoint(x: k + r.height, y: r.minY)) }
+        g.strokePath(); g.restoreGState()
+    }
+    private func headers(_ cut: Cut, _ g: CGContext) {
+        g.setFillColor(Theme.card.cgColor); g.fill(CGRect(x: 0, y: 0, width: Self.side, height: bounds.height))
+        g.setFillColor(Theme.hairline.cgColor); g.fill(CGRect(x: Self.side - 1, y: 0, width: 1, height: bounds.height))
+        for (n, sound) in [(0, false)] + lanes {
+            let b = buttons(n, sound), a = cut.tracks[name(n, sound)] ?? Track(); guard b.show.minY > ruler - 2 else { continue }
+            NSAttributedString(string: n == 0 ? "Main" : sound ? "S\(n)" : "V\(n)", attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: Theme.second]).draw(at: NSPoint(x: 7, y: b.show.midY - 7))
+            icon(sound ? (a.hidden ? "speaker.slash.fill" : "speaker.wave.2") : (a.hidden ? "eye.slash.fill" : "eye"), b.show, a.hidden ? Theme.accent : Theme.faint)
+            icon(a.locked ? "lock.fill" : "lock.open", b.lock, a.locked ? Theme.accent : Theme.faint)
+        }
+    }
+    private func icon(_ n: String, _ r: CGRect, _ c: NSColor) {
+        guard let i = NSImage(systemSymbolName: n, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .medium).applying(.init(paletteColors: [c]))) else { return }
+        i.draw(in: CGRect(x: r.midX - i.size.width / 2, y: r.midY - i.size.height / 2, width: i.size.width, height: i.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+    private func range(_ g: CGContext) {
+        guard model.markIn != nil || model.markOut != nil, let r = model.range else { return }
+        let a = x(r.start), b = x(r.end)
+        g.setFillColor(Theme.accent.withAlphaComponent(0.10).cgColor); g.fill(CGRect(x: a, y: ruler, width: b - a, height: bounds.height - ruler))
+        g.setFillColor(Theme.accent.withAlphaComponent(0.45).cgColor); g.fill(CGRect(x: a, y: 0, width: b - a, height: 5))
+        g.setFillColor(Theme.accent.cgColor); for px in [a, b - 3] { g.fill(CGRect(x: px, y: 0, width: 3, height: ruler - 4)) }
+    }
+    /// The keyframe under a point, as the piece it's in and its time there.
+    private func key(at p: NSPoint) -> (UUID, Double)? {
+        guard let cut else { return nil }
+        func near(_ l: Look, _ r: CGRect) -> Double? { abs(p.y - (r.maxY - 6)) > 7 || !r.insetBy(dx: -5, dy: 0).contains(p) ? nil : l.keyTimes.filter { abs(r.minX + $0 * scale - p.x) < 6 }.min { abs(r.minX + $0 * scale - p.x) < abs(r.minX + $1 * scale - p.x) } }
+        for i in cut.items.reversed() { if let t = near(i.look, rect(i)), !cut.isLocked(i.track) { return (i.id, t) } }
+        if !cut.isLocked("main") { for c in cut.placed { if let t = near(c.segment.look, rect(c)) { return (c.segment.id, t) } } }
+        return nil
     }
 
     private func stripe(_ r: CGRect, _ g: CGContext) { g.setFillColor(NSColor(white: 1, alpha: 0.025).cgColor); g.fill(r) }
@@ -149,9 +209,9 @@ final class TimelineNSView: NSView {
         g.setFillColor(c.cgColor)
         g.move(to: CGPoint(x: x - 5, y: row.minY - 7)); g.addLine(to: CGPoint(x: x + 5, y: row.minY - 7)); g.addLine(to: CGPoint(x: x, y: row.minY)); g.fillPath()
     }
-    private func flag(_ px: Double, _ text: String, _ g: CGContext) {
-        g.setFillColor(Theme.wave.cgColor); g.fill(CGRect(x: px - 0.5, y: 8, width: 1, height: bounds.height - 8)); g.fill(CGRect(x: px, y: 8, width: 9, height: 8))
-        if !text.isEmpty { NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: Theme.wave]).draw(at: NSPoint(x: px + 12, y: 5)) }
+    private func flag(_ px: Double, _ text: String, _ c: NSColor, _ g: CGContext) {
+        g.setFillColor(c.cgColor); g.fill(CGRect(x: px - 0.5, y: 8, width: 1, height: bounds.height - 8)); g.fill(CGRect(x: px, y: 8, width: 9, height: 8))
+        if !text.isEmpty { NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: c]).draw(at: NSPoint(x: px + 12, y: 5)) }
     }
     private func transition(_ tr: Transition, _ px: Double, _ g: CGContext) {
         let w = max(12, tr.duration * scale), r = CGRect(x: px - w / 2, y: row.minY + 22, width: w, height: 16)
@@ -197,7 +257,7 @@ final class TimelineNSView: NSView {
 
     private func drawClip(_ s: Segment, in r: CGRect, ghost: Bool, _ g: CGContext) {
         g.saveGState(); defer { g.restoreGState() }
-        if ghost { g.setAlpha(0.35) }
+        if ghost || s.off { g.setAlpha(0.35) }
         let shape = CGPath(roundedRect: r, cornerWidth: min(7, r.width / 2), cornerHeight: min(7, r.height / 2), transform: nil)
         g.saveGState(); g.addPath(shape); g.clip()
         g.setFillColor(Theme.clip.cgColor); g.fill(r)
@@ -218,7 +278,7 @@ final class TimelineNSView: NSView {
         if let clip, waveH > 0 { wave(clip, CGRect(x: r.minX, y: r.maxY - waveH, width: r.width, height: waveH), gain: s.volumeDB, g) { s.source(at: $0 / scale) } }
         // First words, so a clip is recognisable without playing it
         if r.width > 26 {
-            var tags: [String] = []
+            var tags: [String] = s.off ? ["Off"] : []
             if let to = s.rampTo { tags.append(String(format: "%.2g→%.2g×", s.speed, to)) } else if s.speed != 1 { tags.append(String(format: "%.3g×", s.speed)) }; if s.reversed { tags.append("◀") }; if s.muted { tags.append("Muted") }; if s.volumeDB != 0 { tags.append(String(format: "%+.0f dB", s.volumeDB)) }
             if !s.look.isPlain { tags.append("fx") }
             text((tags.isEmpty ? "" : tags.joined(separator: " ") + "  ") + words(s), in: r, y: r.minY + 3)
@@ -244,7 +304,7 @@ final class TimelineNSView: NSView {
     }
 
     private func drawItem(_ i: Item, in r: CGRect, _ g: CGContext) {
-        g.saveGState()
+        g.saveGState(); if i.off == true { g.setAlpha(0.35) }
         g.addPath(CGPath(roundedRect: r, cornerWidth: min(5, r.width / 2), cornerHeight: min(5, r.height / 2), transform: nil)); g.clip()
         g.setFillColor((i.kind == .adjust ? Theme.adjust : i.kind == .title ? Theme.title : i.isSound ? Theme.sound : Theme.overlay).cgColor); g.fill(r)
         if i.isSound, let c = i.source.flatMap(model.project.clip) { g.saveGState(); g.setAlpha(0.55); wave(c, r, gain: i.volumeDB, g) { i.start + $0 / scale * i.speed }; g.restoreGState() }
@@ -256,7 +316,7 @@ final class TimelineNSView: NSView {
         if !i.isSound, i.title == nil, let s = i.source, let img = model.thumbs.image(s, at: i.start), r.width > 40 {
             let w = r.height * Double(img.width) / Double(img.height); g.saveGState(); g.translateBy(x: r.minX, y: r.maxY); g.scaleBy(x: 1, y: -1); g.draw(img, in: CGRect(x: 0, y: 0, width: w, height: r.height)); g.restoreGState(); x0 = CGRect(x: r.minX + w, y: r.minY, width: r.width - w, height: r.height)
         }
-        if x0.width > 22 { text(name(i), in: x0, y: r.minY + 4) }
+        if x0.width > 22 { text((i.off == true ? "Off  " : "") + name(i), in: x0, y: r.minY + 4) }
         g.restoreGState()
         if model.selection.contains(i.id) { outline(r, 4, g) }
         keys(i.look, r, g)
@@ -268,6 +328,7 @@ final class TimelineNSView: NSView {
     private func snapped(_ time: Double, except: Set<UUID> = []) -> (Double, Double?) {
         guard model.snapping, !NSEvent.modifierFlags.contains(.command), let cut else { return (time, nil) }
         var spots = [0, model.clock.time, cut.duration] + cut.markers.map(\.time)
+        if case .mark = drag {} else { spots += [model.markIn, model.markOut].compactMap { $0 } }
         for p in cut.placed { spots.append(p.at) }
         for i in cut.items where !except.contains(i.id) { spots += [i.at, i.end] }
         guard let n = spots.min(by: { abs($0 - time) < abs($1 - time) }), abs(n - time) * scale < 8 else { return (time, nil) }
@@ -281,7 +342,7 @@ final class TimelineNSView: NSView {
         let reach = min(7, r.width / 4); return p.x - r.minX < reach ? .head : r.maxX - p.x < reach ? .tail : nil
     }
     private func hit(_ p: NSPoint) -> Hit? {
-        guard let cut, p.y > ruler else { return nil }
+        guard let cut, p.y > ruler, p.x >= Self.side else { return nil }
         for i in cut.items.reversed() { let r = rect(i); if r.insetBy(dx: -1, dy: 0).contains(p) { return .item(i, edge(p, r)) } }
         guard p.y >= row.minY - 4, p.y <= row.maxY + 2 else { return nil }
         let time = t(p.x)
@@ -298,17 +359,46 @@ final class TimelineNSView: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
     override func mouseMoved(with e: NSEvent) {
+        let p = convert(e.locationInWindow, from: nil)
+        if key(at: p) != nil || edgeOfRange(p) != nil { NSCursor.resizeLeftRight.set(); return }
+        if let h = hit(p), locked(h) { NSCursor.arrow.set(); return }
         switch hit(convert(e.locationInWindow, from: nil)) { case .main(_, .some), .item(_, .some): NSCursor.resizeLeftRight.set(); default: NSCursor.arrow.set() }
+    }
+
+    private func edgeOfRange(_ p: NSPoint) -> Bool? {
+        guard p.y < ruler, p.x >= Self.side, let r = model.range else { return nil }
+        return model.markIn != nil && abs(p.x - x(r.start)) < 5 ? true : model.markOut != nil && abs(p.x - x(r.end)) < 5 ? false : nil
+    }
+    private func locked(_ h: Hit) -> Bool { switch h { case .main: cut?.isLocked("main") == true; case .item(let i, _): cut?.isLocked(i.track) == true } }
+    /// True when the click was on a track's name or buttons.
+    private func header(_ p: NSPoint) -> Bool {
+        guard p.x < Self.side, let cut else { return false }
+        for (n, sound) in [(0, false)] + lanes {
+            let b = buttons(n, sound), key = name(n, sound), now = cut.tracks[key] ?? Track(), said = n == 0 ? "main track" : "\(sound ? "sound" : "video") track \(n)"
+            if b.lock.contains(p) { model.setTrack(key, now.locked ? "Unlock \(said)" : "Lock \(said)") { $0.locked.toggle() } }
+            else if b.show.contains(p) { model.setTrack(key, now.hidden ? "Show \(said)" : "Hide \(said)") { $0.hidden.toggle() } }
+        }
+        return true
     }
 
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self); model.endLive(); refresh()
         let p = convert(e.locationInWindow, from: nil), more = e.modifierFlags.contains(.command) || e.modifierFlags.contains(.shift)
+        if header(p) { return }
+        if model.watchingSource { model.showCut() }
+        if let start = edgeOfRange(p) { drag = .mark(start: start); return }
+        if p.y < ruler, let m = cut?.markers.first(where: { p.x >= x($0.time) - 3 && p.x <= x($0.time) + 11 && p.y < 18 }), let cut {
+            if e.clickCount == 2 { model.showMarkers = true } else { model.seek(m.time); drag = .marker(m.id, from: cut, grab: t(p.x)) }
+            return
+        }
+        if !more, let (id, t) = key(at: p), let cut { model.selection = [id]; held = scale; drag = .key(id, from: cut, was: t); return }
         guard let cut, let h = hit(p) else {
             if p.y > ruler + 4, !more, e.clickCount == 1, self.cut != nil { drag = .box(p, p, []); return }
             model.selection = []; drag = .scrub; model.seek(t(p.x)); return
         }
         let (id, edge): (UUID, Cut.Edge?) = switch h { case .main(let c, let e): (c.segment.id, e); case .item(let i, let e): (i.id, e) }
+        // A locked track can be selected and scrubbed, not changed.
+        if locked(h) { if more { model.selection.formSymmetricDifference([id]) } else { model.selection = [id]; drag = .scrub; model.seek(t(p.x)) }; return }
         // Option changes where a join sits, or which part of the footage shows, without moving anything else.
         if e.modifierFlags.contains(.option), case .main(let c, let at) = h {
             let slide = e.modifierFlags.contains(.command)
@@ -328,6 +418,19 @@ final class TimelineNSView: NSView {
         let p = convert(e.locationInWindow, from: nil), rate = model.project.rate
         switch drag {
         case .scrub: model.seek(t(p.x))
+        case .mark(let start):
+            let (at, g) = snapped(max(0, t(p.x))), f = rate.frame, v = rate.snap(at); guide = g
+            if start { model.markIn = min(v, (model.markOut ?? .infinity) - f) } else { model.markOut = max(v, (model.markIn ?? 0) + f) }
+            needsDisplay = true
+        case .key(let id, let from, let was):
+            var c = from
+            if let i = c.segments.firstIndex(where: { $0.id == id }) { let at = from.placed[i].at; c.segments[i].look.moveKeys(from: was, to: rate.snap(min(max(0, t(p.x) - at), from.segments[i].length))) }
+            else if let i = c.items.firstIndex(where: { $0.id == id }) { c.items[i].look.moveKeys(from: was, to: rate.snap(min(max(0, t(p.x) - from.items[i].at), from.items[i].length))) }
+            cut = c; needsDisplay = true
+        case .marker(let id, let from, let grab):
+            guard let m = from.markers.first(where: { $0.id == id }), abs(t(p.x) - grab) * scale > 2 || cut != from else { return }
+            var c = from; let v = rate.snap(max(0, m.time + t(p.x) - grab)); for i in c.markers.indices where c.markers[i].id == id { c.markers[i].time = v }
+            cut = c; needsDisplay = true
         case .trim(let id, let edge, let from, let grab):
             var c = from, d = t(p.x) - grab
             if let i = from.items.first(where: { $0.id == id }) {
@@ -369,6 +472,10 @@ final class TimelineNSView: NSView {
         let d = drag, c = cut; drag = nil; held = nil; guide = nil
         switch d {
         case .trim(let id, _, let from, _): if let c, c != from { model.edit("Trim") { if from.items.contains(where: { $0.id == id }) { $0.items = c.items } else { $0.segments = c.segments } } }
+        case .key(let id, let from, _): if let c, c != from { model.edit("Move keyframe") { n in
+            if let l = c.segments.first(where: { $0.id == id })?.look, let i = n.segments.firstIndex(where: { $0.id == id }) { n.segments[i].look = l }
+            if let l = c.items.first(where: { $0.id == id })?.look, let i = n.items.firstIndex(where: { $0.id == id }) { n.items[i].look = l } } } else { model.seek(t(convert(e.locationInWindow, from: nil).x)) }
+        case .marker(_, let from, _): if let c, c != from { model.edit("Move marker") { $0.markers = c.markers } }
         case .fine(_, let kind, let from, _): if let c, c != from { model.edit(kind.rawValue) { $0.segments = c.segments } }
         case .move(let id, let slot, _): model.edit("Move") { $0.move(id, toSlot: slot) }
         case .item(_, let from, _): if let c, c != from { model.edit("Move") { $0.items = c.items } } else { model.seek(t(convert(e.locationInWindow, from: nil).x)) }
@@ -388,6 +495,16 @@ final class TimelineNSView: NSView {
         add("Split at the playhead") { model.splitAtPlayhead() }
         add("Copy") { model.copySelection() }; if model.canPaste { add("Paste at the playhead") { model.paste() } }
         add("Duplicate") { model.duplicate() }
+        if model.copiedSettings != nil {
+            let sub = NSMenu(); for (t, w) in [("Everything but speed", Cut.Paste.usual), ("Colour", [.look(.colour)]), ("Position", [.look(.position)]), ("Effects", [.look(.effects)]), ("Volume", [.volume]), ("Speed", [.speed])] as [(String, Set<Cut.Paste>)] { sub.addItem(Action(t) { model.pasteSettings(w) }) }
+            let i = NSMenuItem(title: "Paste settings", action: nil, keyEquivalent: ""); i.submenu = sub; m.addItem(i)
+        }
+        let isOff = cut.map { c in c.segments.contains { $0.id == id && $0.off } || c.items.contains { $0.id == id && $0.off == true } } ?? false
+        add(isOff ? "Turn on" : "Turn off") { model.toggleOff() }
+        if let s: UUID = { switch h { case .main(let c, _): c.segment.source; case .item(let i, _): i.source } }(), let clip = model.project.clip(s), !clip.isSolid {
+            let at: Double = switch h { case .main(let c, _): c.segment.start; case .item(let i, _): i.start }
+            add("Watch the whole recording") { model.watch(clip, at: at) }
+        }
         if case .main(let c, _) = h {
             m.addItem(.separator())
             add("Slow in the middle") { let r = model.project.rate; model.edit("Speed ramp") { $0.rampMiddle(id, to: 0.4, rate: r) } }
@@ -398,7 +515,7 @@ final class TimelineNSView: NSView {
             add("Hold a still frame here") { model.freezeFrame() }
             if c.segment.transition != nil { add("Remove transition") { model.transition(nil) } }
         }
-        m.addItem(.separator()); add("Delete") { model.deleteSelection() }
+        m.addItem(.separator()); add("Take out and leave a gap") { model.lift() }; add("Delete") { model.deleteSelection() }
         return m
     }
     private final class Action: NSMenuItem {
@@ -432,11 +549,11 @@ final class TimelineNSView: NSView {
     private func files(_ i: NSDraggingInfo) -> [URL] { i.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
     override func draggingEntered(_ i: NSDraggingInfo) -> NSDragOperation { draggingUpdated(i) }
     override func draggingUpdated(_ i: NSDraggingInfo) -> NSDragOperation {
-        guard cut != nil, clip(i) != nil || !files(i).isEmpty else { return [] }
+        guard let now = cut, clip(i) != nil || !files(i).isEmpty else { return [] }
         let p = convert(i.draggingLocation, from: nil), c = clip(i), sound = c.map { !$0.hasVideo } ?? (p.y > row.maxY)
         let n = sound ? max(1, Int((p.y - row.maxY) / down) + 1) : max(1, Int((row.minY - p.y) / up) + 1)
         let most = cut!.items.filter { $0.isSound == sound }.map(\.lane).max() ?? 0
-        dropAt = (snapped(max(0, t(p.x))).0, max(1, min(n, most + 1)), sound)
+        dropAt = (snapped(max(0, t(p.x))).0, { var k = max(1, min(n, most + 1)); while now.isLocked(name(k, sound)) { k += 1 }; return k }(), sound)
         needsDisplay = true; return .copy
     }
     override func draggingExited(_ i: NSDraggingInfo?) { dropAt = nil; needsDisplay = true }

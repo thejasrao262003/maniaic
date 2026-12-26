@@ -270,8 +270,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if model.project.clips.contains(where: \.hasVideo) { say(ps.pl.isReadyForDisplay, "preview is showing a picture") }
         func ev(_ t: NSEvent.EventType, _ v: NSView, _ p: NSPoint) -> NSEvent { NSEvent.mouseEvent(with: t, location: v.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
         func drag(_ a: NSPoint, _ b: NSPoint) async { tl.mouseDown(with: ev(.leftMouseDown, tl, a)); for k in 1...4 { let f = Double(k) / 4; tl.mouseDragged(with: ev(.leftMouseDragged, tl, NSPoint(x: a.x + (b.x - a.x) * f, y: a.y))) }; tl.mouseUp(with: ev(.leftMouseUp, tl, b)); try? await Task.sleep(for: .milliseconds(150)) }
-        let k = (tl.bounds.width - 32) / before.duration, y = tl.y(item: nil), p = before.placed
-        func x(_ t: Double) -> Double { 16 + t * k }
+        let k = tl.scale, y = tl.y(item: nil), p = before.placed
+        func x(_ t: Double) -> Double { tl.x(t) }
         await drag(NSPoint(x: x(p[1].at) - 3, y: y), NSPoint(x: x(p[1].at) - 3 - k, y: y))
         say(abs(before.duration - model.cut!.duration - 1) < 1 / k + 0.034, String(format: "dragging a clip's end trims it (%.2f s)", before.duration - model.cut!.duration)); model.undo()
         try? await Task.sleep(for: .milliseconds(150))
