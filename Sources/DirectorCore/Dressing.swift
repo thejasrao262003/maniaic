@@ -317,17 +317,28 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var duck = false
     /// Stays at its time when the main track changes. Otherwise it moves with the moment it sits on.
     public var pinned = false
+    /// Set when it's switched off: it keeps its place but isn't seen or heard.
+    public var off: Bool?
     public init(id: UUID = UUID(), kind: Kind, source: UUID? = nil, start: Double = 0, at: Double, length: Double, lane: Int = 1) {
         self.id = id; self.kind = kind; self.source = source; self.start = start; self.at = at; self.length = length; self.lane = lane
     }
     public var end: Double { at + length }
     public var isSound: Bool { kind == .audio }
+    public var track: String { "\(isSound ? "sound" : "overlay") \(lane)" }
+}
+
+public struct Track: Codable, Hashable, Sendable {
+    public var locked = false, hidden = false
+    public init() {}
 }
 
 public struct Marker: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var time: Double
     public var text: String
+    /// #RRGGBB. Nil is the usual blue.
+    public var color: String?
+    public var note: String?
     public init(id: UUID = UUID(), time: Double, text: String = "") { self.id = id; self.time = time; self.text = text }
 }
 
@@ -348,6 +359,16 @@ extension TitleText {
     public static func lowerThirdHeight(_ c: Captions) -> Double { c.on ? min(c.height - 0.3, 0.4) : -0.33 }
 }
 
+/// One subtitle that someone can edit.
+public struct Subtitle: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var start: Double, end: Double
+    public var text: String
+    /// When each word is said, kept for as long as the text matches.
+    public var words: [Word]?
+    public init(start: Double, end: Double, text: String, words: [Word]? = nil) { self.start = start; self.end = end; self.text = text; self.words = words }
+}
+
 public struct Captions: Codable, Hashable, Sendable {
     public enum Style: String, Codable, CaseIterable, Sendable {
         case clean, bold, highlight, box
@@ -363,6 +384,8 @@ public struct Captions: Codable, Hashable, Sendable {
     public var uppercase = false
     /// Show a translation instead of the words as spoken, such as "es".
     public var language: String?
+    /// Lines someone has edited or imported. Nil shows the words as spoken.
+    public var lines: [Subtitle]?
     public init() {}
 }
 

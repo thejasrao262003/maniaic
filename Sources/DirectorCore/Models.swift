@@ -133,6 +133,8 @@ public struct Segment: Codable, Identifiable, Hashable, Sendable {
     public var transition: Transition?
     /// Seconds this piece's sound starts before its picture (J cut). Below zero, the sound of the piece before carries on under this one (L cut).
     public var lead = 0.0
+    /// Keeps its place but shows nothing and makes no sound.
+    public var off = false
     /// Seconds of footage that can be written out backwards, or drawn with extra frames.
     public static let longestReverse = 120.0, longestSmooth = 60.0
     public init(id: UUID = UUID(), source: UUID, start: Double, end: Double, volumeDB: Double = 0) {
@@ -151,6 +153,7 @@ public struct Segment: Codable, Identifiable, Hashable, Sendable {
         rampTo = try c.decodeIfPresent(Double.self, forKey: .rampTo).map { min(max($0, 0.05), 32) }
         smooth = try c.decodeIfPresent(Bool.self, forKey: .smooth) ?? false
         lead = try c.decodeIfPresent(Double.self, forKey: .lead) ?? 0
+        off = try c.decodeIfPresent(Bool.self, forKey: .off) ?? false
     }
     /// Seconds on the timeline.
     public var length: Double { freeze > 0 ? freeze : max(0, end - start) / (rampTo.map { (speed + $0) / 2 } ?? speed) }
@@ -175,7 +178,7 @@ public struct Segment: Codable, Identifiable, Hashable, Sendable {
     var steady: Bool { freeze == 0 && !reversed && rampTo == nil }
     /// True when the next piece carries straight on, so the join can't be seen or heard.
     public func runs(into n: Segment, rate: FrameRate) -> Bool {
-        source == n.source && freeze == 0 && n.freeze == 0 && !reversed && !n.reversed && speed == n.speed && rampTo == nil && n.rampTo == nil && n.lead == 0 && muted == n.muted && abs(end - n.start) < rate.frame * 0.5
+        source == n.source && freeze == 0 && n.freeze == 0 && !reversed && !n.reversed && speed == n.speed && rampTo == nil && n.rampTo == nil && n.lead == 0 && muted == n.muted && off == n.off && abs(end - n.start) < rate.frame * 0.5
     }
 }
 
@@ -254,6 +257,8 @@ public struct Cut: Codable, Identifiable, Hashable, Sendable {
     public var gainDB = 0.0
     /// Mixer strips: "voice" is the main track, "sound 1" the first sound lane, "overlay 1" the first overlay's sound.
     public var mixer: [String: Channel] = [:]
+    /// Locked or hidden tracks: "main", "overlay 1", "sound 1" and so on.
+    public var tracks: [String: Track] = [:]
     public init(id: UUID = UUID(), kind: CutKind, segments: [Segment], removals: [Removal] = [], notes: [ReviewNote] = [], reviewLog: [String] = []) {
         self.id = id; self.kind = kind; self.segments = segments; self.removals = removals; self.notes = notes; self.reviewLog = reviewLog
     }
@@ -270,6 +275,7 @@ public struct Cut: Codable, Identifiable, Hashable, Sendable {
         captions = try c.decodeIfPresent(Captions.self, forKey: .captions) ?? Captions()
         gainDB = try c.decodeIfPresent(Double.self, forKey: .gainDB) ?? 0
         mixer = try c.decodeIfPresent([String: Channel].self, forKey: .mixer) ?? [:]
+        tracks = try c.decodeIfPresent([String: Track].self, forKey: .tracks) ?? [:]
     }
     public var title: String { name ?? kind.title }
     /// Where the main track ends.
@@ -277,7 +283,7 @@ public struct Cut: Codable, Identifiable, Hashable, Sendable {
     /// Colour and position changes don't affect what the review listened to.
     public var reviewIsCurrent: Bool {
         guard let r = reviewedSegments, r.count == segments.count else { return false }
-        return zip(r, segments).allSatisfy { $0.source == $1.source && $0.start == $1.start && $0.end == $1.end && $0.speed == $1.speed && $0.rampTo == $1.rampTo && $0.lead == $1.lead && $0.reversed == $1.reversed && $0.freeze == $1.freeze && $0.volumeDB == $1.volumeDB && $0.muted == $1.muted }
+        return zip(r, segments).allSatisfy { $0.source == $1.source && $0.start == $1.start && $0.end == $1.end && $0.speed == $1.speed && $0.rampTo == $1.rampTo && $0.lead == $1.lead && $0.reversed == $1.reversed && $0.freeze == $1.freeze && $0.volumeDB == $1.volumeDB && $0.muted == $1.muted && $0.off == $1.off }
     }
 }
 
