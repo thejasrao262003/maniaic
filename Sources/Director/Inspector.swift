@@ -234,6 +234,7 @@ private struct TitleEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             Heading("Title")
             TextEditor(text: Binding(get: { title.text }, set: { v in if v != title.text { set("Title text", live: true) { $0.text = String(v.prefix(500)) } } })).font(.system(size: 14)).scrollContentBackground(.hidden).padding(6).frame(height: 66).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 8)).accessibilityLabel("Title text")
+                .task(id: title.text) { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { model.endTyping() } }
             HStack(spacing: 6) {
                 Menu(title.font) { ForEach(Self.fonts, id: \.self) { f in Button(f) { set("Font") { $0.font = f } } } }.menuStyle(.button).controlSize(.small)
                 Spacer(minLength: 0)

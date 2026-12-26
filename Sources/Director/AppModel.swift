@@ -299,6 +299,7 @@ import DirectorCore
     }
 
     func removeClip(_ id: UUID) {
+        endLive()
         project.clips.removeAll { $0.id == id }
         for i in project.cuts.indices {
             let old = project.cuts[i]; var c = old
@@ -411,8 +412,13 @@ import DirectorCore
     func endLive() {
         guard let l = live else { return }
         live = nil
-        if l.1.cuts != project.cuts { push(l.0, l.1); changed() }
+        guard l.1.cuts != project.cuts else { return }
+        // A speed ramp changes how long a clip is, so what comes after it moves too.
+        for i in project.cuts.indices { if let old = l.1.cuts.first(where: { $0.id == project.cuts[i].id }), old.segments.map(\.length) != project.cuts[i].segments.map(\.length) { project.cuts[i].follow(from: old) } }
+        push(l.0, l.1); changed()
     }
+    /// Typing has no mouse-up to end it, so a pause does. Until then nothing is saved.
+    func endTyping() { if live?.0 == "Title text" { endLive() } }
     /// Changes to the footage itself, such as spelling or voice cleanup.
     func editClips(_ name: String, _ f: (inout [SourceClip]) -> Void) {
         endLive(); let was = snap; f(&project.clips)
@@ -432,8 +438,10 @@ import DirectorCore
     }
     private func apply(_ s: Snap) {
         // Media added since stays in the browser.
-        let known = Set(s.clips.map(\.id))
-        project.cuts = s.cuts; project.clips = s.clips + project.clips.filter { !known.contains($0.id) }
+        let known = Set(s.clips.map(\.id)), now = project.clips
+        project.cuts = s.cuts
+        // Where a file lives isn't an edit: footage located since stays found.
+        project.clips = s.clips.map { c in var c = c; if let n = now.first(where: { $0.id == c.id }) { c.path = n.path; c.name = n.name }; return c } + now.filter { !known.contains($0.id) }
         if cut == nil { cutID = project.cuts.first?.id }
         sentences = Script.sentences(project.clips); trimSelection(); changed()
     }
