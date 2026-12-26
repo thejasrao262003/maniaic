@@ -246,7 +246,8 @@ public enum Compositor {
         func amp(_ db: Double) -> Double { db <= -59.9 ? 0 : pow(10, db / 20) }
         let talk = cut.items.contains { $0.duck } ? speech(cut, project) : []
         let mix = AVMutableAudioMix()
-        mix.inputParameters = layout.audio.map { name, track in
+        mix.inputParameters = layout.audio.enumerated().map { slot, line in
+            let (name, track) = line
             let p = AVMutableAudioMixInputParameters(track: track), ch = cut.mixer[name] ?? Channel()
             p.audioTimePitchAlgorithm = .spectral
             let base = ch.mute || (solo && !ch.solo) ? 0 : amp(ch.gainDB) * amp(cut.gainDB)
@@ -284,7 +285,7 @@ public enum Compositor {
             for (a, b) in zip(pts, pts.dropFirst()) where b.0 - a.0 > 1e-4 {
                 p.setVolumeRamp(fromStartVolume: Float(a.1), toEndVolume: Float(b.1), timeRange: CMTimeRange(start: CMTime(seconds: a.0, preferredTimescale: 48000), end: CMTime(seconds: b.0, preferredTimescale: 48000)))
             }
-            if ch.shapes || meters != nil || cut.gainDB > 0 { p.audioTapProcessor = Strip(name, ch, meters, curve: pts, limit: cut.gainDB > 0).tap() }
+            if ch.shapes || meters != nil || cut.gainDB > 0 { p.audioTapProcessor = Strip(name, ch, meters, curve: pts, limit: cut.gainDB > 0, slot: slot).tap() }
             return p
         }
         return mix

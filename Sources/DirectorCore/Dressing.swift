@@ -452,6 +452,10 @@ public struct Channel: Codable, Hashable, Sendable {
     public var gate: Double?
     /// Softens harsh S sounds, 0 to 1.
     public var deess: Double?
+    /// Audio Units, in the order the sound goes through them.
+    public var plugins: [PlugIn]?
     public init() {}
-    var shapes: Bool { pan != 0 || low != 0 || mid != 0 || high != 0 || compress > 0 || (gate ?? 0) > 0 || (deess ?? 0) > 0 }
+    var shapes: Bool { plugins?.contains { !$0.off } == true || eq }
+    /// Any of Director's own controls is in use.
+    var eq: Bool { pan != 0 || low != 0 || mid != 0 || high != 0 || compress > 0 || (gate ?? 0) > 0 || (deess ?? 0) > 0 }
 }

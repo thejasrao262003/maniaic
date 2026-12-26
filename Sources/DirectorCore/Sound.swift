@@ -47,8 +47,14 @@ final class Strip {
     static let ceiling = pow(10, -1.5 / 20)
     private var hiss = Biquad(.pass, 5500, 0, 48000), sharp = 0.0, whole = 0.0, open = 1.0, near = 0.0
     var bands: [Biquad] = [], env = 0.0, rate = 48000.0
-    init(_ name: String, _ set: Channel, _ meters: Meters?, curve: [(Double, Double)] = [], limit: Bool = false) { self.name = name; self.set = set; self.meters = meters; self.curve = curve; self.limit = limit }
-    func prepare(_ sr: Double) {
+    /// Plug-ins, in order. The preview keeps its own set open; every export gets a fresh one.
+    private let rack: [PlugIns.Unit]
+    init(_ name: String, _ set: Channel, _ meters: Meters?, curve: [(Double, Double)] = [], limit: Bool = false, slot: Int = 0) {
+        self.name = name; self.set = set; self.meters = meters; self.curve = curve; self.limit = limit
+        rack = (set.plugins ?? []).filter { !$0.off }.compactMap { PlugIns.unit($0, slot: slot, live: meters != nil) }
+    }
+    func prepare(_ sr: Double, _ most: Int = 4096) {
+        for u in rack { u.prepare(sr, most, for: self) }
         rate = sr; env = 0; bands = []; hiss = Biquad(.pass, 5500, 0, sr); sharp = 0; whole = 0; open = 1; near = 0
         if set.low != 0 { bands.append(Biquad(.low, 120, set.low, sr)) }
         if set.mid != 0 { bands.append(Biquad(.peak, 1200, set.mid, sr)) }
@@ -64,7 +70,7 @@ final class Strip {
     func run(_ list: UnsafeMutableAudioBufferListPointer, _ n: Int, at time: Double) {
         let chans: [UnsafeMutablePointer<Float>] = list.compactMap { $0.mData?.assumingMemoryBound(to: Float.self) }.prefix(2).map { $0 }
         guard !chans.isEmpty else { return }
-        if set.shapes {
+        if set.eq {
             let att = exp(-1 / (0.005 * rate)), rel = exp(-1 / (0.12 * rate)), thr = -10 - 20 * set.compress, ratio = 1 + 5 * set.compress, make = set.compress * 6
             let l = chans.count == 2 ? min(1, 1 - set.pan) : 1, r = min(1, 1 + set.pan)
             // The gate closes 24 dB down, slowly enough that word endings survive.
@@ -97,6 +103,7 @@ final class Strip {
                 for c in chans.indices { chans[c][i] = Float(v[c] * g * (c == 0 ? l : r)) }
             }
         }
+        for u in rack { u.run(chans, n, at: time, for: self) }
         if limit {
             let a = volume(time), b = volume(time + Double(n) / rate), back = exp(-1 / (0.08 * rate))
             for i in 0..<n {
@@ -114,7 +121,7 @@ final class Strip {
         var cb = MTAudioProcessingTapCallbacks(version: kMTAudioProcessingTapCallbacksVersion_0, clientInfo: Unmanaged.passRetained(self).toOpaque(),
             init: { _, info, out in out.pointee = info },
             finalize: { t in Unmanaged<Strip>.fromOpaque(MTAudioProcessingTapGetStorage(t)).release() },
-            prepare: { t, _, f in Unmanaged<Strip>.fromOpaque(MTAudioProcessingTapGetStorage(t)).takeUnretainedValue().prepare(f.pointee.mSampleRate) },
+            prepare: { t, most, f in Unmanaged<Strip>.fromOpaque(MTAudioProcessingTapGetStorage(t)).takeUnretainedValue().prepare(f.pointee.mSampleRate, most) },
             unprepare: nil,
             process: { t, n, _, list, got, flags in
                 var when = CMTimeRange.invalid
