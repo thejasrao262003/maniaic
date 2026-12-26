@@ -18,8 +18,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 guard NSApp.modalWindow == nil, NSApp.keyWindow?.sheetParent == nil, NSApp.keyWindow?.attachedSheet == nil, NSApp.keyWindow?.identifier?.rawValue.contains("Settings") != true,
                       e.modifierFlags.intersection([.command, .control, .option]).isEmpty, model.cut != nil else { return e }
                 switch e.keyCode {
-                case 123: model.step(e.modifierFlags.contains(.shift) ? -10 : -1); return nil
-                case 124: model.step(e.modifierFlags.contains(.shift) ? 10 : 1); return nil
+                case 123, 124:
+                    let n = (e.keyCode == 123 ? -1 : 1) * (e.modifierFlags.contains(.shift) ? 10 : 1)
+                    if model.watchingSource { model.stopSource(); model.seekSource(model.sourceClock.time + Double(n) * model.project.rate.frame) } else { model.step(n) }
+                    return nil
                 case 51, 117:
                     if let s = r as? ScriptTextView, s.selectedRange().length > 0 { return e }
                     model.deleteSelection(); return nil
@@ -28,9 +30,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 case 125: Shortcut.next.run(model); return nil
                 case 126: Shortcut.previous.run(model); return nil
                 case 53 where model.trackBox != nil: model.trackBox = nil; return nil
+                case 53 where model.pickingColour: model.pickingColour = false; return nil
+                case 53 where model.bigPicture: model.bigPicture = false; return nil
+                case 53 where model.watchingSource: model.showCut(); return nil
                 default:
                     guard let k = e.characters, let s = Shortcut.on(k) else { return e }
-                    if !(e.isARepeat && s == .play) { s.run(model) }
+                    if !(e.isARepeat && [.play, .back, .forward, .loop, .big, .off, .insert, .overwrite, .onTop, .append].contains(s)) { s.run(model) }
                     return nil
                 }
             }
@@ -73,6 +78,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     Button("Cut") { if !text("cut:") { model.copySelection(); model.deleteSelection() } }.keyboardShortcut("x")
                     Button("Copy") { if !text("copy:") { model.copySelection() } }.keyboardShortcut("c")
                     Button("Paste") { if !text("paste:") { model.paste() } }.keyboardShortcut("v")
+                    Menu("Paste Settings") {
+                        Button("Colour, Position, Effects and Volume") { model.pasteSettings(Cut.Paste.usual) }.keyboardShortcut("v", modifiers: [.command, .option])
+                        Divider()
+                        Button("Colour Only") { model.pasteSettings([.look(.colour)]) }; Button("Position Only") { model.pasteSettings([.look(.position)]) }; Button("Effects Only") { model.pasteSettings([.look(.effects)]) }
+                        Button("Volume Only") { model.pasteSettings([.volume]) }; Button("Speed Only") { model.pasteSettings([.speed]) }
+                    }.disabled(model.copiedSettings == nil)
                     Button("Duplicate") { model.duplicate() }.keyboardShortcut("d").disabled(model.cut == nil)
                     Button("Select All") { if !text("selectAll:") { model.selection = Set((model.cut?.segments.map(\.id) ?? []) + (model.cut?.items.map(\.id) ?? [])) } }.keyboardShortcut("a")
                 }
@@ -84,6 +95,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     Button("Detach Sound") { model.detachSound() }
                     Button("Add Title") { model.addTitle(.headline) }
                     Button("Add Marker") { model.addMarker() }
+                    Button("Markers…") { model.bottom = .timeline; model.showMarkers = true }.disabled(model.cut == nil)
+                    Divider()
+                    MoreEdits(model: model)
                     Divider()
                     Button("Show Timeline") { model.bottom = .timeline }.keyboardShortcut("1", modifiers: [.command, .option])
                     Button("Show Mixer") { model.bottom = .mixer }.keyboardShortcut("2", modifiers: [.command, .option])
