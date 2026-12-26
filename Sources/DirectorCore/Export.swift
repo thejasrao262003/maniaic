@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import VideoToolbox
 
 public enum Exporter {
@@ -163,10 +164,16 @@ public enum Exporter {
         var cut = cut; cut.canvas.hdr = nil   // a still picture has the ordinary range of light
         let p = try await Compositor.build(cut, project: project, cache: cache, short: 1080)
         guard let vc = p.videoComposition else { throw DirectorError("This cut has no picture.") }
-        let g = AVAssetImageGenerator(asset: p.composition); g.videoComposition = vc; g.maximumSize = CGSize(width: maxSide, height: maxSide)
-        g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
-        let end = max(0, p.layout.total - project.rate.frame)
-        return try await g.image(at: CMTime(seconds: min(max(0, project.rate.snap(t)), end), preferredTimescale: 60000)).image
+        // Read it the way an export does. AVAssetImageGenerator never hands HEVC footage to a renderer of our own, which leaves the picture black.
+        let end = max(0, p.layout.total - project.rate.frame), at = CMTime(seconds: min(max(0, project.rate.snap(t)), end), preferredTimescale: 60000)
+        let r = try AVAssetReader(asset: p.composition), o = AVAssetReaderVideoCompositionOutput(videoTracks: try await p.composition.loadTracks(withMediaType: .video), videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        o.videoComposition = vc; o.alwaysCopiesSampleData = false; r.timeRange = CMTimeRange(start: at, duration: CMTime(seconds: project.rate.frame * 2, preferredTimescale: 60000)); r.add(o)
+        guard r.startReading(), let b = o.copyNextSampleBuffer().flatMap(CMSampleBufferGetImageBuffer) else { throw r.error ?? DirectorError("There's no picture there.") }
+        defer { r.cancelReading() }
+        var i = CIImage(cvPixelBuffer: b, options: [.colorSpace: Renderer.space as Any]); let k = min(1, maxSide / max(i.extent.width, i.extent.height))
+        if k < 1 { i = i.transformed(by: CGAffineTransform(scaleX: k, y: k), highQualityDownsample: true) }
+        guard let g = Renderer.ctx.createCGImage(i, from: CGRect(x: 0, y: 0, width: (i.extent.width).rounded(.down), height: (i.extent.height).rounded(.down)), format: .RGBA8, colorSpace: Renderer.space) else { throw DirectorError("There's no picture there.") }
+        return g
     }
 
     /// Things in a cut that timeline files for other editors leave out.
