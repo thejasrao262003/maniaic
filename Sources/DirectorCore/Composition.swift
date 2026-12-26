@@ -71,10 +71,10 @@ public enum Compositor {
         func track(_ m: AVMediaType) -> AVMutableCompositionTrack { comp.addMutableTrack(withMediaType: m, preferredTrackID: kCMPersistentTrackID_Invalid)! }
         var layout = Layout()
         let visual = cut.items.filter { !$0.isSound }
-        layout.hasPicture = !videoless && (!visual.isEmpty || cut.segments.contains { project.clip($0.source)?.hasVideo == true })
-        layout.total = layout.hasPicture ? cut.fullDuration : max(cut.duration, cut.items.filter { $0.kind == .audio || $0.kind == .video }.map(\.end).max() ?? 0)
-        // Music shouldn't leave a long black tail behind the picture.
-        if !cut.segments.isEmpty, layout.hasPicture { layout.total = cut.fullDuration }
+        let picture = !visual.isEmpty || cut.segments.contains { project.clip($0.source)?.hasVideo == true }
+        layout.hasPicture = !videoless && picture
+        // Music shouldn't leave a long black tail behind the picture, and the sound on its own is as long as the video.
+        layout.total = picture ? cut.fullDuration : max(cut.duration, cut.items.filter { $0.kind == .audio || $0.kind == .video }.map(\.end).max() ?? 0)
 
         var ends: [CMPersistentTrackID: CMTime] = [:]
         /// Lays footage at a time, holding the nearest real frame wherever the footage runs out.
@@ -122,7 +122,7 @@ public enum Compositor {
             var l = try await cache.get(clip, wide: wide("voice"), proxy: proxies), from = s.start
             if let still = l.still { layout.pictures[s.id] = .init(what: .still(still), size: l.size, transform: .identity); continue }
             if s.look.steady != nil, layout.hasPicture { layout.steps[s.id] = try await Steadier.steps(clip, TimeSpan(s.start, s.end)) }
-            if s.reversed { l = try await cache.reversed(clip, TimeSpan(s.start, s.end)); from = 0 }
+            if s.reversed, s.freeze == 0 { l = try await cache.reversed(clip, TimeSpan(s.start, s.end)); from = 0 }
             var vfrom = from
             let slowest = min(s.speed, s.rampTo ?? s.speed)
             if s.smooth, !s.reversed, s.freeze == 0, slowest < 0.95, layout.hasPicture, l.video != nil {
@@ -235,7 +235,7 @@ public enum Compositor {
 
     private static func mix(_ layout: Layout, _ cut: Cut, _ project: Project, _ meters: Meters?) -> AVMutableAudioMix? {
         guard !layout.audio.isEmpty else { return nil }
-        let rate = project.rate, solo = cut.mixer.values.contains(where: \.solo)
+        let rate = project.rate, solo = layout.audio.contains { cut.mixer[$0.0]?.solo == true }   // a channel that's gone can't silence the rest
         func amp(_ db: Double) -> Double { db <= -59.9 ? 0 : pow(10, db / 20) }
         let talk = cut.items.contains { $0.duck } ? speech(cut, project) : []
         let mix = AVMutableAudioMix()

@@ -659,7 +659,7 @@ import DirectorCore
                 await player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
                 if Task.isCancelled { return }
                 if self.cut != cut { refresh() }
-                if was { player.play() }
+                if playing { player.play() } else { player.pause() }   // it may have been paused or started meanwhile
             } catch { if !Task.isCancelled { player.replaceCurrentItem(with: nil); playing = false; problem = error.localizedDescription } }
         }
     }
