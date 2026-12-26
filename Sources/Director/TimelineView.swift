@@ -409,7 +409,7 @@ final class TimelineNSView: NSView {
         }
         if let edge, !more { held = scale; model.selection = [id]; drag = .trim(id, edge, from: cut, grab: t(p.x)); return }
         if more { model.selection.formSymmetricDifference([id]); return }
-        if e.clickCount == 2 { model.side = .adjust }
+        if e.clickCount == 2 { if let c = model.nestedTarget { drag = nil; model.openNest(c); return }; model.side = .adjust }
         if case .item = h { model.selection = [id]; held = scale; drag = .item(id, from: cut, grab: p); return }
         model.selection = [id]; model.seek(t(p.x)); drag = .press(id, p)
     }
@@ -501,7 +501,8 @@ final class TimelineNSView: NSView {
         }
         let isOff = cut.map { c in c.segments.contains { $0.id == id && $0.off } || c.items.contains { $0.id == id && $0.off == true } } ?? false
         add(isOff ? "Turn on" : "Turn off") { model.toggleOff() }
-        if let s: UUID = { switch h { case .main(let c, _): c.segment.source; case .item(let i, _): i.source } }(), let clip = model.project.clip(s), !clip.isSolid {
+        if let c = model.nestedTarget { add("Open it") { model.openNest(c) }; add("Take it apart") { model.takeApart() } } else { add(model.selection.count > 1 ? "Nest these clips" : "Nest this clip") { model.nest() } }
+        if let s: UUID = { switch h { case .main(let c, _): c.segment.source; case .item(let i, _): i.source } }(), let clip = model.project.clip(s), !clip.isSolid, clip.nest == nil {
             let at: Double = switch h { case .main(let c, _): c.segment.start; case .item(let i, _): i.start }
             add("Watch the whole recording") { model.watch(clip, at: at) }
         }
@@ -509,7 +510,8 @@ final class TimelineNSView: NSView {
             m.addItem(.separator())
             add("Slow in the middle") { let r = model.project.rate; model.edit("Speed ramp") { $0.rampMiddle(id, to: 0.4, rate: r) } }
             if c.index > 0 { add(c.segment.lead > 0 ? "Start sound with the picture" : "Start sound early (J cut)") { model.edit("Sound start") { $0.segments[c.index].lead = c.segment.lead > 0 ? 0 : 0.5 } } }
-            let cams = model.project.clips.filter { $0.hasVideo && $0.hasAudio && $0.id != c.segment.source }
+            add(model.showCameras ? "Close the cameras" : "Switch cameras live") { model.toggleCameras() }
+            let cams = model.project.clips.filter { $0.hasVideo && $0.hasAudio && $0.id != c.segment.source && $0.nest == nil }
             if !cams.isEmpty { let sub = NSMenu(); for k in cams { sub.addItem(Action(k.name) { model.secondCamera(k) }) }; let i = NSMenuItem(title: "Show another camera", action: nil, keyEquivalent: ""); i.submenu = sub; m.addItem(i) }
             add("Detach sound") { model.detachSound() }
             add("Hold a still frame here") { model.freezeFrame() }

@@ -126,7 +126,7 @@ struct MediaCell: View {
             .overlay(alignment: .topTrailing) { if over, !model.isMissing(c), model.cut != nil { Button { c.extra ? model.place(c) : model.append(c) } label: { Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.base.ui).frame(width: 22, height: 22).background(Theme.text.ui, in: Circle()) }.buttonStyle(.plain).padding(5).help(c.extra ? "Add at the playhead" : "Add the whole recording to the end").accessibilityLabel("Add \(c.name)") } }
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
-                Text(c.name).lineLimit(1).truncationMode(.middle).help(c.path + "\nDouble-click to watch it and mark the part to use")
+                Text(c.name).lineLimit(1).truncationMode(.middle).help(c.nest != nil ? "A nested clip. Double-click to work inside it" : c.path + "\nDouble-click to watch it and mark the part to use")
                 if model.isMissing(c) { Button("Moved. Locate…") { model.locate(c.id) }.buttonStyle(.plain).foregroundStyle(Theme.accent.ui) }
                 else { Text(c.isImage ? "Picture" : Director.clock(c.duration) + (c.extra ? "" : c.words.isEmpty ? (c.hasAudio ? ", no speech" : ", no sound") : "")).monospacedDigit().foregroundStyle(Theme.faint.ui) }
             }
@@ -134,13 +134,13 @@ struct MediaCell: View {
         .onTapGesture(count: 2) { if model.cut != nil { model.watch(c) } }
         .onDrag { NSItemProvider(object: "director-media:\(c.id.uuidString)" as NSString) }
         .contextMenu {
-            Button("Watch and mark") { model.watch(c) }.disabled(model.cut == nil)
+            if c.nest != nil { Button("Open it") { model.openNest(c) } } else { Button("Watch and mark") { model.watch(c) }.disabled(model.cut == nil) }
             Button("Add at the playhead") { model.place(c) }.disabled(model.cut == nil)
             Menu("Add as") { ForEach(Placement.allCases, id: \.self) { p in Button(p.title) { model.place(c, layout: p) } } }.disabled(model.cut == nil || !c.hasVideo)
             Button("Add to the end of the main track") { model.append(c) }.disabled(model.cut == nil || (!c.hasVideo && !c.hasAudio))
             if c.hasVideo, c.hasAudio { Button("Use as another camera on these clips") { model.secondCamera(c) }.disabled(model.cut == nil || model.busy) }
             if !c.hasVideo, c.hasAudio { Button("Make a montage to this song") { model.makeMontage(c) }.disabled(model.busy) }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.url]) }
+            if c.nest == nil { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.url]) } }
             Divider()
             Button("Remove from project") { model.removeClip(c.id) }.disabled(model.busy)
         }
