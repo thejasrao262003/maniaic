@@ -131,11 +131,21 @@ public enum Compositor {
             var l = try await cache.get(clip, wide: wide("voice"), proxy: proxies), from = s.start
             if let still = l.still { layout.pictures[s.id] = .init(what: .still(still), size: l.size, transform: .identity); continue }
             if s.look.steady != nil, layout.hasPicture { layout.steps[s.id] = try await Steadier.steps(clip, TimeSpan(s.start, s.end)) }
-            if s.reversed, s.freeze == 0 { l = try await cache.reversed(clip, TimeSpan(s.start, s.end)); from = 0 }
-            var vfrom = from
+            // The picture can come from a cleaned-up copy with a clock of its own; the sound is always the original.
+            var film = clip, span = TimeSpan(s.start, s.end), clean: MediaCache.Loaded?
+            if let k = s.look.clean, k > 0, layout.hasPicture, l.video != nil {
+                let q = try await cache.quieted(clip, TimeSpan(s.start, max(s.end, s.start + rate.frame)), amount: k)
+                film = q.clip; span = TimeSpan(s.start - q.from, s.end - q.from); clean = q.media
+            }
+            if s.reversed, s.freeze == 0 {
+                l = try await cache.reversed(clip, TimeSpan(s.start, s.end)); from = 0
+                if clean != nil { clean = try await cache.reversed(film, span) }
+            }
+            if let clean { l.video = clean.video; l.videoRange = clean.videoRange; l.transform = clean.transform; l.keep += clean.keep }
+            var vfrom = s.reversed && s.freeze == 0 ? 0 : span.start
             let slowest = min(s.speed, s.rampTo ?? s.speed)
             if s.smooth, !s.reversed, s.freeze == 0, slowest < 0.95, layout.hasPicture, l.video != nil {
-                let m = try await cache.smoothed(clip, TimeSpan(s.start, s.end), times: min(8, max(2, Int((1 / slowest).rounded(.up)))))
+                let m = try await cache.smoothed(film, span, times: min(8, max(2, Int((1 / slowest).rounded(.up)))))
                 l.video = m.video; l.videoRange = m.videoRange; vfrom = 0
             }
             /// Lays a stretch of this piece. A changing speed goes down as short steps.
@@ -148,7 +158,7 @@ public enum Compositor {
             if layout.hasPicture, let v = l.video {
                 let a = half(cut, i, rate), b = half(cut, i + 1, rate), t = ab[i % 2]
                 if s.freeze > 0 {
-                    let p = min(max(s.start, l.videoRange.start.seconds), l.videoRange.end.seconds - rate.frame)
+                    let p = min(max(span.start, l.videoRange.start.seconds), l.videoRange.end.seconds - rate.frame)
                     try lay(v, CMTimeRange(start: time(p), duration: time(rate.frame)), from: p - 10, footage: 0.0001, at: at - a, length: s.length + a + b, on: t, hold: true)
                 } else { try pour(v, l.videoRange, vfrom, -a, s.length + b, on: t, hold: true) }
                 layout.pictures[s.id] = .init(what: .footage(t.trackID), size: l.size, transform: l.transform)
@@ -163,12 +173,13 @@ public enum Compositor {
                 for it in cut.items.filter({ $0.isSound == sound && $0.lane == lane }).sorted(by: { $0.at < $1.at }) {
                     guard let id = it.source, let clip = project.clip(id) else { continue }
                     if videoless, !clip.hasAudio { continue }
-                    let l = try await cache.get(clip, wide: wide("\(sound ? "sound" : "overlay") \(lane)"), proxy: proxies)
+                    var l = try await cache.get(clip, wide: wide("\(sound ? "sound" : "overlay") \(lane)"), proxy: proxies), vfrom = it.start
+                    if let k = it.look.clean, k > 0, layout.hasPicture, !sound, l.video != nil { let q = try await cache.quieted(clip, TimeSpan(it.start, it.start + it.length * it.speed), amount: k); l.video = q.media.video; l.videoRange = q.media.videoRange; l.transform = q.media.transform; l.keep += q.media.keep; vfrom -= q.from }
                     if it.look.steady != nil, layout.hasPicture, !sound, l.still == nil { layout.steps[it.id] = try await Steadier.steps(clip, TimeSpan(it.start, it.start + it.length * it.speed)) }
                     if let still = l.still { layout.pictures[it.id] = .init(what: .still(still), size: l.size, transform: .identity); continue }
                     if layout.hasPicture, !sound, let src = l.video {
                         if v == nil { v = track(.video) }
-                        try lay(src, l.videoRange, from: it.start, footage: it.length * it.speed, at: it.at, length: it.length, on: v!, hold: true)
+                        try lay(src, l.videoRange, from: vfrom, footage: it.length * it.speed, at: it.at, length: it.length, on: v!, hold: true)
                         layout.pictures[it.id] = .init(what: .footage(v!.trackID), size: l.size, transform: l.transform)
                     }
                     if let src = l.audio {

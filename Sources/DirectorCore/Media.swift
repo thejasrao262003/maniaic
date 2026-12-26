@@ -110,6 +110,15 @@ public actor MediaCache {
         return l
     }
 
+    /// A stretch of a clip with the noise taken out, as a clip of its own, and where on the original's clock it starts.
+    func quieted(_ clip: SourceClip, _ span: TimeSpan, amount: Double) async throws -> (clip: SourceClip, media: Loaded, from: Double) {
+        let s = Quieter.padded(span, clip.duration), url = try await Quieter.make(clip, s, amount: amount, from: try await get(clip)), key = url.path + "|quiet"
+        var c = clip; c.path = url.path; c.duration = s.length; c.voice = .off; c.nest = nil
+        if let l = loaded[key] { return (c, l, s.start) }
+        let l = try await Self.open(url); loaded[key] = l
+        return (c, l, s.start)
+    }
+
     /// Black frames that hold the timeline open where no footage plays.
     func blank() async throws -> AVAssetTrack {
         if let b = blankTrack { return b.1 }

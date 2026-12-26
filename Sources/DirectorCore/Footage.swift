@@ -23,6 +23,72 @@ struct Tone: Hashable, Sendable {
     }
 }
 
+/// Removes noise by comparing each frame with the ones around it, so still areas stop shimmering and moving ones don't smear.
+enum Quieter {
+    static let longest = 600.0, block = 10.0
+    /// Footage is prepared in ten-second steps, so trimming a clip rarely means doing it again.
+    static func padded(_ s: TimeSpan, _ duration: Double) -> TimeSpan {
+        TimeSpan(max(0, ((s.start - 1.5) / block).rounded(.down) * block), min(duration, ((s.end + 1.5) / block).rounded(.up) * block))
+    }
+    static func make(_ clip: SourceClip, _ span: TimeSpan, amount: Double, from l: MediaCache.Loaded) async throws -> URL {
+        guard span.length <= longest else { throw DirectorError("Noise reduction across frames works on clips up to ten minutes long. Split this one first.") }
+        let out = try Derived.url(clip, String(format: "quiet1 %.3f %.3f %.2f", span.start, span.end, amount), "mov")
+        if FileManager.default.fileExists(atPath: out.path) { return out }
+        guard VTTemporalNoiseFilterConfiguration.isSupported else { throw DirectorError("Noise reduction across frames needs a newer Mac. Use the Noise slider instead.") }
+        guard let v = l.video, let asset = v.asset else { throw DirectorError("There's no picture to clean up.") }
+        // The filter only takes Apple's packed formats: 8 or 10 bits, video range.
+        let w = Int(l.size.width), h = Int(l.size.height), kind: OSType = l.tone.hdr == nil ? kCVPixelFormatType_Lossless_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_Lossless_420YpCbCr10PackedBiPlanarVideoRange
+        guard let conf = VTTemporalNoiseFilterConfiguration(frameWidth: w, frameHeight: h, sourcePixelFormat: kind) else { throw DirectorError("This footage is too big or too small for noise reduction across frames.") }
+        let proc = VTFrameProcessor(); try proc.startSession(configuration: conf); defer { proc.endSession() }
+        let r = try AVAssetReader(asset: asset), o = AVAssetReaderTrackOutput(track: v, outputSettings: conf.sourcePixelBufferAttributes.merging([kCVPixelBufferPixelFormatTypeKey as String: kind]) { _, b in b })
+        o.alwaysCopiesSampleData = false
+        r.timeRange = CMTimeRange(start: CMTime(seconds: span.start, preferredTimescale: 60000), end: CMTime(seconds: span.end, preferredTimescale: 60000)); r.add(o)
+        guard r.startReading() else { throw r.error ?? DirectorError("Couldn't read this clip.") }
+        let tmp = Analysis.tempFile("mov"); defer { try? FileManager.default.removeItem(at: tmp) }
+        let wr = try AVAssetWriter(url: tmp, fileType: .mov), i = AVAssetWriterInput(mediaType: .video, outputSettings: l.tone.copy(w, h, quality: 0.9))
+        i.transform = l.transform
+        let ad = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: nil)
+        var pool: CVPixelBufferPool?
+        CVPixelBufferPoolCreate(nil, nil, conf.destinationPixelBufferAttributes.merging([kCVPixelBufferPixelFormatTypeKey as String: kind, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]) { _, b in b } as CFDictionary, &pool)
+        guard let pool else { throw DirectorError("Ran out of memory while cleaning this up.") }
+        wr.add(i); guard wr.startWriting() else { throw wr.error ?? DirectorError("Couldn't clean up this clip.") }; wr.startSession(atSourceTime: .zero)
+        let ahead = min(2, conf.nextFrameCount ?? 1), behind = min(2, conf.previousFrameCount ?? 1)
+        var frames: [VTFrameProcessorFrame] = [], at = 0, ended = false, first = true
+        while true {
+            try Task.checkCancellation()
+            while !ended, frames.count <= at + ahead {
+                guard let s = o.copyNextSampleBuffer() else { ended = true; break }
+                if let b = CMSampleBufferGetImageBuffer(s), let f = VTFrameProcessorFrame(buffer: b, presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(s)) { frames.append(f) }
+            }
+            guard at < frames.count else { break }
+            let now = frames[at], t = now.presentationTimeStamp.seconds
+            var made: CVPixelBuffer?; CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
+            guard let made else { throw DirectorError("Ran out of memory while cleaning this up.") }
+            CVBufferPropagateAttachments(now.buffer, made)
+            let next = Array(frames[(at + 1)...].prefix(ahead)), prev = Array(frames[max(0, at - behind)..<at])
+            if next.isEmpty, prev.isEmpty { try await put(now.buffer, t) }   // a single frame has nothing to compare with
+            else {
+                guard let d = VTFrameProcessorFrame(buffer: made, presentationTimeStamp: now.presentationTimeStamp),
+                      let q = VTTemporalNoiseFilterParameters(sourceFrame: now, nextFrames: next, previousFrames: prev, destinationFrame: d, filterStrength: Float(min(max(amount, 0.05), 1)), hasDiscontinuity: first) else { throw DirectorError("Couldn't clean up this clip.") }
+                _ = try await proc.process(parameters: q); try await put(made, t)
+            }
+            first = false; at += 1
+            if at > behind { frames.removeFirst(at - behind); at = behind }
+        }
+        func put(_ b: CVPixelBuffer, _ t: Double) async throws {
+            while !i.isReadyForMoreMediaData { if wr.status != .writing { throw wr.error ?? DirectorError("Couldn't clean up this clip.") }; try await Task.sleep(for: .milliseconds(2)) }
+            ad.append(b, withPresentationTime: CMTime(seconds: max(0, t - span.start), preferredTimescale: 60000))
+        }
+        guard r.status == .completed else { throw r.error ?? DirectorError("Couldn't read this clip.") }
+        i.markAsFinished(); await wr.finishWriting()
+        guard wr.status == .completed else { throw wr.error ?? DirectorError("Couldn't clean up this clip.") }
+        try? FileManager.default.moveItem(at: tmp, to: out)
+        return out
+    }
+}
+
+// MARK: Nested clips
+
 /// A nested clip shows another cut of the project as if it were footage.
 extension Project {
     /// Everything a cut's nested clips lead to, however deep.
