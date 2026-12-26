@@ -38,6 +38,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if !Driver.start(model) { DevTools.run(model) }
     }
     func application(_ a: NSApplication, open urls: [URL]) { MainActor.assumeIsolated { Self.model.add(urls) } }
+    func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply { MainActor.assumeIsolated { Self.model.mayLeave() } ? .terminateNow : .terminateCancel }
     func applicationWillTerminate(_ n: Notification) { MainActor.assumeIsolated { Self.model.saveOnQuit() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
 }

@@ -686,7 +686,8 @@ import DirectorCore
 
     func newProject() { goHome() }
     func goHome() {
-        endLive(); saveNow(); if playing { togglePlay() }
+        guard mayLeave() else { return }
+        if playing { togglePlay() }
         reset(Project(), url: nil); setup = nil; goal = nil; atHome = true; library = Library.list()
     }
     func start(_ t: Template, goal g: Goal? = nil) { goal = g; finish = nil; reset(Project(), url: nil); setup = t; atHome = false }
@@ -695,7 +696,7 @@ import DirectorCore
         if p.runModal() == .OK, let u = p.url { open(u) }
     }
     func open(_ u: URL, at t: Double? = nil) {
-        endLive(); saveNow()
+        guard mayLeave() else { return }
         do { reset(try Project.load(u), url: u); setup = nil; atHome = false; if let t { clock.time = min(max(0, t), cut?.fullDuration ?? 0) }; if persists { Library.noteOpened(u) } }
         catch let e as DirectorError { problem = e.message } catch { problem = "\(u.lastPathComponent) isn't a Director project, or it's damaged." }
     }
@@ -718,22 +719,31 @@ import DirectorCore
     private func save() async {
         // One at a time: a second save starting before the first is noted would mistake it for someone else's.
         guard let u = fileURL, dirty, !changedOutside, !saving else { return }
-        saving = true; defer { saving = false; if dirty, !changedOutside, fileURL == u { scheduleSave() } }
+        let p = project, at = rev; var failed = false
+        // After a failure, wait for the next change instead of asking again every second.
+        saving = true; defer { saving = false; if dirty, !changedOutside, fileURL == u, !failed || rev != at { scheduleSave() } }
         if let d = stamp(u), d != diskStamp { changedOutside = true; return }
-        let p = project, at = rev
         do {
             try await Task.detached(priority: .utility) { try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try p.save(to: u) }.value
             guard fileURL == u else { return }
             diskStamp = stamp(u); if rev == at { dirty = false }
-        } catch { problem = "Couldn't save: \(error.localizedDescription)" }
+        } catch { failed = true; problem = "Couldn't save: \(error.localizedDescription)" }
     }
-    /// For leaving a project or quitting, when there's no time to wait.
-    func saveNow() {
+    /// For leaving a project or quitting, when there's no time to wait. False if there were changes and they couldn't be written.
+    @discardableResult func saveNow() -> Bool {
         saveTask?.cancel()
-        guard persists, dirty, let u = fileURL, !project.clips.isEmpty else { return }
+        guard persists, dirty, let u = fileURL, !project.clips.isEmpty else { return true }
         // Never overwrite edits made elsewhere; keep this version beside them.
         let to = stamp(u).map { $0 != diskStamp } == true ? Library.place(title + " (my version)", in: u.deletingLastPathComponent()) : u
-        do { try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try project.save(to: to); diskStamp = stamp(to); dirty = false } catch { problem = "Couldn't save: \(error.localizedDescription)" }
+        do { try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try project.save(to: to); diskStamp = stamp(to); dirty = false; return true } catch { problem = "Couldn't save: \(error.localizedDescription)"; return false }
+    }
+    /// Saves before closing the project. If that fails, asks before throwing the changes away.
+    func mayLeave() -> Bool {
+        endLive(); if saveNow() { return true }
+        let a = NSAlert(); a.messageText = "Your last changes couldn't be saved"
+        a.informativeText = "\(problem ?? "")\nTo keep them, stay here and choose Save a Copy from the File menu."
+        a.addButton(withTitle: "Stay"); a.addButton(withTitle: "Leave Without Saving"); problem = nil
+        return a.runModal() == .alertSecondButtonReturn
     }
     /// Picks up edits Claude or another program made to the open file.
     private func checkDisk() {
