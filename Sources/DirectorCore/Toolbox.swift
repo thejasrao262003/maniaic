@@ -437,6 +437,10 @@ public actor Toolbox {
             try dress(&c.segments[i].look)
             if let v = a.flag("reversed") { c.segments[i].reversed = v }; if let v = a.flag("muted") { c.segments[i].muted = v }
             if let v = a.flag("smooth") { c.segments[i].smooth = v }; if let v = a.num("sound_lead") { c.segments[i].lead = min(max(v, -5), 5) }
+            // Longer than this can't be prepared, and then nothing in the cut plays.
+            let s = c.segments[i], long = s.span.length
+            if a.flag("reversed") == true, long > Segment.longestReverse { throw DirectorError("Reverse works on clips up to two minutes long. Split this one first.") }
+            if s.smooth, a.flag("smooth") == true || a.num("speed") != nil, min(s.speed, s.rampTo ?? s.speed) < 0.95, long > Segment.longestSmooth { throw DirectorError("Smooth slow motion works on clips up to a minute long. Split this one first.") }
         } else if let i = c.items.firstIndex(where: { $0.id == id }) {
             try dress(&c.items[i].look)
             if let v = a.num("fade_in") { c.items[i].fadeIn = min(max(v, 0), 30) }; if let v = a.num("fade_out") { c.items[i].fadeOut = min(max(v, 0), 30) }; if let v = a.flag("duck") { c.items[i].duck = v }

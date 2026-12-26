@@ -124,7 +124,7 @@ extension Item {
 /// Draws the frames in between, so slow motion looks smooth.
 enum Smoother {
     static func make(_ clip: SourceClip, _ span: TimeSpan, times factor: Int, from l: MediaCache.Loaded) async throws -> URL {
-        guard span.length <= 60 else { throw DirectorError("Smooth slow motion works on clips up to a minute long. Split this one first.") }
+        guard span.length <= Segment.longestSmooth else { throw DirectorError("Smooth slow motion works on clips up to a minute long. Split this one first.") }
         let out = try Derived.url(clip, String(format: "smooth1 %.4f %.4f %d", span.start, span.end, factor), "mov")
         if FileManager.default.fileExists(atPath: out.path) { return out }
         guard VTFrameRateConversionConfiguration.isSupported else { throw DirectorError("Smooth slow motion needs a Mac with Apple silicon.") }

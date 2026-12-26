@@ -137,7 +137,7 @@ public actor MediaCache {
 /// Plays a stretch of footage backwards by writing it out in reverse.
 enum Reverser {
     static func make(_ clip: SourceClip, _ span: TimeSpan, from l: MediaCache.Loaded) async throws -> URL {
-        guard span.length <= 120 else { throw DirectorError("Reverse works on clips up to two minutes long. Split this one first.") }
+        guard span.length <= Segment.longestReverse else { throw DirectorError("Reverse works on clips up to two minutes long. Split this one first.") }
         let out = try Derived.url(clip, String(format: "rev %.4f %.4f %@", span.start, span.end, clip.voice.rawValue), "mov")
         if FileManager.default.fileExists(atPath: out.path) { return out }
         let tmp = Analysis.tempFile("mov"); defer { try? FileManager.default.removeItem(at: tmp) }

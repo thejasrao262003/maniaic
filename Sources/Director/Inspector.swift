@@ -52,14 +52,14 @@ struct Inspector: View {
                     Button("Speed up to 2×") { ramp(1, 2) }; Button("Slow down to 0.5×") { ramp(1, 0.5) }; Button("Start slow, speed up") { ramp(0.5, 1.5) }
                     Button("Slow in the middle") { middle(0.4) }; Button("Fast in the middle") { middle(3) }
                 }.menuStyle(.button).fixedSize().disabled(s.freeze > 0)
-                Toggle("Reverse", isOn: Binding(get: { s.reversed }, set: { v in model.segments("Reverse") { $0.reversed = v } })).toggleStyle(.button).disabled(s.freeze > 0 || s.length * s.speed > 120).help("Play backwards. For clips up to two minutes.")
+                Toggle("Reverse", isOn: Binding(get: { s.reversed }, set: { v in model.segments("Reverse") { if !v || $0.span.length <= Segment.longestReverse { $0.reversed = v } } })).toggleStyle(.button).disabled(s.freeze > 0 || !s.reversed && s.span.length > Segment.longestReverse).help("Play backwards. For clips up to two minutes.")
                 Toggle("Mute", isOn: Binding(get: { s.muted }, set: { v in model.segments("Mute") { $0.muted = v } })).toggleStyle(.button)
             }.controlSize(.small)
             if let to = s.rampTo {
                 SliderRow(title: "Speed from", value: log2(s.speed), range: -3...4, text: { speed(pow(2, $0)) }, set: { v in liveRamp(pow(2, v), to) }, done: model.endLive)
                 SliderRow(title: "Speed to", value: log2(to), range: -3...4, text: { speed(pow(2, $0)) }, set: { v in liveRamp(s.speed, pow(2, v)) }, done: model.endLive)
             }
-            if min(s.speed, s.rampTo ?? s.speed) < 1, s.freeze == 0, model.project.clip(s.source)?.hasVideo == true { Toggle("Draw the frames in between", isOn: Binding(get: { s.smooth }, set: { v in model.segments("Smooth slow motion") { $0.smooth = v } })).toggleStyle(.checkbox).help("Makes slow motion smooth instead of repeating frames. Takes a moment to prepare.") }
+            if min(s.speed, s.rampTo ?? s.speed) < 1, s.freeze == 0, model.project.clip(s.source)?.hasVideo == true { Toggle("Draw the frames in between", isOn: Binding(get: { s.smooth }, set: { v in model.segments("Smooth slow motion") { if !v || $0.span.length <= Segment.longestSmooth { $0.smooth = v } } })).toggleStyle(.checkbox).disabled(!s.smooth && s.span.length > Segment.longestSmooth).help("Makes slow motion smooth instead of repeating frames. Takes a moment to prepare. For clips up to a minute.") }
             volume(s.volumeDB, s.look, clock.time - p.at) { v in let ids = model.targets; model.live("Volume") { c in ids.forEach { c.setVolume($0, db: v) } } }
             if p.index > 0, model.project.clip(s.source)?.hasAudio == true { SliderRow(title: "Sound starts", value: -s.lead, range: -2...2, text: { abs($0) < 0.02 ? "On cut" : String(format: "%+.2f s", $0) }, set: { v in model.live("Sound start") { c in if let i = c.segments.firstIndex(where: { $0.id == s.id }) { c.segments[i].lead = -v } } }, done: model.endLive) }
         }

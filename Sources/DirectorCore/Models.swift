@@ -133,6 +133,8 @@ public struct Segment: Codable, Identifiable, Hashable, Sendable {
     public var transition: Transition?
     /// Seconds this piece's sound starts before its picture (J cut). Below zero, the sound of the piece before carries on under this one (L cut).
     public var lead = 0.0
+    /// Seconds of footage that can be written out backwards, or drawn with extra frames.
+    public static let longestReverse = 120.0, longestSmooth = 60.0
     public init(id: UUID = UUID(), source: UUID, start: Double, end: Double, volumeDB: Double = 0) {
         self.id = id; self.source = source; self.start = start; self.end = end; self.volumeDB = volumeDB
     }
