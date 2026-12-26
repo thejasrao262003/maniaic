@@ -1,0 +1,371 @@
+import Foundation
+
+/// Everything about how a piece looks and sounds that a person can set or animate, by name.
+public enum Param: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyRepresentable {
+    case scale, x, y, rotation, opacity
+    case cropLeft, cropRight, cropTop, cropBottom
+    case exposure, contrast, saturation, warmth, tint, highlights, shadows, sharpness, blur
+    case volume
+
+    public var neutral: Double { switch self { case .scale, .opacity, .contrast, .saturation: 1; default: 0 } }
+    public var range: ClosedRange<Double> {
+        switch self {
+        case .scale: 0.05...5
+        case .x, .y: -1.5...1.5
+        case .rotation: -180...180
+        case .opacity: 0...1
+        case .cropLeft, .cropRight, .cropTop, .cropBottom: 0...0.9
+        case .exposure: -3...3
+        case .contrast: 0.5...1.5
+        case .saturation: 0...2
+        case .warmth, .tint, .highlights, .shadows: -1...1
+        case .sharpness, .blur: 0...1
+        case .volume: -60...24
+        }
+    }
+    public var title: String {
+        switch self {
+        case .x: "Left / right"
+        case .y: "Down / up"
+        case .scale: "Size"
+        case .cropLeft: "Crop left"
+        case .cropRight: "Crop right"
+        case .cropTop: "Crop top"
+        case .cropBottom: "Crop bottom"
+        default: rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+        }
+    }
+}
+
+public struct Key: Codable, Hashable, Sendable {
+    /// Seconds from where the piece starts on the timeline.
+    public var time: Double
+    public var value: Double
+    public init(_ time: Double, _ value: Double) { self.time = time; self.value = value }
+}
+
+public enum Filter: String, Codable, CaseIterable, Sendable { case none, mono, warm, cool, film, vivid, faded, noir }
+/// Effects with one strength from 0 to 1.
+public enum Effect: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyRepresentable {
+    case vignette, glow, grain, pixelate, comic, halftone, greenScreen, rounded, blurredBackdrop
+    public var title: String {
+        switch self { case .greenScreen: "Green screen"; case .rounded: "Rounded corners"; case .blurredBackdrop: "Blurred backdrop"; case .pixelate: "Pixels"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+}
+
+public enum Fit: String, Codable, CaseIterable, Sendable { case auto, fit, fill }
+
+public struct Look: Codable, Hashable, Sendable {
+    public private(set) var values: [Param: Double] = [:]
+    public private(set) var keys: [Param: [Key]] = [:]
+    public var filter = Filter.none
+    public private(set) var effects: [Effect: Double] = [:]
+    public var mirrored = false
+    public var fit = Fit.auto
+    // Added later, so all optional: older projects open without them.
+    public var lut: LUT?
+    public var grade: Grade?
+    public var mask: Mask?
+    public var blend: Blend?
+    public var backdrop: Backdrop?
+    /// Steadies shaky footage, 0 to 1.
+    public var steady: Double?
+    public init() {}
+
+    public subscript(p: Param) -> Double {
+        get { values[p] ?? p.neutral }
+        set {
+            let v = newValue.isFinite ? min(max(newValue, p.range.lowerBound), p.range.upperBound) : p.neutral
+            values[p] = v == p.neutral ? nil : v
+        }
+    }
+    public subscript(e: Effect) -> Double {
+        get { effects[e] ?? 0 }
+        set { let v = newValue.isFinite ? min(max(newValue, 0), 1) : 0; effects[e] = v == 0 ? nil : v }
+    }
+    public mutating func setKey(_ p: Param, at t: Double, _ v: Double) {
+        guard t.isFinite, v.isFinite else { return }
+        var k = (keys[p] ?? []).filter { abs($0.time - t) > 0.02 }
+        k.append(Key(max(0, t), min(max(v, p.range.lowerBound), p.range.upperBound))); k.sort { $0.time < $1.time }
+        keys[p] = k
+    }
+    public mutating func clearKeys(_ p: Param) { keys[p] = nil }
+    public mutating func removeKey(_ p: Param, near t: Double) { keys[p]?.removeAll { abs($0.time - t) < 0.05 }; if keys[p]?.isEmpty == true { keys[p] = nil } }
+    public func value(_ p: Param, at t: Double) -> Double {
+        guard let k = keys[p], let first = k.first, let last = k.last else { return self[p] }
+        if t <= first.time { return first.value }
+        if t >= last.time { return last.value }
+        let i = k.firstIndex { $0.time > t }!, a = k[i - 1], b = k[i]
+        let f = (t - a.time) / max(1e-6, b.time - a.time)
+        return a.value + (b.value - a.value) * f * f * (3 - 2 * f)   // ease in and out
+    }
+    /// The same animation, seen from a piece that starts later (or earlier, when negative).
+    public func shifted(by d: Double) -> Look {
+        guard d != 0, !keys.isEmpty else { return self }
+        var l = self
+        for (p, k) in keys {
+            var n = k.map { Key($0.time - d, $0.value) }
+            if n.contains(where: { $0.time < 0 }) { n = [Key(0, value(p, at: d))] + n.filter { $0.time > 0.001 } }
+            l.keys[p] = n
+        }
+        return l
+    }
+    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil }
+}
+
+/// A colour table from a .cube file.
+public struct LUT: Codable, Hashable, Sendable {
+    public var path: String
+    public var strength: Double
+    public init(_ path: String, strength: Double = 1) { self.path = path; self.strength = min(max(strength, 0), 1) }
+    public var name: String { URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent }
+}
+
+/// Colour wheels and curves.
+public struct Grade: Codable, Hashable, Sendable {
+    /// x and y push towards a colour (red is right, green up and left, blue down and left); level is brightness. All -1 to 1.
+    public struct Wheel: Codable, Hashable, Sendable {
+        public var x = 0.0, y = 0.0, level = 0.0
+        public init(x: Double = 0, y: Double = 0, level: Double = 0) {
+            func c(_ v: Double) -> Double { v.isFinite ? min(max(v, -1), 1) : 0 }
+            self.x = c(x); self.y = c(y); self.level = c(level)
+        }
+        var rgb: (Double, Double, Double) { (x, -0.5 * x + 0.866 * y, -0.5 * x - 0.866 * y) }
+    }
+    public struct Point: Codable, Hashable, Sendable {
+        public var x: Double, y: Double
+        public init(_ x: Double, _ y: Double) { self.x = min(max(x, 0), 1); self.y = min(max(y, 0), 1) }
+    }
+    public enum Curve: String, Codable, CaseIterable, Sendable, CodingKeyRepresentable { case all, red, green, blue }
+    public var shadows = Wheel(), mids = Wheel(), highlights = Wheel()
+    public var curves: [Curve: [Point]] = [:]
+    public init() {}
+    public var isPlain: Bool { self == Grade() }
+
+    /// Smooth line through the points that never overshoots between them.
+    public func curve(_ c: Curve, _ x: Double) -> Double {
+        guard let p = curves[c]?.sorted(by: { $0.x < $1.x }), let a = p.first, let b = p.last else { return x }
+        if x <= a.x { return a.y }; if x >= b.x { return b.y }
+        let i = p.firstIndex { $0.x > x }!, h = max(1e-6, p[i].x - p[i - 1].x)
+        func slope(_ k: Int) -> Double {
+            func d(_ j: Int) -> Double { (p[j + 1].y - p[j].y) / max(1e-6, p[j + 1].x - p[j].x) }
+            if k == 0 { return d(0) }; if k == p.count - 1 { return d(k - 1) }
+            let u = d(k - 1), v = d(k); return u * v <= 0 ? 0 : 2 * u * v / (u + v)
+        }
+        let t = (x - p[i - 1].x) / h, t2 = t * t, t3 = t2 * t
+        return min(max((2 * t3 - 3 * t2 + 1) * p[i - 1].y + (t3 - 2 * t2 + t) * h * slope(i - 1) + (3 * t2 - 2 * t3) * p[i].y + (t3 - t2) * h * slope(i), 0), 1)
+    }
+}
+
+/// Shows only part of a picture. Positions are shares of the picture, from its middle.
+public struct Mask: Codable, Hashable, Sendable {
+    public enum Shape: String, Codable, CaseIterable, Sendable { case oval, box, split
+        public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
+    public var shape = Shape.oval
+    public var x = 0.0, y = 0.0, w = 0.5, h = 0.5
+    public var feather = 0.1
+    public var rotation = 0.0
+    public var inverted = false
+    public init(_ shape: Shape = .oval) { self.shape = shape }
+}
+
+public enum Blend: String, Codable, CaseIterable, Sendable {
+    case multiply, screen, overlay, softLight, add, darken, lighten, difference
+    public var title: String { self == .softLight ? "Soft light" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    var filter: String {
+        switch self {
+        case .multiply: "CIMultiplyBlendMode"; case .screen: "CIScreenBlendMode"; case .overlay: "CIOverlayBlendMode"; case .softLight: "CISoftLightBlendMode"
+        case .add: "CILinearDodgeBlendMode"; case .darken: "CIDarkenBlendMode"; case .lighten: "CILightenBlendMode"; case .difference: "CIDifferenceBlendMode"
+        }
+    }
+}
+
+/// What happens behind a person.
+public struct Backdrop: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable { case remove, blur, color
+        public var title: String { switch self { case .remove: "Remove"; case .blur: "Blur"; case .color: "Colour" } } }
+    public var kind: Kind
+    public var amount = 0.5
+    public var color = "#24465A"
+    public init(_ kind: Kind) { self.kind = kind }
+}
+
+public struct Transition: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case dissolve, black, slide, push, zoom, wipe
+        public var title: String { self == .black ? "Through black" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+    public var kind: Kind
+    public var duration: Double
+    public init(_ kind: Kind, _ duration: Double = 0.5) { self.kind = kind; self.duration = min(max(duration, 0.1), 3) }
+}
+
+public struct TitleText: Codable, Hashable, Sendable {
+    public enum Style: String, Codable, CaseIterable, Sendable {
+        case headline, lowerThird, boxed, plain
+        public var title: String { switch self { case .headline: "Headline"; case .lowerThird: "Lower third"; case .boxed: "Boxed"; case .plain: "Plain" } }
+    }
+    public enum Align: String, Codable, CaseIterable, Sendable { case left, center, right }
+    public var text: String
+    public var style: Style
+    public var font: String
+    /// Share of the picture's shorter side.
+    public var size: Double
+    public var color: String
+    public var outline: Double
+    public var shadow: Bool
+    public var box: String?
+    public var align: Align
+    /// How the words arrive and leave.
+    public var motion: TextMotion?
+    /// A strip of colour down the left edge.
+    public var bar: String?
+    public init(_ text: String, style: Style = .headline) {
+        self.text = text; self.style = style; color = "#FFFFFF"; align = .center; outline = 0; shadow = true; box = nil
+        switch style {
+        case .headline: font = "Avenir Next Heavy"; size = 0.11
+        case .lowerThird: font = "Avenir Next Demi Bold"; size = 0.05; align = .left; box = "#111113CC"; shadow = false
+        case .boxed: font = "Avenir Next Bold"; size = 0.07; color = "#111113"; box = "#FFFFFF"; shadow = false
+        case .plain: font = "Helvetica Neue"; size = 0.06
+        }
+    }
+}
+
+public enum TextMotion: String, Codable, CaseIterable, Sendable {
+    case rise, slide, pop, typewriter, words, blur, wipe
+    public var title: String { self == .words ? "Word by word" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+
+/// Something placed on top of, or alongside, the main track.
+public struct Item: Codable, Identifiable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable { case video, image, title, audio
+        /// Changes the colour and effects of everything underneath it.
+        case adjust
+    }
+    public var id: UUID
+    public var kind: Kind
+    public var source: UUID?
+    /// Where in the source it begins.
+    public var start: Double
+    /// Where on the timeline it begins, and for how long.
+    public var at: Double
+    public var length: Double
+    /// 1 is nearest the main track. Overlays stack upwards, sound downwards.
+    public var lane: Int
+    public var volumeDB = 0.0
+    public var speed = 1.0
+    public var look = Look()
+    public var fadeIn = 0.0
+    public var fadeOut = 0.0
+    public var title: TitleText?
+    /// Gets quieter while someone speaks on the main track.
+    public var duck = false
+    /// Stays at its time when the main track changes. Otherwise it moves with the moment it sits on.
+    public var pinned = false
+    public init(id: UUID = UUID(), kind: Kind, source: UUID? = nil, start: Double = 0, at: Double, length: Double, lane: Int = 1) {
+        self.id = id; self.kind = kind; self.source = source; self.start = start; self.at = at; self.length = length; self.lane = lane
+    }
+    public var end: Double { at + length }
+    public var isSound: Bool { kind == .audio }
+}
+
+public struct Marker: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var time: Double
+    public var text: String
+    public init(id: UUID = UUID(), time: Double, text: String = "") { self.id = id; self.time = time; self.text = text }
+}
+
+public struct Canvas: Codable, Hashable, Sendable {
+    public enum Shape: String, Codable, CaseIterable, Sendable {
+        case source, wide = "16:9", tall = "9:16", square = "1:1", portrait = "4:5"
+        public var title: String { self == .source ? "Same as footage" : rawValue }
+        public var ratio: Double? { switch self { case .source: nil; case .wide: 16.0 / 9; case .tall: 9.0 / 16; case .square: 1; case .portrait: 4.0 / 5 } }
+    }
+    public var shape = Shape.source
+    /// When the picture is cropped to fit, keep the speaker's face in frame.
+    public var followFace = true
+    public init(_ shape: Shape = .source) { self.shape = shape }
+}
+
+extension TitleText {
+    /// Where a lower third sits, measured from the middle: near the bottom, or just above the captions.
+    public static func lowerThirdHeight(_ c: Captions) -> Double { c.on ? min(c.height - 0.3, 0.4) : -0.33 }
+}
+
+public struct Captions: Codable, Hashable, Sendable {
+    public enum Style: String, Codable, CaseIterable, Sendable {
+        case clean, bold, highlight, box
+        public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+    public var on = false
+    public var style = Style.highlight
+    public var size = 0.055
+    /// Height of the caption's middle, from the bottom (0) to the top (1).
+    public var height = 0.16
+    public var color = "#FFFFFF"
+    public var accent = "#FFD23F"
+    public var uppercase = false
+    /// Show a translation instead of the words as spoken, such as "es".
+    public var language: String?
+    public init() {}
+}
+
+public enum VoiceCleanup: String, Codable, CaseIterable, Sendable {
+    case off, light, strong
+    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+
+/// What the person is making, asked before the first cut.
+public struct Brief: Codable, Hashable, Sendable {
+    public var minutes: Double?
+    public var audience = ""
+    public var keep = ""
+    public init() {}
+    public var isEmpty: Bool { minutes == nil && audience.trimmingCharacters(in: .whitespaces).isEmpty && keep.trimmingCharacters(in: .whitespaces).isEmpty }
+    var prompt: String {
+        var s = ""
+        if let minutes { s += String(format: "Aim for about %.1f minutes in the Story cut. ", minutes) }
+        if !audience.isEmpty { s += "Audience: \(audience). " }
+        if !keep.isEmpty { s += "Be sure to keep: \(keep). " }
+        return s
+    }
+}
+
+/// The main face in one frame, in shares of the frame from its bottom left.
+public struct Face: Codable, Hashable, Sendable {
+    public var time: Double
+    public var x: Double, y: Double, w: Double, h: Double
+    public var eyes: Double
+    public init(time: Double, x: Double, y: Double, w: Double, h: Double, eyes: Double) { self.time = time; self.x = x; self.y = y; self.w = w; self.h = h; self.eyes = eyes }
+    public var midX: Double { x + w / 2 }
+    public var midY: Double { y + h / 2 }
+}
+
+public struct RGBA: Sendable {
+    public var r = 1.0, g = 1.0, b = 1.0, a = 1.0
+    /// "#RRGGBB" or "#RRGGBBAA". Anything else is white.
+    public init(_ hex: String) {
+        let h = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard [6, 8].contains(h.count), let v = UInt64(h, radix: 16) else { return }
+        let x = h.count == 8 ? v : v << 8 | 255
+        r = Double(x >> 24 & 255) / 255; g = Double(x >> 16 & 255) / 255; b = Double(x >> 8 & 255) / 255; a = Double(x & 255) / 255
+    }
+    public static func hex(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> String {
+        func c(_ v: Double) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", c(r), c(g), c(b)) + (a < 0.999 ? String(format: "%02X", c(a)) : "")
+    }
+}
+
+/// One strip of the mixer.
+public struct Channel: Codable, Hashable, Sendable {
+    public var gainDB = 0.0
+    public var pan = 0.0
+    public var low = 0.0, mid = 0.0, high = 0.0
+    /// 0 is off, 1 is heavy.
+    public var compress = 0.0
+    public var mute = false
+    public var solo = false
+    public init() {}
+    var shapes: Bool { pan != 0 || low != 0 || mid != 0 || high != 0 || compress > 0 }
+}
