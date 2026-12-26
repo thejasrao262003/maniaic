@@ -51,6 +51,7 @@ public actor MediaCache {
         var videoRange = CMTimeRange.zero, audioRange = CMTimeRange.zero
         var keep: [AVAsset] = []
         var still: Still?
+        var tone = Tone()
     }
     private var loaded: [String: Loaded] = [:]
     private var blankTrack: (AVAsset, AVAssetTrack)?
@@ -60,7 +61,7 @@ public actor MediaCache {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         var l = Loaded(); l.keep = [asset]
         l.video = try await asset.loadTracks(withMediaType: .video).first; l.audio = try await asset.loadTracks(withMediaType: .audio).first
-        if let v = l.video { (l.size, l.transform, l.videoRange) = try await v.load(.naturalSize, .preferredTransform, .timeRange) }
+        if let v = l.video { (l.size, l.transform, l.videoRange) = try await v.load(.naturalSize, .preferredTransform, .timeRange); l.tone = await Tone.of(v) }
         if let a = l.audio { l.audioRange = try await a.load(.timeRange) }
         return l
     }
@@ -76,7 +77,8 @@ public actor MediaCache {
             l = Loaded(); l.still = s; l.size = s.size
         } else {
             l = try await Self.open(clip.url)
-            if let small, let s = try? await Self.open(small), s.video != nil { l.video = s.video; l.videoRange = s.videoRange; l.transform = s.transform; l.keep += s.keep }
+            // Small copies are ordinary footage, so HDR footage plays from the original.
+            if l.tone.hdr == nil, let small, let s = try? await Self.open(small), s.video != nil { l.video = s.video; l.videoRange = s.videoRange; l.transform = s.transform; l.keep += s.keep }
             if clip.voice != .off, l.audio != nil {
                 let c = try await Self.open(try await VoiceCleaner.clean(clip))
                 l.audio = c.audio; l.audioRange = c.audioRange; l.keep += c.keep
@@ -144,7 +146,7 @@ enum Reverser {
         let w = try AVAssetWriter(url: tmp, fileType: .mov)
         var vin: AVAssetWriterInput?, adaptor: AVAssetWriterInputPixelBufferAdaptor?, ain: AVAssetWriterInput?
         if l.video != nil {
-            let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: Int(l.size.width), AVVideoHeightKey: Int(l.size.height), AVVideoCompressionPropertiesKey: [AVVideoQualityKey: 0.85]])
+            let i = AVAssetWriterInput(mediaType: .video, outputSettings: l.tone.copy(Int(l.size.width), Int(l.size.height)))
             i.transform = l.transform
             adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: nil); w.add(i); vin = i
         }
@@ -175,7 +177,7 @@ enum Reverser {
             while hi > span.start + 1e-4 {
                 try Task.checkCancellation()
                 let lo = max(span.start, hi - 0.5)
-                let r = try AVAssetReader(asset: asset), o = AVAssetReaderTrackOutput(track: v, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+                let r = try AVAssetReader(asset: asset), o = AVAssetReaderTrackOutput(track: v, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: l.tone.pixels])
                 r.timeRange = CMTimeRange(start: CMTime(seconds: lo, preferredTimescale: 60000), end: CMTime(seconds: hi, preferredTimescale: 60000)); r.add(o); r.startReading()
                 var part: [(CVPixelBuffer, Double)] = []
                 while let b = o.copyNextSampleBuffer() { if let p = CMSampleBufferGetImageBuffer(b) { let t = CMSampleBufferGetPresentationTimeStamp(b).seconds; if t >= lo - 1e-4, t < hi - 1e-4 { part.append((p, t)) } } }

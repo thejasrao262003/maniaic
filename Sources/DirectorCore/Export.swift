@@ -1,4 +1,5 @@
 import AVFoundation
+import VideoToolbox
 
 public enum Exporter {
     public enum Preset: String, CaseIterable, Sendable {
@@ -41,8 +42,12 @@ public enum Exporter {
         // Write beside the target, then swap, so a failed export never destroys an older file.
         let draft = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).\(sound ? "m4a" : preset.ext)")
         defer { try? FileManager.default.removeItem(at: draft) }
+        let hdr = cut.canvas.hdr == true && !sound
         if let mb = options.megabytes, mb > 0, preset != .prores {
             try await fit(cut, project: project, cache: cache, plan: p, preset: preset, part: part, fps: options.fps, megabytes: mb, type: type, to: draft) { progress?($0) }
+        } else if hdr, preset != .prores, let size = p.videoComposition?.renderSize {
+            // Only HEVC carries HDR well, whichever preset was asked for.
+            try await encode(p, part: part, picture: Int(size.width * size.height * (options.fps ?? project.rate.fps) * 0.2), sound: 256_000, as: .hdr, type: type, to: draft) { progress?($0) }
         } else {
             guard let s = AVAssetExportSession(asset: p.composition, presetName: name) else { throw DirectorError("macOS can't export this footage.") }
             if options.range != nil { s.timeRange = part }
@@ -71,7 +76,7 @@ public enum Exporter {
                 if let fps, let vc = p.videoComposition { let r = FrameRate(approx: min(max(fps, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
             }
             try? FileManager.default.removeItem(at: url)
-            try await encode(p, part: part, picture: Int(picture), sound: Int(sound), hevc: preset == .hevc, type: type, to: url, progress: progress)
+            try await encode(p, part: part, picture: Int(picture), sound: Int(sound), as: cut.canvas.hdr == true && p.hasPicture ? .hdr : preset == .hevc ? .hevc : .h264, type: type, to: url, progress: progress)
             let size = Double((try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
             if size <= most { return }
             budget *= most / size * 0.95
@@ -79,17 +84,22 @@ public enum Exporter {
         throw tooSmall
     }
 
-    private static func encode(_ p: Playable, part: CMTimeRange, picture: Int, sound: Int, hevc: Bool, type: AVFileType, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    /// How the picture is written. `clear` keeps see-through parts.
+    enum Film { case h264, hevc, hdr, clear }
+    static func encode(_ p: Playable, part: CMTimeRange, picture: Int, sound: Int, as film: Film, type: AVFileType, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         nonisolated(unsafe) let reader = try AVAssetReader(asset: p.composition), writer = try AVAssetWriter(outputURL: url, fileType: type)
         reader.timeRange = part; writer.shouldOptimizeForNetworkUse = type == .mp4
         nonisolated(unsafe) var lines: [(AVAssetReaderOutput, AVAssetWriterInput)] = []
         if let vc = p.videoComposition {
-            let o = AVAssetReaderVideoCompositionOutput(videoTracks: try await p.composition.loadTracks(withMediaType: .video), videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+            let o = AVAssetReaderVideoCompositionOutput(videoTracks: try await p.composition.loadTracks(withMediaType: .video), videoSettings: [AVVideoAllowWideColorKey: film == .hdr, kCVPixelBufferPixelFormatTypeKey as String: film == .hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : film == .clear ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
             o.videoComposition = vc
             let fps = 1 / max(vc.frameDuration.seconds, 0.001)
-            let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : .h264, AVVideoWidthKey: Int(vc.renderSize.width), AVVideoHeightKey: Int(vc.renderSize.height),
-                AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
-                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: picture, AVVideoExpectedSourceFrameRateKey: Int(fps.rounded()), AVVideoMaxKeyFrameIntervalDurationKey: 4] as [String: Any]])
+            var bits: [String: Any] = [AVVideoAverageBitRateKey: picture, AVVideoExpectedSourceFrameRateKey: Int(fps.rounded()), AVVideoMaxKeyFrameIntervalDurationKey: 4]
+            if film == .hdr { bits[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+            var set: [String: Any] = [AVVideoCodecKey: film == .h264 ? AVVideoCodecType.h264 : film == .clear ? .proRes4444 : .hevc, AVVideoWidthKey: Int(vc.renderSize.width), AVVideoHeightKey: Int(vc.renderSize.height),
+                AVVideoColorPropertiesKey: film == .hdr ? [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020] : [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
+            if film != .clear { set[AVVideoCompressionPropertiesKey] = bits }
+            let i = AVAssetWriterInput(mediaType: .video, outputSettings: set)
             lines.append((o, i))
         }
         let tracks = try await p.composition.loadTracks(withMediaType: .audio)
@@ -150,6 +160,7 @@ public enum Exporter {
 
     /// One finished frame, as a picture.
     public static func still(_ cut: Cut, project: Project, cache: MediaCache, at t: Double, maxSide: Double = 1280) async throws -> CGImage {
+        var cut = cut; cut.canvas.hdr = nil   // a still picture has the ordinary range of light
         let p = try await Compositor.build(cut, project: project, cache: cache, short: 1080)
         guard let vc = p.videoComposition else { throw DirectorError("This cut has no picture.") }
         let g = AVAssetImageGenerator(asset: p.composition); g.videoComposition = vc; g.maximumSize = CGSize(width: maxSide, height: maxSide)

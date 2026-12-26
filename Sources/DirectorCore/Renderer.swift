@@ -38,11 +38,24 @@ final class Direction: NSObject, AVVideoCompositionInstructionProtocol, @uncheck
     init(_ r: CMTimeRange, _ show: Show, _ use: [Int], _ tracks: [CMPersistentTrackID]) { timeRange = r; self.show = show; self.use = use; requiredSourceTrackIDs = tracks.map { NSNumber(value: $0) } }
 }
 
-final class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
-    let sourcePixelBufferAttributes: [String: any Sendable]? = [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_32BGRA], kCVPixelBufferMetalCompatibilityKey as String: true]
-    let requiredPixelBufferAttributesForRenderContext: [String: any Sendable] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey as String: true]
+class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
+    var sourcePixelBufferAttributes: [String: any Sendable]? { [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_32BGRA], kCVPixelBufferMetalCompatibilityKey as String: true] }
+    var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] { [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey as String: true] }
     static let ctx = CIContext(options: [.cacheIntermediates: false, .name: "Director"])
-    static let space = CGColorSpace(name: CGColorSpace.itur_709)!
+    /// The space macOS reads ordinary video in. The one named itur_709 has a different curve, and writing with it would brighten every picture.
+    static let space = CVImageBufferCreateColorSpaceFromAttachments([kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary)!.takeRetainedValue()
+    /// Footage arrives as it was filmed. macOS would convert it first, and gets the first frame of a run wrong.
+    var canConformColorOfSourceFrames: Bool { true }
+    var supportsWideColorSourceFrames: Bool { true }
+    var supportsHDRSourceFrames: Bool { true }
+    /// Footage that doesn't say how its colours are stored is taken as ordinary video, as players do. HDR footage is fitted into the ordinary range unless `wide`.
+    static func read(_ b: CVPixelBuffer, wide: Bool = false) -> CIImage {
+        guard let t = CVBufferCopyAttachment(b, kCVImageBufferTransferFunctionKey, nil) as! CFString? else { return CVBufferHasAttachment(b, kCVImageBufferCGColorSpaceKey) ? CIImage(cvPixelBuffer: b) : CIImage(cvPixelBuffer: b, options: [.colorSpace: space]) }
+        let hdr = t == kCVImageBufferTransferFunction_ITU_R_2100_HLG || t == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ
+        return hdr && !wide ? CIImage(cvPixelBuffer: b, options: [.toneMapHDRtoSDR: true]) : CIImage(cvPixelBuffer: b)
+    }
+    /// True when this draws in HDR.
+    var wide: Bool { false }
     private let queue = DispatchQueue(label: "director.render", qos: .userInteractive)
     private var stopped = 0, lock = NSLock()
 
@@ -56,14 +69,19 @@ final class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                 if lock.withLock({ stopped }) != ticket { r.finishCancelledRequest(); return }
                 guard let d = r.videoCompositionInstruction as? Direction, let out = r.renderContext.newPixelBuffer() else { r.finish(with: DirectorError("Couldn't draw this frame.")); return }
                 let size = r.renderContext.size
-                let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { r.sourceFrame(byTrackID: $0).map { CIImage(cvPixelBuffer: $0) } }
-                Self.ctx.render(img, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: Self.space)
-                CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
-                CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
-                CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+                let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { r.sourceFrame(byTrackID: $0).map { Self.read($0, wide: self.wide) } }
+                finish(img, out, size)
                 r.finish(withComposedVideoFrame: out)
             }
         }
+    }
+
+    /// Draws the picture and says how its colours are stored.
+    func finish(_ img: CIImage, _ out: CVPixelBuffer, _ size: CGSize) {
+        Self.ctx.render(img, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: Self.space)
+        CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
     }
 
     static func picture(_ d: Direction, at t: Double, size: CGSize, frame: (CMPersistentTrackID) -> CIImage?) -> CIImage {
@@ -287,6 +305,22 @@ final class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             cubes.setObject(d, forKey: q); return d
         }()
         return i.applyingFilter("CIColorCubeWithColorSpace", parameters: ["inputCubeDimension": n, "inputCubeData": data, "inputColorSpace": CGColorSpace(name: CGColorSpace.sRGB)!])
+    }
+}
+
+/// Draws in HDR: ten bits a colour, brighter than white where the footage is. Titles and ordinary footage keep their usual white.
+final class WideRenderer: Renderer, @unchecked Sendable {
+    static let context = CIContext(options: [.cacheIntermediates: false, .name: "Director HDR", .workingFormat: CIFormat.RGBAh, .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!])
+    static let hlg = CGColorSpace(name: CGColorSpace.itur_2100_HLG)!
+    override var sourcePixelBufferAttributes: [String: any Sendable]? { [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_32BGRA], kCVPixelBufferMetalCompatibilityKey as String: true] }
+    override var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] { [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelBufferMetalCompatibilityKey as String: true] }
+    override var wide: Bool { true }
+    override func finish(_ img: CIImage, _ out: CVPixelBuffer, _ size: CGSize) {
+        // Core Image picks the matrix from the buffer's own labels, so they go on first.
+        CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
+        CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2100_HLG, .shouldPropagate)
+        CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, .shouldPropagate)
+        Self.context.render(img, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: Self.hlg)
     }
 }
 

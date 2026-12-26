@@ -351,6 +351,10 @@ public struct Canvas: Codable, Hashable, Sendable {
     public var shape = Shape.source
     /// When the picture is cropped to fit, keep the speaker's face in frame.
     public var followFace = true
+    /// Keeps the full range of light of HDR footage, in the preview and in exports.
+    public var hdr: Bool?
+    /// Pixel size to use instead of the footage's own, for the inside of a nested clip.
+    var fixed: [Double]?
     public init(_ shape: Shape = .source) { self.shape = shape }
 }
 

@@ -225,9 +225,11 @@ public enum Compositor {
             let tracks = use.compactMap { i -> CMPersistentTrackID? in if case .footage(let t) = show.layers[i].what { t } else { nil } }
             return Direction(CMTimeRange(start: tm(a), end: tm(b)), show, use, Array(Set(tracks)))
         }
-        vc.customVideoCompositorClass = Renderer.self
+        let hdr = cut.canvas.hdr == true
+        vc.customVideoCompositorClass = hdr ? WideRenderer.self : Renderer.self
         vc.renderSize = size; vc.frameDuration = CMTime(value: CMTimeValue(rate.den), timescale: CMTimeScale(rate.num))
-        vc.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2; vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2; vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        if hdr { vc.colorPrimaries = AVVideoColorPrimaries_ITU_R_2020; vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_2100_HLG; vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_2020 }
+        else { vc.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2; vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2; vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2 }
         return vc
     }
 

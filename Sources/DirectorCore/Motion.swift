@@ -139,7 +139,7 @@ enum Smoother {
         r.timeRange = CMTimeRange(start: CMTime(seconds: span.start, preferredTimescale: 60000), end: CMTime(seconds: span.end, preferredTimescale: 60000)); r.add(o)
         guard r.startReading() else { throw r.error ?? DirectorError("Couldn't read this clip.") }
         let tmp = Analysis.tempFile("mov"); defer { try? FileManager.default.removeItem(at: tmp) }
-        let wr = try AVAssetWriter(url: tmp, fileType: .mov), i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: w, AVVideoHeightKey: h, AVVideoCompressionPropertiesKey: [AVVideoQualityKey: 0.85]])
+        let wr = try AVAssetWriter(url: tmp, fileType: .mov), i = AVAssetWriterInput(mediaType: .video, outputSettings: l.tone.copy(w, h))
         i.transform = l.transform
         let ad = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: half, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]])
         wr.add(i); guard wr.startWriting() else { throw wr.error ?? DirectorError("Couldn't make smooth slow motion.") }; wr.startSession(atSourceTime: .zero)
