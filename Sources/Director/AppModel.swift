@@ -18,7 +18,7 @@ import DirectorCore
     @Published var working: String?
     @Published var problem: String?
     @Published var banner: Banner?
-    @Published var playing = false
+    @Published var playing = false { didSet { if oldValue, !playing { endPass() } } }
     @Published var auditioning = false
     @Published var askingToSend: (() -> Void)?
     @Published var exportProgress: Double?
@@ -126,6 +126,14 @@ import DirectorCore
     private var saving = false
     private var seeking = false, wantSeek = false
     let meters = Meters()
+    /// The strip of cameras under the picture.
+    @Published var showCameras = false { didSet { if !showCameras { endPass(); wall.stop() } } }
+    /// The cut as it's being switched live. It becomes one change when playback stops.
+    @Published var pass: Cut?
+    let wall = CameraWall()
+    /// Cuts to go back to after opening nested clips.
+    @Published var trail: [UUID] = []
+    var plugWindow: PlugInWindow?
 
     nonisolated static let support = Library.support
     static let prefsURL = support.appendingPathComponent("preferences.json")
@@ -244,8 +252,8 @@ import DirectorCore
         } else {
             plans = Dictionary(uniqueKeysWithValues: made.map { ($0.kind, $0) })
             let before = project.cuts
-            project.cuts = made.map { p in CutBuilder.build(p, project: project, sentences: sentences, keepID: project.cuts.first { $0.kind == p.kind }?.id) } + project.cuts.filter { $0.kind == .short }
-            for i in project.cuts.indices where project.cuts[i].kind != .short {
+            project.cuts = made.map { p in CutBuilder.build(p, project: project, sentences: sentences, keepID: project.cuts.first { $0.kind == p.kind }?.id) } + project.cuts.filter { $0.kind == .short || $0.kind == .nest }
+            for i in project.cuts.indices where project.cuts[i].kind != .short && project.cuts[i].kind != .nest {
                 // The template was applied to the first recording's cuts. Later ones keep that.
                 if let was = before.first(where: { $0.id == project.cuts[i].id }) { project.cuts[i].canvas = was.canvas; project.cuts[i].captions = was.captions; project.cuts[i].gainDB = was.gainDB; project.cuts[i].mixer = was.mixer; continue }
                 project.cuts[i].canvas.shape = template.shape
@@ -255,7 +263,7 @@ import DirectorCore
             if template == .podcast || template == .interview { for i in project.clips.indices where !project.clips[i].extra && project.clips[i].hasAudio { project.clips[i].voice = .light } }
         }
         if cut == nil { cutID = project.cuts.first { $0.kind == (template == .podcast || template == .interview ? .natural : .story) }?.id }
-        if let t = finish { finish = nil; for i in project.cuts.indices where project.cuts[i].kind != .short { t.apply(to: &project.cuts[i]) } }
+        if let t = finish { finish = nil; for i in project.cuts.indices where project.cuts[i].kind != .short && project.cuts[i].kind != .nest { t.apply(to: &project.cuts[i]) } }
         setup = nil
         clock.time = 0; changed()
         if let (id, off) = corner { corner = nil; follow(camera: id, screen: added[0].id, offset: off) }
@@ -303,7 +311,7 @@ import DirectorCore
     private func reviewAll() async {
         // Start with the cut on screen, and follow along if the person switches.
         var tried: Set<UUID> = []
-        while !Task.isCancelled, let c = project.cuts.filter({ !$0.reviewIsCurrent && !tried.contains($0.id) }).min(by: { a, _ in a.id == cutID }) {
+        while !Task.isCancelled, let c = project.cuts.filter({ !$0.reviewIsCurrent && $0.kind != .nest && !tried.contains($0.id) }).min(by: { a, _ in a.id == cutID }) {
             tried.insert(c.id); await review(c.id, announce: "Checking the joins in \(c.title)")
         }
     }
@@ -331,12 +339,14 @@ import DirectorCore
 
     func removeClip(_ id: UUID) {
         endLive(); if source?.clip == id { closeSource() }
+        if let n = project.clip(id)?.nest { project.cuts.removeAll { $0.id == n }; if cut == nil { cutID = trail.last ?? project.cuts.first?.id } }
         project.clips.removeAll { $0.id == id }
         for i in project.cuts.indices {
             let old = project.cuts[i]; var c = old
             c.segments.removeAll { $0.source == id }; c.removals.removeAll { $0.source == id }; c.items.removeAll { $0.source == id }
             c.follow(from: old); project.cuts[i] = c
         }
+        if let hollow = project.clips.first(where: { c in c.nest.map { n in project.cuts.first { $0.id == n }.map { $0.segments.isEmpty && $0.items.isEmpty } ?? true } ?? false }) { removeClip(hollow.id); return }   // nothing left inside
         if project.clips.isEmpty { project.cuts = []; cutID = nil; untouched = true }
         // Undo snapshots may point at the removed footage.
         undoStack = []; redoStack = []; plans = [:]
@@ -359,7 +369,7 @@ import DirectorCore
         }
     }
 
-    func isMissing(_ c: SourceClip) -> Bool { !FileManager.default.fileExists(atPath: c.path) }
+    func isMissing(_ c: SourceClip) -> Bool { c.nest == nil && !FileManager.default.fileExists(atPath: c.path) }
 
     // MARK: Claude
 
@@ -432,7 +442,7 @@ import DirectorCore
         var c = project.cuts[i]; f(&c)
         guard c != project.cuts[i] else { return false }
         if c.finish(from: project.cuts[i]) { sayLocked() }
-        guard c != project.cuts[i] else { return false }
+        guard c != project.cuts[i], mayHold(c) else { return false }
         push(name); project.cuts[i] = c
         trimSelection(); changed(); return true
     }
@@ -445,7 +455,9 @@ import DirectorCore
         if let old = live?.1.cuts.first(where: { $0.id == cutID }), !old.tracks.isEmpty, project.cuts[i].keepLocked(from: old), banner?.text.hasPrefix("Locked") != true { sayLocked() }
         refresh()
     }
+    func endPlugIn() { if live?.0 == "Plug-in settings" { endLive() } }
     func endLive() {
+        endPass()
         guard let l = live else { return }
         live = nil
         guard l.1.cuts != project.cuts else { return }
@@ -477,9 +489,10 @@ import DirectorCore
         let known = Set(s.clips.map(\.id)), now = project.clips
         project.cuts = s.cuts
         // Where a file lives isn't an edit: footage located since stays found.
-        project.clips = s.clips.map { c in var c = c; if let n = now.first(where: { $0.id == c.id }) { c.path = n.path; c.name = n.name }; return c } + now.filter { !known.contains($0.id) }
+        project.clips = s.clips.map { c in var c = c; if let n = now.first(where: { $0.id == c.id }) { c.path = n.path; c.name = n.name }; return c } + now.filter { !known.contains($0.id) && $0.nest == nil }   // a nested clip goes with the cut inside it
         if cut == nil { cutID = project.cuts.first?.id }
         sentences = Script.sentences(project.clips); trimSelection(); changed()
+        if let cut { PlugIns.follow(cut) }; plugWindow?.forget()
     }
 
     /// Pieces that panels act on: the selection, or the main clip under the playhead.
@@ -639,7 +652,7 @@ import DirectorCore
         }
     }
 
-    func cutWords(_ clip: UUID, _ words: Range<Int>) { let p = project; edit("Cut words") { $0.cutWords(clip, words, project: p) } }
+    func cutWords(_ clip: UUID, _ words: Range<Int>) { let p = project; if !edit("Cut words", { $0.cutWords(clip, words, project: p) }) { sayInside(clip, words) } }
     func putBackWords(_ clip: UUID, _ words: Range<Int>) { let p = project; edit("Put back words") { $0.putBackWords(clip, words, project: p) } }
 
     func choose(_ kind: CutKind) { if let c = project.cuts.first(where: { $0.kind == kind && $0.name == nil }) { choose(c.id) } }
@@ -649,13 +662,13 @@ import DirectorCore
         // Stay on the same moment of the footage when comparing cuts.
         var t = 0.0
         if let cut, let (i, st) = cut.locate(clock.time), clock.time > 0.05 { t = next.timelineTime(source: cut.segments[i].source, at: st) ?? min(clock.time, next.duration) }
-        cutID = next.id; selection = []; markIn = nil; markOut = nil; clock.time = t; rebuild()
+        endPass(); trail = next.kind == .nest ? trail : []; cutID = next.id; selection = []; markIn = nil; markOut = nil; clock.time = t; rebuild()
     }
 
     // MARK: Playback
 
     func changed() {
-        rev += 1; dirty = true
+        rev += 1; dirty = true; project.syncNests()
         refresh(); scheduleSave()
     }
 
@@ -667,7 +680,7 @@ import DirectorCore
         guard let cut, !cut.segments.isEmpty || !cut.items.isEmpty, !auditioning, let b = built, let item = player.currentItem, b.layoutKey == Compositor.layoutKey(cut, project) else { rebuild(); return }
         let n = Compositor.restyle(b, cut, project: project, short: previewSize(cut), meters: meters)
         item.videoComposition = n.videoComposition
-        let sound = SoundKey(cut)
+        PlugIns.follow(cut); let sound = SoundKey(cut)
         if sound != heard { heard = sound; item.audioMix = n.audioMix }
         built = n
         if !playing { reseek() }
@@ -676,7 +689,7 @@ import DirectorCore
     private struct SoundKey: Equatable {
         var gain: Double, mixer: [String: Channel], main: [Double], keys: [[Key]], items: [[Double]]
         init(_ c: Cut) {
-            gain = c.gainDB; mixer = c.mixer; main = c.segments.map(\.volumeDB); keys = c.segments.map { $0.look.keys[.volume] ?? [] } + c.items.map { $0.look.keys[.volume] ?? [] }
+            gain = c.gainDB; mixer = c.mixer.mapValues { var m = $0; m.plugins = m.plugins?.map { var p = $0; p.state = nil; return p }; return m }; main = c.segments.map(\.volumeDB); keys = c.segments.map { $0.look.keys[.volume] ?? [] } + c.items.map { $0.look.keys[.volume] ?? [] }
             items = c.items.map { [$0.volumeDB, $0.fadeIn, $0.fadeOut, $0.duck ? 1 : 0] }
         }
     }
@@ -704,7 +717,7 @@ import DirectorCore
             do {
                 let play = try await Compositor.build(cut, project: p, cache: cache, short: previewSize(cut), meters: meters, proxies: small)
                 if Task.isCancelled { return }
-                built = play; heard = SoundKey(cut)
+                built = play; heard = SoundKey(cut); await fileNests(cut)
                 player.replaceCurrentItem(with: play.item()); watchEnd()
                 await player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
                 if Task.isCancelled { return }
@@ -734,7 +747,7 @@ import DirectorCore
     }
 
     func seek(_ t: Double) {
-        guard let cut else { return }
+        endPass(); guard let cut else { return }
         if auditioning { endAudition(rebuild: true) }
         clock.time = min(max(0, project.rate.snap(t)), max(0, max(total, cut.fullDuration) - project.rate.frame))
         reseek()
@@ -777,7 +790,7 @@ import DirectorCore
     }
     private func reset(_ p: Project, url: URL?) {
         importTask?.cancel(); aiTask?.cancel(); saveTask?.cancel(); importTask = nil; aiTask = nil; working = nil; imports = []
-        closeSource(); markIn = nil; markOut = nil; bigPicture = false; pickingColour = false; backTimer?.invalidate(); backTimer = nil; pace = 0
+        pass = nil; showCameras = false; trail = []; plugWindow?.close(); closeSource(); markIn = nil; markOut = nil; bigPicture = false; pickingColour = false; backTimer?.invalidate(); backTimer = nil; pace = 0
         project = p; fileURL = url; diskStamp = url.flatMap(stamp); untouched = p.clips.isEmpty; undoStack = []; redoStack = []; selection = []; plans = [:]; banner = nil; live = nil; changedOutside = false
         cutID = p.cuts.first { $0.kind == .story }?.id ?? p.cuts.first?.id
         sentences = Script.sentences(p.clips); clock.time = 0; zoom = 0; rev += 1
@@ -876,9 +889,10 @@ import DirectorCore
 }
 
 extension AppModel {
-    func write(_ whole: Cut, _ p: Project, _ f: Format, _ name: String, options: Exporter.Options = .init(), to url: URL, overall: @escaping @Sendable (Double) -> Double) async throws {
+    func write(_ whole: Cut, _ project: Project, _ f: Format, _ name: String, options: Exporter.Options = .init(), to url: URL, overall: @escaping @Sendable (Double) -> Double) async throws {
         // Films are cut to the range while exporting; files for other apps get just that part of the cut.
-        let cut = { if case .movie = f { return whole }; return options.range.map { whole.slice($0.start, $0.end, rate: p.rate) } ?? whole }()
+        var cut = { if case .movie = f { return whole }; return options.range.map { whole.slice($0.start, $0.end, rate: project.rate) } ?? whole }(), p = project
+        if [.finalCut, .premiere, .otio].contains(f) { (cut, p) = try await Exporter.forOthers(cut, project: project, cache: cache, beside: url) }
         switch f {
         case .movie(let preset): try await Exporter.movie(cut, project: p, cache: cache, to: url, preset: preset, options: options) { x in Task { @MainActor [weak self] in if self?.exportProgress != nil { self?.exportProgress = overall(x) } } }
         case .finalCut: try Exporter.fcpxml(cut, project: p, title: name).write(to: url, atomically: true, encoding: .utf8)
@@ -918,13 +932,13 @@ extension AppModel {
     struct Strip { var every: Double; var images: [Int: CGImage] }
     @Published private(set) var strips: [UUID: Strip] = [:]
     func load(_ c: SourceClip) {
-        guard c.hasVideo else { return }
+        guard c.hasVideo, !c.path.isEmpty else { return }
         if c.isImage {
             guard let s = CGImageSourceCreateWithURL(c.url as CFURL, nil), let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 320] as CFDictionary) else { return }
             strips[c.id] = Strip(every: 1e9, images: [0: i]); return
         }
         let every = max(1, c.duration / 120), count = max(1, Int(c.duration / every))
-        strips[c.id] = Strip(every: every, images: [:])
+        strips[c.id] = Strip(every: every, images: strips[c.id].flatMap { $0.every == every ? $0.images : nil } ?? [:])   // the old ones stay until the new ones are here
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: c.url))
         g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 320, height: 120)
         g.requestedTimeToleranceBefore = CMTime(seconds: every / 2, preferredTimescale: 600); g.requestedTimeToleranceAfter = g.requestedTimeToleranceBefore

@@ -11,8 +11,9 @@ struct PlayerSurface: NSViewRepresentable {
         required init?(coder: NSCoder) { fatalError() }
         override func layout() { super.layout(); CATransaction.begin(); CATransaction.setDisableActions(true); pl.frame = bounds; CATransaction.commit() }
     }
-    func makeNSView(context: Context) -> V { V(player) }
-    func updateNSView(_ v: V, context: Context) {}
+    var hdr = false
+    func makeNSView(context: Context) -> V { let v = V(player); updateNSView(v, context: context); return v }
+    func updateNSView(_ v: V, context: Context) { v.pl.preferredDynamicRange = hdr ? .high : .standard }
 }
 
 struct MainView: View {
@@ -32,13 +33,15 @@ struct MainView: View {
                     VStack(spacing: 0) {
                         if model.watchingSource { SourcePanel(model: model, clock: model.sourceClock, thumbs: model.thumbs) } else {
                         ZStack(alignment: .bottom) {
-                            PlayerSurface(player: model.player)
+                            PlayerSurface(player: model.player, hdr: model.cut?.canvas.hdr == true)
+                            PassPicture(model: model)
                             if model.guides, let c = model.cut { Guides(shape: Compositor.renderSize(c, model.project)) }
                             PreviewHandles(model: model, clock: model.clock)
                             if model.pickingColour { Text("Click the colour to change. Esc cancels.").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12).allowsHitTesting(false) }
                             if model.auditioning { Text("Original footage, not the cut").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12) }
                         }
                         .overlay(alignment: .topLeading) { ViewerSwitch(model: model).padding(10) }
+                        if model.showCameras { CameraStrip(model: model, clock: model.clock) }
                         Transport(model: model, clock: model.clock)
                         }
                     }.card().frame(minWidth: 340)
@@ -143,7 +146,11 @@ struct CutPicker: View {
     private var shorts: [Cut] { model.project.cuts.filter { $0.kind == .short } }
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(model.project.cuts.filter { $0.kind != .short }) { c in
+            if let now = model.cut, now.kind == .nest, let b = model.trail.last, let to = model.project.cuts.first(where: { $0.id == b }) {
+                Button { model.closeNest() } label: { HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)); Text("Back to \(to.title)") }.font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.wave.ui).padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle()) }.buttonStyle(.plain)
+                label(now, true)
+            } else {
+            ForEach(model.project.cuts.filter { $0.kind != .short && $0.kind != .nest }) { c in
                 let on = c.id == model.cutID
                 Button { model.choose(c.id) } label: { label(c, on) }.buttonStyle(.plain).help(c.name == nil ? c.kind.blurb : "").accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -156,6 +163,7 @@ struct CutPicker: View {
                     if let now { Button("Delete “\(now.title)”") { model.deleteShort(now.id) } }
                 } label: { if let now { label(now, true) } else { Text(shorts.isEmpty ? "Shorts" : "Shorts \(shorts.count)").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.second.ui).padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle()) } }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("Vertical clips from this video")
+            }
             }
         }.padding(2).background(Theme.card.ui, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
@@ -367,6 +375,7 @@ struct ExportSheet: View {
             }
             if let c = model.cut {
                 if case .movie(let p) = format, p != .sound { let s = size(c, p); Text("\(Int(s.width)) × \(Int(s.height)), \(clock(options.range?.length ?? c.fullDuration))").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary) }
+                if c.canvas.hdr == true, isMovie { Text(format == .movie(.prores) ? "HDR, 10-bit ProRes." : "HDR, 10-bit HEVC. Players without HDR show it with ordinary brightness.").font(.system(size: 12)).foregroundStyle(.secondary) }
                 if let x = model.range { Toggle("Only the marked part, \(clock(x.start, tenths: true)) to \(clock(x.end, tenths: true))", isOn: $part).toggleStyle(.checkbox).disabled(many) }
                 if isMovie { Picker("Frames per second", selection: $fps) { Text("Same as footage").tag(0.0); ForEach([23.976, 24, 25, 29.97, 30, 50, 60], id: \.self) { Text($0.formatted()).tag($0) } } }
                 if canLimit {
@@ -375,7 +384,7 @@ struct ExportSheet: View {
                 }
                 let left = Exporter.leftOut(c, open: format == .otio)
                 if isFile, !left.isEmpty { Text("These stay behind, because other editors can't read them: \(left.joined(separator: ", ")).").foregroundStyle(Theme.accent.ui).fixedSize(horizontal: false, vertical: true) }
-                let others = model.project.cuts.filter { $0.id != c.id && !$0.segments.isEmpty }
+                let others = model.project.cuts.filter { $0.id != c.id && !$0.segments.isEmpty && $0.kind != .nest }
                 if !others.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Export these too")

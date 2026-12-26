@@ -98,6 +98,7 @@ struct MixerView: View {
                     knob("De-ess", c.deess ?? 0, 0...1, pct: true) { v in set { $0.deess = v == 0 ? nil : v } }.help("Softens sharp S sounds")
                     knob("Pan", c.pan, -1...1, pan: true) { v in set { $0.pan = v } }
                 }.frame(width: 178) }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).frame(width: 178)
+                ScrollView { PlugInList(model: model, channel: name, title: title, plugins: c.plugins ?? []) }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).frame(width: c.plugins == nil ? 80 : 168)
             }.padding(12).frame(maxHeight: .infinity).background(Theme.raised.ui.opacity(0.55), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         private func toggle(_ t: String, _ on: Bool, _ col: NSColor, _ label: String, _ go: @escaping () -> Void) -> some View {

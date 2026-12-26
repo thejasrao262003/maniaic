@@ -147,6 +147,8 @@ struct MoreEdits: View {
             item("Take Out and Leave a Gap", .lift) { model.lift() }.disabled(model.selection.isEmpty && !r)
             item("Trim Start to Playhead", .trimStart) { model.trimToPlayhead(.head) }; item("Trim End to Playhead", .trimEnd) { model.trimToPlayhead(.tail) }; item("Move Nearest Join Here", .joinHere) { model.joinToPlayhead() }
             item("Turn Clips Off or On", .off) { model.toggleOff() }; item("Even Out Level", nil) { model.evenOut() }
+            Button("Nest Clips") { model.nest() }.disabled(model.selection.isEmpty); Button("Open Nested Clip") { if let c = model.nestedTarget { model.openNest(c) } }.disabled(model.nestedTarget == nil); Button("Take Nested Clip Apart") { model.takeApart() }.disabled(model.nestedTarget == nil)
+            Toggle("Cameras", isOn: Binding(get: { model.showCameras }, set: { _ in model.toggleCameras() }))
             Menu("Add Colour") { ForEach([("Black", "#000000"), ("White", "#FFFFFF"), ("Grey", "#808080"), ("Blue", "#1F3A5F"), ("Orange", "#E8833A")], id: \.0) { n, h in Button(n) { model.addSolid(h) } } }
         }.disabled(!any)
         Divider()

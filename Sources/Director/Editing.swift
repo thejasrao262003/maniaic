@@ -123,6 +123,7 @@ extension AppModel {
         let a = s.from ?? 0, b = min(s.to ?? c.duration, c.duration); return b - a > project.rate.frame / 2 ? TimeSpan(a, b) : nil
     }
     func watch(_ c: SourceClip, at t: Double? = nil) {
+        if c.nest != nil { openNest(c); return }
         guard !isMissing(c) else { locate(c.id); return }
         if playing { togglePlay() }
         if source?.clip == c.id { source?.showing = true } else {
