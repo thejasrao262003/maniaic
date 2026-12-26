@@ -23,9 +23,11 @@ public enum Sights {
     private static func describe(_ i: CIImage, _ t: Double) -> Sight {
         let c = VNClassifyImageRequest(), x = VNRecognizeTextRequest(); x.recognitionLevel = .fast
         try? VNImageRequestHandler(ciImage: i).perform([c, x])
-        let l = (c.results ?? []).filter { $0.hasMinimumRecall(0.01, forPrecision: 0.85) }.sorted { $0.confidence > $1.confidence }.prefix(10).map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
-        let words = (x.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence > 0.4 && $0.string.count > 2 }.map(\.string).joined(separator: " ")
-        return Sight(time: t, labels: Array(l), text: String(words.prefix(200)))
+        let sure = (c.results ?? []).filter { $0.hasMinimumRecall(0.01, forPrecision: 0.85) }.sorted { $0.confidence > $1.confidence }
+        let labels = sure.prefix(10).map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
+        let read = (x.results ?? []).compactMap { $0.topCandidates(1).first }
+        let words = read.filter { $0.confidence > 0.4 && $0.string.count > 2 }.map(\.string).joined(separator: " ")
+        return Sight(time: t, labels: labels, text: String(words.prefix(200)))
     }
 }
 

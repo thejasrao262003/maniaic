@@ -51,7 +51,8 @@ public actor Toolbox {
             var q = p
             if name != "list_projects" { q["project"] = s("Path of the .maniaic project file") }
             if cut { q["cut"] = s("Which cut: tight, story, natural, or a short clip's name. Story if left out.") }
-            return Tool(name: name, about: about, schema: obj(q, (name == "list_projects" ? [] : ["project"]) + need), writes: writes, files: files)
+            let required: [String] = name == "list_projects" ? need : ["project"] + need
+            return Tool(name: name, about: about, schema: obj(q, required), writes: writes, files: files)
         }
         return [
             t("list_projects", "List the projects in MANIAIC's library.", [:], writes: false, files: true, cut: false),

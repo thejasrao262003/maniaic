@@ -54,10 +54,12 @@ public enum Compositor {
     /// Size in pixels for a cut whose shorter side is `short`. Nil keeps the footage's own size.
     public static func renderSize(_ cut: Cut, _ project: Project, short: Double? = nil) -> CGSize {
         let first = cut.segments.lazy.compactMap { project.clip($0.source) }.first { $0.hasVideo && $0.width > 0 && !$0.isSolid }
-        let own = cut.canvas.fixed.flatMap { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil } ?? CGSize(width: Double(first?.width ?? 1920), height: Double(first?.height ?? 1080))
+        var own = CGSize(width: first?.width ?? 1920, height: first?.height ?? 1080)
+        if let f = cut.canvas.fixed, f.count == 2 { own = CGSize(width: f[0], height: f[1]) }
         var ratio = cut.canvas.shape.ratio ?? own.width / own.height
         // Footage a pixel or two off a standard shape exports at the standard size.
-        if short != nil, let near = [16.0 / 9, 9.0 / 16, 1, 4.0 / 3, 4.0 / 5].first(where: { abs($0 / ratio - 1) < 0.01 }) { ratio = near }
+        let standard: [Double] = [16.0 / 9, 9.0 / 16, 1, 4.0 / 3, 4.0 / 5]
+        if short != nil, let near = standard.first(where: { abs($0 / ratio - 1) < 0.01 }) { ratio = near }
         let side = short ?? min(own.width, own.height, 2160)
         let s = ratio >= 1 ? CGSize(width: side * ratio, height: side) : CGSize(width: side, height: side / ratio)
         return CGSize(width: max(2, (s.width / 2).rounded() * 2), height: max(2, (s.height / 2).rounded() * 2))
