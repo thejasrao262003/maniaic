@@ -1,0 +1,358 @@
+import AVFoundation
+import CoreImage
+import CoreImage.CIFilterBuiltins
+
+/// Everything drawn on screen, frozen at the moment the timeline was built. Safe to read from any thread.
+final class Show: @unchecked Sendable {
+    struct Layer {
+        enum What { case footage(CMPersistentTrackID), still(Still), title(TitleText), adjust }
+        var what: What
+        /// When it is on screen, including the overlap a transition needs.
+        var begin: Double, end: Double
+        /// When the piece itself starts, for keyframes.
+        var from: Double
+        var look: Look
+        var size: CGSize
+        var transform = CGAffineTransform.identity
+        var isMain = false
+        var length = 0.0
+        var fadeIn = 0.0, fadeOut = 0.0
+        /// How it arrives: kind, start and length.
+        var arrive: (Transition.Kind, Double, Double)?
+        var footageTime: (@Sendable (Double) -> Double)?
+        var faces: [Face] = []
+        /// How far to nudge a shaky frame at a moment, and how much to zoom in to hide the edges.
+        var steady: (zoom: Double, shift: @Sendable (Double) -> CGPoint)?
+    }
+    var layers: [Layer] = []
+    var captions = Captions()
+    var lines: [CaptionLine] = []
+    var canvas = Canvas()
+    var shape = 16.0 / 9
+}
+
+final class Direction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
+    let timeRange: CMTimeRange, enablePostProcessing = false, containsTweening = true, passthroughTrackID = kCMPersistentTrackID_Invalid
+    let requiredSourceTrackIDs: [NSValue]?
+    let show: Show, use: [Int]
+    init(_ r: CMTimeRange, _ show: Show, _ use: [Int], _ tracks: [CMPersistentTrackID]) { timeRange = r; self.show = show; self.use = use; requiredSourceTrackIDs = tracks.map { NSNumber(value: $0) } }
+}
+
+final class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
+    let sourcePixelBufferAttributes: [String: any Sendable]? = [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_32BGRA], kCVPixelBufferMetalCompatibilityKey as String: true]
+    let requiredPixelBufferAttributesForRenderContext: [String: any Sendable] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey as String: true]
+    static let ctx = CIContext(options: [.cacheIntermediates: false, .name: "Director"])
+    static let space = CGColorSpace(name: CGColorSpace.itur_709)!
+    private let queue = DispatchQueue(label: "director.render", qos: .userInteractive)
+    private var stopped = 0, lock = NSLock()
+
+    func renderContextChanged(_ c: AVVideoCompositionRenderContext) {}
+    func cancelAllPendingVideoCompositionRequests() { lock.withLock { stopped += 1 } }
+
+    func startRequest(_ r: AVAsynchronousVideoCompositionRequest) {
+        let ticket = lock.withLock { stopped }
+        queue.async { [self] in
+            autoreleasepool {
+                if lock.withLock({ stopped }) != ticket { r.finishCancelledRequest(); return }
+                guard let d = r.videoCompositionInstruction as? Direction, let out = r.renderContext.newPixelBuffer() else { r.finish(with: DirectorError("Couldn't draw this frame.")); return }
+                let size = r.renderContext.size
+                let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { r.sourceFrame(byTrackID: $0).map { CIImage(cvPixelBuffer: $0) } }
+                Self.ctx.render(img, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: Self.space)
+                CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+                CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+                CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+                r.finish(withComposedVideoFrame: out)
+            }
+        }
+    }
+
+    static func picture(_ d: Direction, at t: Double, size: CGSize, frame: (CMPersistentTrackID) -> CIImage?) -> CIImage {
+        let full = CGRect(origin: .zero, size: size), show = d.show
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: full)
+        let live = d.use.map { show.layers[$0] }.filter { t >= $0.begin - 1e-4 && t < $0.end - 1e-4 }
+        func draw(_ l: Show.Layer) -> CIImage? { place(l, at: t, show: show, canvas: size, frame: frame) }
+        var out = black
+        let main = live.filter(\.isMain)
+        if let b = main.last, let (kind, t0, len) = b.arrive, t < t0 + len {
+            let k = min(max((t - t0) / len, 0), 1), from = (main.count > 1 ? draw(main[0]) : nil)?.composited(over: black) ?? black
+            out = blend(kind, from, (draw(b) ?? black).composited(over: black), k, full)
+        } else if let b = main.last { out = (draw(b) ?? black).composited(over: black) }
+        for l in live where !l.isMain {
+            if case .adjust = l.what { out = adjusted(out, l, at: t, full); continue }
+            guard let i = draw(l) else { continue }
+            if let b = l.look.blend { out = i.applyingFilter(b.filter, parameters: ["inputBackgroundImage": out]).cropped(to: full) } else { out = i.composited(over: out) }
+        }
+        if show.captions.on, let line = show.lines.last(where: { t >= $0.start - 1e-4 }), t < line.end {
+            let i = TextPainter.caption(line, active: line.words.lastIndex { $0.start <= t + 0.02 }, show.captions, canvas: size)
+            let y = min(max(size.height * show.captions.height - i.extent.height / 2, 4), size.height - i.extent.height - 4)
+            out = i.transformed(by: CGAffineTransform(translationX: ((size.width - i.extent.width) / 2).rounded(), y: y.rounded())).composited(over: out)
+        }
+        return out.cropped(to: full)
+    }
+
+    /// Changes everything drawn so far, inside the mask if there is one. Moving the layer moves the mask.
+    static func adjusted(_ under: CIImage, _ l: Show.Layer, at t: Double, _ full: CGRect) -> CIImage {
+        let local = t - l.from, look = l.look
+        var fade = look.value(.opacity, at: local)
+        if l.fadeIn > 0 { fade *= min(max(local / l.fadeIn, 0), 1) }
+        if l.fadeOut > 0 { fade *= min(max((l.length - local) / l.fadeOut, 0), 1) }
+        guard fade > 0.001 else { return under }
+        let flat = under.cropped(to: full)
+        var i = treat(flat, look, at: local)
+        if let m = look.mask { i = Grading.masked(i, by: Grading.mask(m, in: full, move: CGPoint(x: look.value(.x, at: local), y: look.value(.y, at: local)), scale: look.value(.scale, at: local))) }
+        return opacity(i, fade).composited(over: flat).cropped(to: full)
+    }
+
+    /// Every colour step, in the order a person would expect: balance, table, wheels and curves, filter, effects.
+    static func treat(_ i: CIImage, _ look: Look, at t: Double) -> CIImage {
+        var o = colour(i) { look.value($0, at: t) }
+        if let l = look.lut { o = Grading.lut(o, l) }
+        if let g = look.grade { o = Grading.grade(o, g) }
+        return effects(filter(o, look.filter), look, at: t)
+    }
+
+    static func blend(_ kind: Transition.Kind, _ a: CIImage, _ b: CIImage, _ k: Double, _ r: CGRect) -> CIImage {
+        let e = k * k * (3 - 2 * k)
+        func move(_ i: CIImage, _ x: Double) -> CIImage { i.transformed(by: CGAffineTransform(translationX: x * r.width, y: 0)) }
+        func fade(_ i: CIImage, _ o: Double) -> CIImage { opacity(i, o) }
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: r)
+        switch kind {
+        case .dissolve: return fade(b, e).composited(over: a)
+        case .black: return k < 0.5 ? fade(a, 1 - e * 2).composited(over: black) : fade(b, e * 2 - 1).composited(over: black)
+        case .slide: return move(b, 1 - e).composited(over: a)
+        case .push: return move(b, 1 - e).composited(over: move(a, -e)).composited(over: black)
+        case .wipe: return b.cropped(to: CGRect(x: 0, y: 0, width: r.width * e, height: r.height)).composited(over: a)
+        case .zoom:
+            func grow(_ i: CIImage, _ s: Double) -> CIImage { i.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: s, y: s).translatedBy(x: -r.midX, y: -r.midY)) }
+            return fade(grow(b, 1.25 - 0.25 * e), e).composited(over: grow(a, 1 + 0.35 * e)).composited(over: black)
+        }
+    }
+
+    static func opacity(_ i: CIImage, _ o: Double) -> CIImage {
+        if o >= 0.999 { return i }
+        let v = CIVector(x: 0, y: 0, z: 0, w: CGFloat(max(0, o)))
+        return i.applyingFilter("CIColorMatrix", parameters: ["inputAVector": v])
+    }
+
+    static func place(_ l: Show.Layer, at t: Double, show: Show, canvas: CGSize, frame: (CMPersistentTrackID) -> CIImage?) -> CIImage? {
+        let local = t - l.from, look = l.look
+        func v(_ p: Param) -> Double { look.value(p, at: local) }
+        var fade = v(.opacity)
+        let moves: Bool = { if case .title(let t) = l.what { t.motion != nil } else { false } }()   // moving text times its own fades
+        if l.fadeIn > 0, !moves { fade *= min(max(local / l.fadeIn, 0), 1) }
+        if l.fadeOut > 0, !moves { fade *= min(max((l.length - local) / l.fadeOut, 0), 1) }
+        guard fade > 0.001 else { return nil }
+
+        var img: CIImage, words = CGRect.zero
+        switch l.what {
+        case .adjust: return nil
+        case .title(let text):
+            let m = Moving(text, local, l, canvas); guard m.fade > 0.001 else { return nil }
+            let still = TextPainter.title(text, canvas: canvas, shown: m.shown)
+            words = still.extent; img = m.apply(still); fade *= m.fade
+        case .still(let s): img = s.image(at: local)
+        case .footage(let id):
+            guard let f = frame(id) else { return nil }
+            img = upright(f, l.transform)
+        }
+        guard img.extent.width > 0, img.extent.height > 0 else { return nil }
+        let isText: Bool = { if case .title = l.what { true } else { false } }()
+        if !isText { img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY)) }
+        let box = isText ? words : CGRect(origin: .zero, size: img.extent.size)
+        if let s = l.steady {
+            let d = s.shift(local)
+            img = img.clampedToExtent().transformed(by: CGAffineTransform(translationX: box.midX + d.x * box.width, y: box.midY + d.y * box.height).scaledBy(x: s.zoom, y: s.zoom).translatedBy(x: -box.midX, y: -box.midY)).cropped(to: box)
+        }
+        let person = !isText && look.backdrop != nil ? Grading.person(img) : nil
+        if look.mirrored { img = img.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: box.width, ty: 0)) }
+        img = treat(img, look, at: local)
+        if let b = look.backdrop, var m = person {
+            if look.mirrored { m = m.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: box.width, ty: 0)) }
+            img = Grading.backdrop(img, b, person: m)
+        }
+        if let m = look.mask { img = Grading.masked(img, by: Grading.mask(m, in: box)) }
+        let crop = CGRect(x: box.width * v(.cropLeft), y: box.height * v(.cropBottom), width: box.width * max(0.02, 1 - v(.cropLeft) - v(.cropRight)), height: box.height * max(0.02, 1 - v(.cropTop) - v(.cropBottom)))
+        if crop != box { img = img.cropped(to: crop) }
+        if look[.rounded] > 0 { img = rounded(img, look[.rounded]) }
+
+        var k = 1.0, dx = 0.0, dy = 0.0
+        if !isText {
+            let fit = min(canvas.width / box.width, canvas.height / box.height), fill = max(canvas.width / box.width, canvas.height / box.height)
+            let wantsFill = look.fit == .fill || (look.fit == .auto && l.isMain && fill / fit < 1.01) || (look.fit == .auto && l.isMain && show.canvas.shape != .source)
+            k = wantsFill ? fill : fit
+            if wantsFill, l.isMain, show.canvas.followFace, let f = Framing.face(l.faces, at: l.footageTime?(local) ?? local) {
+                let w = box.width * k, h = box.height * k, fx = look.mirrored ? 1 - f.midX : f.midX
+                dx = min(max((0.5 - fx) * w, -(w - canvas.width) / 2), (w - canvas.width) / 2)
+                dy = min(max((0.5 - f.midY) * h + canvas.height * 0.08, -(h - canvas.height) / 2), (h - canvas.height) / 2)
+            }
+        }
+        let s = k * v(.scale)
+        if l.isMain || l.length > 0, look[.blurredBackdrop] > 0, !isText {
+            let big = max(canvas.width / box.width, canvas.height / box.height) * 1.1
+            let back = img.transformed(by: CGAffineTransform(translationX: canvas.width / 2, y: canvas.height / 2).scaledBy(x: big, y: big).translatedBy(x: -box.midX, y: -box.midY))
+                .clampedToExtent().applyingGaussianBlur(sigma: canvas.height * 0.045 * look[.blurredBackdrop]).cropped(to: CGRect(origin: .zero, size: canvas))
+            let front = img.transformed(by: at(canvas, box, s, v, dx, dy))
+            return opacity(front.composited(over: basic(back, brightness: -0.1)), fade)
+        }
+        return opacity(img.transformed(by: at(canvas, box, s, v, dx, dy)), fade)
+    }
+
+    private static func at(_ canvas: CGSize, _ box: CGRect, _ s: Double, _ v: (Param) -> Double, _ dx: Double, _ dy: Double) -> CGAffineTransform {
+        CGAffineTransform(translationX: canvas.width * (0.5 + v(.x)) + dx, y: canvas.height * (0.5 + v(.y)) + dy).rotated(by: -v(.rotation) * .pi / 180).scaledBy(x: s, y: s).translatedBy(x: -box.midX, y: -box.midY)
+    }
+
+    /// Footage transforms count from the top left; Core Image counts from the bottom left.
+    static func upright(_ i: CIImage, _ t: CGAffineTransform) -> CIImage {
+        if t.isIdentity { return i }
+        let h = i.extent.height, r = CGRect(origin: .zero, size: i.extent.size).applying(t)
+        let a = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: h).concatenating(t).concatenating(CGAffineTransform(translationX: -r.minX, y: -r.minY)).concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.height))
+        return i.transformed(by: a)
+    }
+
+    static func colour(_ i: CIImage, _ v: (Param) -> Double) -> CIImage {
+        var o = i
+        let ev = v(.exposure), c = v(.contrast), s = v(.saturation), w = v(.warmth), t = v(.tint), hi = v(.highlights), lo = v(.shadows), sh = v(.sharpness), b = v(.blur)
+        if ev != 0 { o = o.applyingFilter("CIExposureAdjust", parameters: ["inputEV": ev]) }
+        if w != 0 || t != 0 { o = o.applyingFilter("CITemperatureAndTint", parameters: ["inputNeutral": CIVector(x: 6500 + w * 2500, y: t * 80), "inputTargetNeutral": CIVector(x: 6500, y: 0)]) }
+        if hi != 0 || lo != 0 { o = o.applyingFilter("CIToneCurve", parameters: ["inputPoint0": CIVector(x: 0, y: max(0, lo * 0.06)), "inputPoint1": CIVector(x: 0.25, y: 0.25 + lo * 0.12), "inputPoint2": CIVector(x: 0.5, y: 0.5), "inputPoint3": CIVector(x: 0.75, y: 0.75 + hi * 0.12), "inputPoint4": CIVector(x: 1, y: min(1, 1 + hi * 0.1))]) }
+        if c != 1 || s != 1 { o = basic(o, contrast: c, saturation: s) }
+        if sh > 0 { o = o.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": sh * 1.6, "inputRadius": 1.7]) }
+        if b > 0 { o = o.clampedToExtent().applyingGaussianBlur(sigma: b * i.extent.height * 0.05) }
+        return o.cropped(to: i.extent)
+    }
+
+    /// Contrast and brightness as the eye sees them. Core Image works in linear light, where the same maths crushes shadows.
+    static func basic(_ i: CIImage, contrast: Double = 1, saturation: Double = 1, brightness: Double = 0) -> CIImage {
+        i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorControls", parameters: ["inputContrast": contrast, "inputSaturation": saturation, "inputBrightness": brightness]).applyingFilter("CISRGBToneCurveToLinear")
+    }
+
+    static func filter(_ i: CIImage, _ f: Filter) -> CIImage {
+        switch f {
+        case .none: i
+        case .mono: i.applyingFilter("CIPhotoEffectMono")
+        case .noir: i.applyingFilter("CIPhotoEffectNoir")
+        case .faded: i.applyingFilter("CIPhotoEffectFade")
+        case .warm: i.applyingFilter("CIPhotoEffectTransfer")
+        case .cool: i.applyingFilter("CIPhotoEffectProcess")
+        case .film: i.applyingFilter("CIPhotoEffectInstant")
+        case .vivid: basic(i.applyingFilter("CIVibrance", parameters: ["inputAmount": 0.7]), contrast: 1.08)
+        }
+    }
+
+    static func effects(_ i: CIImage, _ l: Look, at t: Double) -> CIImage {
+        var o = i; let r = i.extent, h = r.height
+        for (e, a) in l.effects.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            switch e {
+            case .vignette: o = o.applyingFilter("CIVignetteEffect", parameters: ["inputCenter": CIVector(x: r.midX, y: r.midY), "inputRadius": h * (1.1 - 0.5 * a), "inputIntensity": a, "inputFalloff": 0.5])
+            case .glow: o = o.clampedToExtent().applyingFilter("CIBloom", parameters: ["inputRadius": h * 0.02, "inputIntensity": a])
+            case .grain:
+                let f = Double(Int(t * 24) % 97)
+                let n = CIFilter.randomGenerator().outputImage!.transformed(by: CGAffineTransform(scaleX: max(1, h / 720), y: max(1, h / 720))).transformed(by: CGAffineTransform(translationX: -f * 13, y: -f * 29)).cropped(to: r)
+                    .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 1, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 1, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 1, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0.22 * a)])
+                o = n.applyingFilter("CISoftLightBlendMode", parameters: ["inputBackgroundImage": o])
+            case .pixelate: o = o.clampedToExtent().applyingFilter("CIPixellate", parameters: ["inputScale": max(2, h * 0.05 * a), "inputCenter": CIVector(x: r.midX, y: r.midY)])
+            case .comic: o = mix(o, o.applyingFilter("CIComicEffect"), a)
+            case .halftone: o = mix(o, o.applyingFilter("CICMYKHalftone", parameters: ["inputWidth": max(3, h / 160), "inputCenter": CIVector(x: r.midX, y: r.midY)]), a)
+            case .greenScreen: o = keyed(o, a)
+            case .rounded, .blurredBackdrop: break
+            }
+            o = o.cropped(to: r)
+        }
+        return o
+    }
+    private static func mix(_ a: CIImage, _ b: CIImage, _ k: Double) -> CIImage { k > 0.99 ? b : opacity(b, k).composited(over: a) }
+
+    static func rounded(_ i: CIImage, _ a: Double) -> CIImage {
+        let r = i.extent, m = CIFilter.roundedRectangleGenerator()
+        m.extent = r; m.radius = Float(min(r.width, r.height) / 2 * a); m.color = .white
+        return i.applyingFilter("CIBlendWithAlphaMask", parameters: ["inputMaskImage": m.outputImage!, "inputBackgroundImage": CIImage.empty()])
+    }
+
+    private static let cubes = NSCache<NSNumber, NSData>()
+    /// Makes green see-through. Higher strength accepts a wider range of greens.
+    static func keyed(_ i: CIImage, _ a: Double) -> CIImage {
+        let q = NSNumber(value: Int(a * 20)), n = 32
+        let data: NSData = cubes.object(forKey: q) ?? {
+            var f = [Float](); f.reserveCapacity(n * n * n * 4)
+            for b in 0..<n { for g in 0..<n { for r in 0..<n {
+                let R = Double(r) / 31, G = Double(g) / 31, B = Double(b) / 31, other = max(R, B)
+                let excess = G - other, lo = 0.22 - 0.16 * a
+                let alpha = 1 - min(max((excess - lo) / 0.12, 0), 1), g2 = min(G, other + min(excess, lo) * alpha)
+                f += [Float(R * alpha), Float(g2 * alpha), Float(B * alpha), Float(alpha)]
+            } } }
+            let d = f.withUnsafeBufferPointer { NSData(bytes: $0.baseAddress!, length: $0.count * 4) }
+            cubes.setObject(d, forKey: q); return d
+        }()
+        return i.applyingFilter("CIColorCubeWithColorSpace", parameters: ["inputCubeDimension": n, "inputCubeData": data, "inputColorSpace": CGColorSpace(name: CGColorSpace.sRGB)!])
+    }
+}
+
+/// Where moving text is on its way in or out.
+struct Moving {
+    var shown: Int?, fade = 1.0
+    private var kind: TextMotion?, e = 1.0, leaving = false, canvas: CGSize
+    init(_ t: TitleText, _ local: Double, _ l: Show.Layer, _ canvas: CGSize) {
+        self.canvas = canvas
+        guard let k = t.motion else { return }
+        kind = k
+        let n = t.text.count
+        if k == .typewriter || k == .words {
+            // Types at a readable pace, and is done well before the title goes.
+            let pace = min(k == .typewriter ? 0.045 : 0.06, l.length * 0.5 / Double(max(1, n))), typed = Int(local / pace) + 1
+            if typed < n { shown = k == .typewriter ? typed : { let i = t.text.index(t.text.startIndex, offsetBy: typed); return t.text[..<i].lastIndex(where: \.isWhitespace).map { t.text.distance(from: t.text.startIndex, to: $0) } ?? t.text.distance(from: t.text.startIndex, to: t.text[i...].firstIndex(where: \.isWhitespace) ?? t.text.endIndex) }() }
+            fade = min(1, max(0, (l.length - local) / 0.2)); return
+        }
+        let inn = min(max(l.fadeIn, 0.45), l.length / 2), out = min(max(l.fadeOut, 0.35), l.length / 2)
+        if local < inn { e = max(0, local / inn) } else if local > l.length - out { e = max(0, (l.length - local) / out); leaving = true }
+        fade = k == .wipe ? 1 : min(1, e * (k == .pop ? 3 : 1.6))
+    }
+    /// Offset, size and reveal, applied around the text's own middle.
+    func apply(_ i: CIImage) -> CIImage {
+        guard let kind, e < 1 else { return i }
+        let r = i.extent, out = 1 - pow(1 - e, 3)   // fast start, gentle landing
+        switch kind {
+        case .rise: return moved(i, r, x: 0, y: (leaving ? 1 : -1) * (1 - out) * canvas.height * 0.07)
+        case .slide: return moved(i, r, x: (leaving ? 1 : -1) * (1 - out) * canvas.width * 0.18, y: 0)
+        case .pop:
+            let s = leaving ? 0.8 + 0.2 * e : 1 + 2.7 * pow(e - 1, 3) + 1.7 * pow(e - 1, 2)
+            return i.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: max(0.01, s), y: max(0.01, s)).translatedBy(x: -r.midX, y: -r.midY)).composited(over: CIImage(color: .clear).cropped(to: r)).cropped(to: r.insetBy(dx: -r.width * 0.15, dy: -r.height * 0.15))
+        case .blur: return i.applyingGaussianBlur(sigma: (1 - out) * canvas.height * 0.03)
+        case .wipe: return i.cropped(to: CGRect(x: leaving ? r.maxX - r.width * out : r.minX, y: r.minY, width: max(1, r.width * out), height: r.height)).composited(over: CIImage(color: .clear).cropped(to: r))
+        case .typewriter, .words: return i
+        }
+    }
+    private func moved(_ i: CIImage, _ r: CGRect, x: Double, y: Double) -> CIImage { i.transformed(by: CGAffineTransform(translationX: x, y: y)) }
+}
+
+/// Small pictures and measurements for the app's panels.
+public enum Swatch {
+    public static func image(_ i: CGImage, _ look: Look) -> CGImage? {
+        var o = CIImage(cgImage: i)
+        o = Renderer.treat(o, look, at: 0)
+        return Renderer.ctx.createCGImage(o, from: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+    }
+
+    /// Where a piece sits in the frame at a moment: its box before rotation, in shares of the frame from the bottom left.
+    public static func box(_ id: UUID, _ cut: Cut, _ project: Project, at t: Double) -> (rect: CGRect, rotation: Double)? {
+        let canvas = Compositor.renderSize(cut, project, short: 1080)
+        let look: Look, local: Double, size: CGSize, main: Bool
+        if let p = cut.placed.first(where: { $0.segment.id == id }), let c = project.clip(p.segment.source), c.width > 0, t >= p.at, t < p.end { (look, local, size, main) = (p.segment.look, t - p.at, CGSize(width: c.width, height: c.height), true) }
+        else if let i = cut.items.first(where: { $0.id == id }), !i.isSound, t >= i.at, t < i.end {
+            if i.kind == .adjust {
+                let m = i.look.mask, l = t - i.at, s = i.look.value(.scale, at: l), w = (m?.w ?? 1) * s, h = (m?.h ?? 1) * s
+                return (CGRect(x: 0.5 + (m?.x ?? 0) + i.look.value(.x, at: l) - w / 2, y: 0.5 + (m?.y ?? 0) + i.look.value(.y, at: l) - h / 2, width: w, height: h), m?.rotation ?? 0)
+            }
+            if let title = i.title { size = TextPainter.title(title, canvas: canvas).extent.size } else if let c = i.source.flatMap(project.clip), c.width > 0 { size = CGSize(width: c.width, height: c.height) } else { return nil }
+            (look, local, main) = (i.look, t - i.at, false)
+        } else { return nil }
+        guard size.width > 0, size.height > 0 else { return nil }
+        let text = cut.items.first { $0.id == id }?.title != nil
+        let a = canvas.width / size.width, b = canvas.height / size.height
+        let k = text ? 1 : look.fit == .fill || (look.fit == .auto && main && (cut.canvas.shape != .source || max(a, b) / min(a, b) < 1.01)) ? max(a, b) : min(a, b)
+        let s = k * look.value(.scale, at: local)
+        let full = CGSize(width: size.width * s, height: size.height * s), cl = look[.cropLeft], cb = look[.cropBottom]
+        let r = CGRect(x: canvas.width * (0.5 + look.value(.x, at: local)) - full.width / 2 + full.width * cl, y: canvas.height * (0.5 + look.value(.y, at: local)) - full.height / 2 + full.height * cb,
+                       width: full.width * max(0.02, 1 - cl - look[.cropRight]), height: full.height * max(0.02, 1 - cb - look[.cropTop]))
+        return (CGRect(x: r.minX / canvas.width, y: r.minY / canvas.height, width: r.width / canvas.width, height: r.height / canvas.height), look.value(.rotation, at: local))
+    }
+}
