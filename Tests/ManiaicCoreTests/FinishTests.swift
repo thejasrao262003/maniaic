@@ -82,7 +82,7 @@ struct GradeTests {
 struct RhythmTests {
     @Test func findsASteadyBeat() {
         let fps = 86.13; var o = [Float](repeating: 0.05, count: Int(fps * 20)); for i in o.indices { o[i] += Float.random(in: 0...0.2) }
-        for k in 0..<39 { o[Int(0.3 * fps + Double(k) * 0.5 * fps)] += 4 }
+        for k in 0..<39 { let at = 0.3 + Double(k) * 0.5; o[Int(at * fps)] += 4 }
         let b = Beat.track(o, fps: fps); #expect(b.count >= 36); let gaps = zip(b, b.dropFirst()).map { $1 - $0 }; #expect(gaps.allSatisfy { abs($0 - 0.5) < 0.04 })
         #expect(Beat.track([Float](repeating: 0.1, count: 2000), fps: fps).isEmpty)
     }
@@ -140,7 +140,8 @@ struct KitTests {
         let s = source(); var c = Cut(kind: .story, segments: [Segment(source: s.id, start: 0, end: 4), Segment(source: s.id, start: 10, end: 14)]); c.setSpeed(c.segments[1].id, 2, rate: r); c.place(Item(kind: .video, source: s.id, start: 5, at: 2, length: 1)); c.markers = [Marker(time: 1, text: "here")]
         let o = try JSONSerialization.jsonObject(with: Data(Exporter.otio(c, project: Project(clips: [s]), title: "T").utf8)) as! [String: Any], t = (o["tracks"] as! [String: Any])["children"] as! [[String: Any]]
         #expect(t.map { $0["name"] as! String } == ["Main", "Overlay 1", "Voice"]); func len(_ x: [String: Any]) -> Double { ((x["source_range"] as! [String: Any])["duration"] as! [String: Any])["value"] as! Double }
-        #expect((t[0]["children"] as! [[String: Any]]).map(len).reduce(0, +) == 180); #expect((t[1]["children"] as! [[String: Any]]).map(len) == [60, 30])
+        func lens(_ k: Int) -> [Double] { (t[k]["children"] as! [[String: Any]]).map(len) }
+        #expect(lens(0).reduce(0, +) == 180); #expect(lens(1) == [60, 30])
     }
     @Test func newFieldsSurviveSaving() throws {
         let s = source(); var c = Cut(kind: .story, segments: [Segment(source: s.id, start: 0, end: 4)]); c.segments[0].smooth = true; c.segments[0].lead = 0.2; c.segments[0].rampTo = 2
