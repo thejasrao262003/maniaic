@@ -23,6 +23,8 @@ public struct Jev: Sendable {
     public static func current() -> Jev? { Setup.load().flatMap { $0.on && !$0.key.isEmpty ? Jev(key: $0.key) : nil } }
 
     static let model = "jev-1.16.0"   // thresholds below were set with this one
+    /// How likely a line must be to go. On the made-up recordings in maniaic-check, right answers score 0.89 and up, and lines that belong stay under 0.5.
+    static let sure = 0.8
     static let address = URL(string: "https://api.typesafe.ai/v1/systemone")!
     let key: String
     let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -113,14 +115,16 @@ public struct Jev: Sendable {
             }
             var state: [String: Any] = ["recording": part.map(\.text)]; if !about.isEmpty { state["must_stay"] = about }
             let a = try await ask(state, q); var r = Reading()
-            for s in part { if a["a\(s.id)"] ?? 0 > 0.85 { r.asides.insert(s.id) } else if a["w\(s.id)"] ?? 0 > 0.85 { r.wander.insert(s.id) } }
-            for (k, p) in pairs.sorted(by: { $0.value.1 < $1.value.1 }) where a[k] ?? 0 > 0.85 { r.again[p.0] = p.1 }
+            for s in part { if a["a\(s.id)"] ?? 0 > Self.sure { r.asides.insert(s.id) } else if a["w\(s.id)"] ?? 0 > Self.sure { r.wander.insert(s.id) } }
+            for (k, p) in pairs.sorted(by: { $0.value.1 < $1.value.1 }) where a[k] ?? 0 > Self.sure { r.again[p.0] = p.1 }
             return r
         }
         var all = Reading(); for r in found { all.asides.formUnion(r.asides); all.wander.formUnion(r.wander); all.again.merge(r.again) { max($0, $1) } }
         // A reading that would throw out much of the recording has misunderstood it.
-        let most = max(2, sentences.count / 5)
-        if all.asides.count > most { all.asides = [] }; if all.wander.count > most { all.wander = [] }; if all.again.count > most { all.again = [:] }
+        // Words are counted, not lines: people talk to the crew in short bursts.
+        let size = Dictionary(uniqueKeysWithValues: sentences.map { ($0.id, $0.tokens.count) }), whole = size.values.reduce(0, +)
+        func tooMuch(_ lines: some Sequence<Int>) -> Bool { lines.reduce(0) { $0 + (size[$1] ?? 0) } * 3 > max(whole, 60) }
+        if tooMuch(all.asides) { all.asides = [] }; if tooMuch(all.wander) { all.wander = [] }; if tooMuch(all.again.keys) { all.again = [:] }
         // Said three times: both earlier ones give way to the last.
         for (line, used) in all.again { var u = used; while let n = all.again[u], n > u { u = n }; all.again[line] = u }
         return all
