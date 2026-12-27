@@ -195,7 +195,8 @@ public actor Toolbox {
         for m in a.strs("media") { p.clips.append(try await Analysis.analyze(URL(fileURLWithPath: (m as NSString).expandingTildeInPath), locale: Locale(identifier: a.str("language") ?? "en_US"))) }
         guard !p.clips.isEmpty else { throw ManiaicError("Give at least one recording.") }
         let lines = Script.sentences(p.clips)
-        p.cuts = Planner.rules(lines, brief: p.brief).map { CutBuilder.build($0, project: p, sentences: lines) }
+        let reading = try? await Jev.current()?.read(lines, brief: p.brief)   // without Jev, the rules decide alone
+        p.cuts = Planner.rules(lines, brief: p.brief, reading: reading).map { CutBuilder.build($0, project: p, sentences: lines) }
         for c in p.clips { p.faces[c.id] = await FaceScan.scan(c) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try p.save(to: url)
@@ -270,7 +271,7 @@ public actor Toolbox {
             for n in a.ints("lines") { let l = try line(n, lines); p.setSpeaker(a.str("name"), clip: l.source, words: l.words) }
             return .text("Speakers: \(p.speakers.joined(separator: ", ").ifEmpty("none"))")
         case "search_footage":
-            await see(&p); let h = Finder.search(try a.need("query"), in: p)
+            await see(&p); let q = try a.need("query"), h = (try? await Jev.current()?.search(q, in: p)) ?? Finder.search(q, in: p)
             return .text(h.map { "- \(p.clip($0.clip)?.name ?? "") \(f($0.span.start))-\(f($0.span.end)) s, \($0.why.rawValue): \($0.text)" }.joined(separator: "\n").ifEmpty("Nothing matches."))
         case "nest_clips", "unnest_clip":
             let i = try index(p, a)
@@ -346,7 +347,7 @@ public actor Toolbox {
             c.captions.language = to; c.captions.on = true
             said = left.isEmpty ? "Captions are in \(Languages.name(to))." : "These lines still need translating. Call again with translations for them:\n" + left.joined(separator: "\n")
         case "suggest_broll":
-            await see(&p); let l = Finder.broll(c, p)
+            await see(&p); let l = (try? await Jev.current()?.broll(c, p)) ?? Finder.broll(c, p)
             return .text(l.map { "- \(p.clip($0.clip)?.name ?? "") from \(f($0.from)) s, at \(f($0.at)) for \(f($0.length)) s: \($0.because), in “\($0.line)”" }.joined(separator: "\n").ifEmpty("Nothing in the project's B-roll clearly matches the words."))
         case "cut_to_beat":
             guard let m = c.items.filter({ $0.kind == .audio }).max(by: { $0.length < $1.length }), let clip = m.source.flatMap(p.clip) else { throw ManiaicError("Add music to the cut first.") }
