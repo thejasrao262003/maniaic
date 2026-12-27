@@ -155,11 +155,15 @@ extension AppModel {
     func search(_ q: String) {
         guard !q.trimmingCharacters(in: .whitespaces).isEmpty else { hits = nil; return }
         guard !busy else { return }
-        Task { await lookThrough(); let p = project; hits = await Task.detached { Finder.search(q, in: p) }.value; if dirty { changed() } }
+        Task { await lookThrough(); let p = project; working = Jev.current() == nil ? nil : "Searching"
+            let found = await judged { try await $0.search(q, in: p) }; working = nil
+            if let found { hits = found } else { hits = await Task.detached { Finder.search(q, in: p) }.value }; if dirty { changed() } }
     }
     func suggestBroll() {
         guard let c = cut, !busy else { return }
-        Task { await lookThrough(); let p = project; ideas = await Task.detached { Finder.broll(c, p) }.value; if ideas?.isEmpty == true { banner = Banner(text: "Nothing in your B-roll clearly matches what's said. Add more pictures or video of the things you mention.") } }
+        Task { await lookThrough(); let p = project; working = Jev.current() == nil ? nil : "Matching B-roll to the words"
+            let found = await judged { try await $0.broll(c, p) }; working = nil
+            if let found { ideas = found } else { ideas = await Task.detached { Finder.broll(c, p) }.value }; if ideas?.isEmpty == true { banner = Banner(text: "Nothing in your B-roll clearly matches what's said. Add more pictures or video of the things you mention.") } }
     }
     func use(_ i: Finder.Idea) {
         guard let c = project.clip(i.clip) else { return }
