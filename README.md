@@ -109,10 +109,21 @@ Then ask for a whole video:
 
 If the project is open, you can watch the edits land on your timeline, and undo them.
 
+## ⚡ Give it a sharper ear
+
+"Hang on, is the red light on?" isn't a repeated take or dead air, so simple rules leave it in. [Jev](https://docs.typesafe.ai), a small, fast judgment model from TypeSafe, knows it isn't for your viewers. Paste your own key in **Settings → Jev** and MANIAIC uses it to:
+
+- **Clean up the script.** It finds remarks to the crew, tangents, and takes you said again in other words. Every line it takes out says why.
+- **Search by meaning.** "Harvest" finds *"Pick them when they're fully red and come off with a gentle twist."*
+- **Pick shorts and place B-roll** by what's being said.
+
+It's optional. Without a key, or when Jev can't be reached, MANIAIC's own rules do the job.
+
 ## 🔒 Your footage stays home
 
 - Transcribing, cutting and exporting happen **on your Mac**. No account, no tracking, no watermark.
 - The Claude features are optional and **ask before sending anything**. They send the transcript and the cut's details, never video or sound.
+- **Jev is off until you add a key.** While it's on, transcripts, file names and the names of things seen in your footage go to TypeSafe without asking each time. Video, pictures and sound don't. You can switch it off in Settings.
 - The chat also sends pictures you attach. It sees other frames only if you switch that on.
 - The MCP server's `view_frame` tool shows Claude a still picture from your video.
 
@@ -153,6 +164,7 @@ It's native Swift, with no Electron and no package dependencies. The app, the ch
 
 This is version 0.3, and honest about it.
 
+- Jev's judgments have been checked on two short made-up scripts and one recording, all in English. Watch the cut before you publish it.
 - The automatic cut has been tried mostly on English. In other languages it finds fewer filler words.
 - It can't judge style or expression.
 - Audio plug-ins have to be Audio Units, and only Apple's own have been tested. VST doesn't work.

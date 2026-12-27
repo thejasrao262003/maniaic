@@ -6,6 +6,7 @@
 - A warning when a removed line may change what was meant, such as two takes giving different numbers.
 - It checks its own work. It listens to the cut for clipped words, and looks at the joins for blinks, blur and bad framing.
 - Vertical shorts with captions, picked from the full video.
+- With your own Jev key, it also takes out remarks to the crew and takes said again in other words, and Tight loses tangents. **Clean Up with Jev**, in the editing menu, does the same to any cut in one step.
 
 **Starts from what you want**
 - A start screen where you can scrub through your latest cut, describe a video for Claude to make, or do one job: record, add captions, clean up sound, or find shorts.
@@ -28,7 +29,7 @@
 - Filters, blur, green screen, transitions, picture-in-picture, split screen and punch-in zooms.
 - Wide, vertical, square and other shapes, with a crop that follows the face.
 - Audio mixer with faders, meters, EQ, compression, a noise gate, a de-esser, pan, mute and solo. Even out clips recorded at different levels. Voice cleanup, music that ducks under speech, and loudness matching for YouTube, podcasts and broadcast.
-- Search your footage by what's said or shown, and get suggestions for where B-roll fits.
+- Search your footage by what's said or shown, and get suggestions for where B-roll fits. With a Jev key, both go by meaning, not only by matching words.
 - Cut to the beat of a song, and switch between up to nine cameras that MANIAIC lines up by sound. All of them play at once, and you switch with a click or the number keys while the cut plays.
 - Audio Unit plug-ins on every mixer channel, with their own windows. A crash in someone else's plug-in can't take MANIAIC down.
 - Go back to any point in the history, or to a version you saved.
