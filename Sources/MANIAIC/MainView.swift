@@ -430,6 +430,7 @@ struct SettingsView: View {
                 Text("Lets Claude open and edit your MANIAIC projects with the same tools as the app. Paste this in Terminal once:").foregroundStyle(.secondary)
                 if let u = AppModel.toolServer { HStack { Text("claude mcp add maniaic -- \"\(u.path)\"").font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(2); Spacer(); Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("claude mcp add maniaic -- \"\(u.path)\"", forType: .string) } } }
             }
+            JevSettings()
             Section("Claude") {
                 Toggle("Send transcripts to Claude without asking", isOn: $maySend)
                 Text(Planner.claudePath() == nil ? "Claude Code isn't installed on this Mac." : "Uses the Claude Code sign-in on this Mac. Words, titles, file names and pictures you attach are sent, never video or sound. Claude only takes its own stills from a cut if you turn that on under + in the chat.").foregroundStyle(.secondary)
