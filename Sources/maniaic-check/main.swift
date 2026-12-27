@@ -10,6 +10,8 @@ var out: URL?
 if let i = args.firstIndex(of: "--out"), i + 1 < args.count { out = URL(fileURLWithPath: args[i + 1]); args.removeSubrange(i...(i + 1)) }
 var ask: String?
 if let i = args.firstIndex(of: "--ask"), i + 1 < args.count { ask = args[i + 1]; args.removeSubrange(i...(i + 1)) }
+// --jev: asks the real Jev about a made-up recording with known answers.
+if args == ["--jev"] { do { exit(try await Judge.run()) } catch { print(error.localizedDescription); exit(1) } }
 // --edit project.maniaic "what to change": what the app's "Ask for a change" box does, on a copy.
 if args.count == 3, args[0] == "--edit" {
     do {
