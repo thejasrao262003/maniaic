@@ -87,14 +87,37 @@ public enum Finder {
         /// Where it goes in the cut, what to show, and the words that suggested it.
         public let clip: UUID, from: Double, at: Double, length: Double, line: String, because: String, score: Double
     }
-    /// B-roll from the person's own footage that matches what's being said. Each clip is suggested once.
-    public static func broll(_ cut: Cut, _ p: Project, limit: Int = 8) -> [Idea] {
-        let words = cut.spokenWords(p); guard !words.isEmpty else { return [] }
-        let busy = cut.items.filter { $0.kind == .video || $0.kind == .image }.map { TimeSpan($0.at, $0.end) }
+    /// The sentences of a cut, as they're heard.
+    static func lines(_ cut: Cut, _ p: Project) -> [[Word]] {
         var lines: [[Word]] = [[]]
-        for (w, _) in words { lines[lines.count - 1].append(w); if w.text.last.map({ ".?!".contains($0) }) ?? false { lines.append([]) } }
+        for (w, _) in cut.spokenWords(p) { lines[lines.count - 1].append(w); if w.text.last.map({ ".?!".contains($0) }) ?? false { lines.append([]) } }
+        return lines.filter { !$0.isEmpty }
+    }
+    /// What a clip shows, in words: its name and the things seen most.
+    static func about(_ c: SourceClip, _ p: Project) -> String {
+        var n: [String: Int] = [:]; for s in p.sights[c.id] ?? [] { for l in s.labels { n[l, default: 0] += 1 } }
+        let most = n.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(8).map(\.key)
+        return ([(c.name as NSString).deletingPathExtension.replacingOccurrences(of: "[_-]+", with: " ", options: .regularExpression)] + most).joined(separator: ", ")
+    }
+    /// The different things a clip shows, and when.
+    static func seen(_ c: SourceClip, _ p: Project) -> [Hit] {
+        var out: [Hit] = []; let step = c.isImage ? c.duration : max(2, c.duration / 150)
+        for s in p.sights[c.id] ?? [] where !s.labels.isEmpty {
+            let t = s.labels.prefix(6).joined(separator: ", "), end = min(c.duration, s.time + step)
+            if let l = out.last, l.text == t { out[out.count - 1] = Hit(clip: c.id, span: TimeSpan(l.span.start, end), why: .shown, text: t, score: 0) }
+            else { out.append(Hit(clip: c.id, span: TimeSpan(max(0, s.time - 0.5), end), why: .shown, text: t, score: 0)) }
+        }
+        return out
+    }
+    struct Fit: Hashable, Sendable { let line: Int, clip: UUID }
+
+    /// B-roll from the person's own footage that matches what's being said. Each clip is suggested once.
+    /// `fit` says how well each clip suits each line. Without it, words that match decide.
+    public static func broll(_ cut: Cut, _ p: Project, limit: Int = 8) -> [Idea] { broll(cut, p, limit: limit, fit: nil) }
+    static func broll(_ cut: Cut, _ p: Project, limit: Int, fit: [Fit: Double]?) -> [Idea] {
+        let busy = cut.items.filter { $0.kind == .video || $0.kind == .image }.map { TimeSpan($0.at, $0.end) }
         var all: [Idea] = []
-        for l in lines where !l.isEmpty {
+        for (n, l) in lines(cut, p).enumerated() {
             let text = l.map(\.text).joined(separator: " ")
             for c in p.clips where c.extra && c.hasVideo {
                 let names = terms((c.name as NSString).deletingPathExtension)
@@ -103,10 +126,14 @@ public enum Finder {
                     for n in names { let v = alike(t, n) * 1.1; if v > best?.0 ?? 0.5 { best = (v, w, n, 0) } }
                     for s in p.sights[c.id] ?? [] { for x in s.labels { for k in terms(x) { let v = alike(t, k); if v > best?.0 ?? 0.5 { best = (v, w, x, s.time) } } } }
                 } }
+                if let fit {
+                    guard let v = fit[Fit(line: n, clip: c.id)], v > 0.7 else { continue }
+                    best = best.map { (v, $0.1, $0.2, $0.3) } ?? (v, l[0], "", 0)
+                }
                 guard let b = best else { continue }
                 let at = p.rate.snap(max(l[0].start, b.1.start - 0.3)), len = min(4, max(1.5, l.last!.end - at), c.isImage ? 4 : c.duration - max(0, b.3 - 0.5), cut.duration - at)
                 guard len > 0.8, !busy.contains(where: { $0.overlap(TimeSpan(at, at + len)) > 0 }) else { continue }
-                all.append(Idea(clip: c.id, from: c.isImage ? 0 : max(0, b.3 - 0.5), at: at, length: p.rate.snap(len), line: text, because: "“\(b.1.text.trimmingCharacters(in: .punctuationCharacters))” and \(b.2)", score: b.0))
+                all.append(Idea(clip: c.id, from: c.isImage ? 0 : max(0, b.3 - 0.5), at: at, length: p.rate.snap(len), line: text, because: b.2.isEmpty ? "Shows what this line is about" : "“\(b.1.text.trimmingCharacters(in: .punctuationCharacters))” and \(b.2)", score: b.0))
             }
         }
         var out: [Idea] = []

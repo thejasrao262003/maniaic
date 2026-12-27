@@ -7,10 +7,27 @@ public enum Shorts {
         public init(lines: ClosedRange<Int>, title: String, why: String) { self.lines = lines; self.title = title; self.why = why }
     }
 
+    /// A run of whole lines that could be a short.
+    struct Stretch: Sendable {
+        let lines: [Sentence], score: Double
+        func overlaps(_ o: Stretch) -> Bool { lines[0].id <= o.lines.last!.id && o.lines[0].id <= lines.last!.id }
+        func pick(_ why: String) -> Pick {
+            let w = lines[0].text.split(separator: " ")
+            return Pick(lines: lines[0].id...lines.last!.id, title: w.prefix(6).joined(separator: " ").trimmingCharacters(in: .punctuationCharacters) + (w.count > 6 ? "…" : ""), why: why)
+        }
+    }
+
     /// Rules only: whole thoughts of 15 to 50 seconds that open strongly. Needs a person to check they make sense alone.
     public static func find(_ sentences: [Sentence], in cut: Cut, count: Int = 3) -> [Pick] {
+        var out: [Stretch] = []
+        for s in stretches(sentences, in: cut) where !out.contains(where: { $0.overlaps(s) }) { out.append(s); if out.count == count { break } }
+        return out.sorted { $0.lines[0].id < $1.lines[0].id }.map { $0.pick("Opens on a strong line and ends on a finished sentence") }
+    }
+
+    /// Every stretch that could stand alone, best first.
+    static func stretches(_ sentences: [Sentence], in cut: Cut) -> [Stretch] {
         let kept = sentences.filter { cut.covers($0.source, $0.span.mid) }
-        var best: [(Double, Int, Int)] = []
+        var best: [Stretch] = []
         for i in kept.indices {
             let first = kept[i]
             guard let f = first.tokens.first, first.tokens.count >= 4, !MeaningGuard.pointsBack.contains(f), !MeaningGuard.turns.contains(f), !["and", "so", "because", "or", "then"].contains(f) else { continue }
@@ -26,15 +43,11 @@ public enum Shorts {
                 if len > 50 { break }
                 guard len >= 15, kept[j].complete else { continue }
                 let next = j + 1 < kept.count ? kept[j + 1].tokens.first ?? "" : ""
-                best.append((score + (MeaningGuard.pointsBack.contains(next) || next == "and" ? -1 : 1) + (j == kept.count - 1 ? 0.5 : 0) - abs(len - 30) / 25, i, j))
+                let ending = MeaningGuard.pointsBack.contains(next) || next == "and" ? -1.0 : 1.0, last = j == kept.count - 1 ? 0.5 : 0
+                best.append(Stretch(lines: Array(kept[i...j]), score: score + ending + last - abs(len - 30) / 25))
             }
         }
-        var out: [(Int, Int)] = []
-        for (_, i, j) in best.sorted(by: { $0.0 > $1.0 }) where out.count < count && !out.contains(where: { $0.0 <= j && i <= $0.1 }) { out.append((i, j)) }
-        return out.sorted { $0.0 < $1.0 }.map { i, j in
-            let w = kept[i].text.split(separator: " ")
-            return Pick(lines: kept[i].id...kept[j].id, title: w.prefix(6).joined(separator: " ").trimmingCharacters(in: .punctuationCharacters) + (w.count > 6 ? "…" : ""), why: "Opens on a strong line and ends on a finished sentence")
-        }
+        return best.sorted { $0.score > $1.score }
     }
 
     public static func build(_ pick: Pick, from cut: Cut, sentences: [Sentence], project: Project) throws -> Cut {

@@ -3,15 +3,21 @@ import FoundationModels
 
 public enum Planner {
     /// The three cuts, from rules alone. Works offline and never invents an edit.
-    public static func rules(_ sentences: [Sentence], prefs: Preferences = Preferences(), extraAsides: [Int: String] = [:], brief: Brief = Brief()) -> [EditPlan] {
+    public static func rules(_ sentences: [Sentence], prefs: Preferences = Preferences(), extraAsides: [Int: String] = [:], brief: Brief = Brief(), reading: Jev.Reading? = nil) -> [EditPlan] {
         let wanted = Set(brief.keep.split(separator: " ").map { Script.norm(String($0)) }.filter { $0.count > 3 })
         let retakes = Script.retakes(sentences)
         return CutKind.main.map { kind in
             var p = EditPlan(kind: kind, pause: ([.tight: 0.16, .story: 0.42, .natural: 0.8][kind]!) * prefs.pauseScale, dropFillers: kind != .natural && !prefs.keepFillers)
             for r in retakes { p.dropLines[r.dropped] = .init(.retake, r.falseStart ? "False start" : "Repeated later", usedInstead: r.kept) }
+            if kind != .natural, let reading {
+                let there = Set(sentences.map(\.id))
+                for (line, used) in reading.again where p.dropLines[line] == nil && p.dropLines[used] == nil && there.contains(used) { p.dropLines[line] = .init(.retake, "Said again in other words", usedInstead: used) }
+            }
             if kind != .natural, !prefs.keepAsides {
                 for s in sentences where p.dropLines[s.id] == nil && wanted.isDisjoint(with: s.tokens) {
                     if Script.isAside(s) { p.dropLines[s.id] = .init(.tangent, "Not for the viewer") }
+                    else if reading?.asides.contains(s.id) == true { p.dropLines[s.id] = .init(.tangent, "Not for the viewer") }
+                    else if kind == .tight, reading?.wander.contains(s.id) == true { p.dropLines[s.id] = .init(.tangent, "Wanders off the subject") }
                     else if kind == .tight, let r = extraAsides[s.id] { p.dropLines[s.id] = .init(.tangent, r) }
                 }
             }
