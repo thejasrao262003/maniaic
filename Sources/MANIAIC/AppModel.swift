@@ -243,9 +243,10 @@ import ManiaicCore
         }
         working = "Marking up the script"
         let scope = onlyNew ? sentences.filter { s in added.contains { $0.id == s.source } } : sentences
-        let asides = await Planner.onDeviceAsides(scope)
+        let brief = project.brief, reading = await judged { try await $0.read(scope, brief: brief) }
+        let asides = reading == nil ? await Planner.onDeviceAsides(scope) : [:]
         if Task.isCancelled { working = nil; return }
-        let made = Planner.rules(scope, prefs: prefs, extraAsides: asides, brief: project.brief)
+        let made = Planner.rules(scope, prefs: prefs, extraAsides: asides, brief: project.brief, reading: reading)
         if onlyNew {
             var part = project; part.clips = added
             for p in made {
@@ -577,12 +578,21 @@ import ManiaicCore
         }
     }
     func findShorts() {
-        guard let base = project.cuts.first(where: { $0.kind == .story }) else { return }
-        let picks = Shorts.find(sentences, in: base), p = project
+        guard let base = project.cuts.first(where: { $0.kind == .story }), !busy else { return }
+        guard Jev.current() != nil else { makeShorts(Shorts.find(sentences, in: base), from: base); return }
+        working = "Jev is picking shorts"
+        Task {
+            let lines = sentences, picks = await judged { try await $0.shorts(lines, in: base) }; working = nil
+            guard project.cuts.first(where: { $0.id == base.id }) == base else { problem = "You edited Story while Jev was reading, so no shorts were made. Try again."; return }
+            makeShorts(picks ?? Shorts.find(sentences, in: base), from: base, by: picks == nil ? "rules" : "Jev")
+        }
+    }
+    private func makeShorts(_ picks: [Shorts.Pick], from base: Cut, by who: String = "rules") {
+        let p = project
         let made = picks.compactMap { try? Shorts.build($0, from: base, sentences: sentences, project: p) }.filter { m in !project.cuts.contains { $0.name == m.name } }
         guard let first = made.first else { banner = Banner(text: "No new 15 to 50 second stretch stands on its own here. Select lines in the script and choose Make a short."); return }
         push("Find shorts"); project.cuts += made; changed(); choose(first.id)
-        banner = Banner(text: "Made \(made.count) short\(made.count == 1 ? "" : "s"). Watch each one through: rules picked them, not a person.")
+        banner = Banner(text: "Made \(made.count) short\(made.count == 1 ? "" : "s"). Watch each one through: \(who) picked them, not a person.")
     }
     func makeShort(_ clip: UUID, _ words: Range<Int>) {
         guard let base = cut, let a = sentences.first(where: { $0.source == clip && $0.words.contains(words.lowerBound) }), let b = sentences.first(where: { $0.source == clip && $0.words.contains(words.upperBound - 1) }) else { return }
