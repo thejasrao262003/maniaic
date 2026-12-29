@@ -367,7 +367,7 @@ public final class Model: @unchecked Sendable {
         case .top:
             // The part that goes round the head decides the size, however wide the brim is.
             let tall = hi.y - lo.y, band = outline.map { quarter.act($0) }.filter { $0.y > lo.y + tall * 0.38 && $0.y < lo.y + tall * 0.58 && abs($0.x - mid.x) < wide * 0.42 }.map { abs($0.x - mid.x) }.max() ?? wide / 2
-            size = head * 1.17 / max(0.05, min(wide, band * 2)) * grow; spot = SIMD3(c.eyes.x, c.crown - 0.072, (c.bridge + c.back) / 2) - size * SIMD3(mid.x, lo.y, mid.z)
+            size = head * 1.24 / max(0.05, min(wide, band * 2)) * grow; spot = SIMD3(c.eyes.x, c.crown - 0.082, (c.bridge + c.back) / 2) - size * SIMD3(mid.x, lo.y, mid.z)
         }
         // Moving it across the frame by hand moves it the same way on the head.
         let reach = path.usual / focal, by = SIMD3(Float(v(.x) * frame.width) * reach, Float(v(.y) * frame.height) * reach, Float(worn.out / 100))
