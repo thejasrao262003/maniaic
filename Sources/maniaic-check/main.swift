@@ -29,6 +29,8 @@ if args.count == 3, args[0] == "--edit" {
         exit(after == cut ? 1 : 0)
     } catch { print("error: \(error.localizedDescription)"); exit(1) }
 }
+// --models folder: draws every 3D model in it on one sheet.
+if args.count == 2, args[0] == "--models" { exit(await Models.run(URL(fileURLWithPath: args[1])) == 0 ? 0 : 1) }
 if args.count == 3, args[0] == "--finish" {
     do { print(args[1]); let u = URL(fileURLWithPath: args[2]); exit(try await (Later.parts.contains(args[1]) ? Later.run(args[1], u) : Finish.run(args[1], u)) == 0 ? 0 : 1) } catch { print("  FAIL \(args[1]): \(error.localizedDescription)"); exit(1) }
 }
