@@ -11,7 +11,7 @@ extension Cut {
     /// A stretch of footage as a main clip on whole frames. Pictures are held for the length of the stretch.
     public static func piece(_ clip: SourceClip, _ span: TimeSpan, rate: FrameRate) -> Segment {
         if clip.isImage {
-            var s = Segment(source: clip.id, start: 0, end: 0); s.freeze = max(rate.frame, rate.snap(span.length)); if clip.isSolid { s.look.fit = .fill }
+            var s = Segment(source: clip.id, start: 0, end: 0); s.freeze = max(rate.frame, rate.snap(span.length)); if clip.isSolid { s.look.fit = .fill }; s.look = clip.isModel ? clip.firstLook : s.look
             return s
         }
         let last = max(rate.frame, rate.snapDown(clip.duration)), a = min(max(0, rate.snap(span.start)), last - rate.frame)
@@ -62,12 +62,13 @@ extension Cut {
             let len = segments[i].length; guard clip.isImage || clip.duration >= len - rate.frame else { return false }
             let a = clip.isImage ? 0 : rate.snapDown(min(max(0, from), max(0, clip.duration - len)))
             var n = Cut.piece(clip, TimeSpan(a, a + len), rate: rate); let s = segments[i]
-            n.id = id; n.volumeDB = s.volumeDB; n.muted = s.muted; n.transition = s.transition; n.off = s.off; let fit = n.look.fit; n.look = s.look; if clip.isSolid { n.look.fit = fit }; segments[i] = n
+            n.id = id; n.volumeDB = s.volumeDB; n.muted = s.muted; n.transition = s.transition; n.off = s.off; let fit = n.look.fit; n.look = s.look; if clip.isSolid { n.look.fit = fit }; if clip.isModel != (n.look.model != nil) { if clip.isModel { n.look = clip.firstLook } else { n.look.model = nil } }; segments[i] = n
             return true
         }
         guard let i = items.firstIndex(where: { $0.id == id }), items[i].source != nil, items[i].isSound ? clip.hasAudio : clip.hasVideo else { return false }
         let len = items[i].length; guard clip.isImage || clip.duration >= len - rate.frame else { return false }
         if !items[i].isSound { items[i].kind = clip.isImage ? .image : .video }
+        if clip.isModel, items[i].look.model == nil { items[i].look = clip.firstLook } else if !clip.isModel { items[i].look.model = nil }
         items[i].source = clip.id; items[i].speed = 1; items[i].start = clip.isImage ? 0 : min(max(0, from), max(0, clip.duration - len))
         return true
     }

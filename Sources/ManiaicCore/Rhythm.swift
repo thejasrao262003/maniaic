@@ -148,7 +148,7 @@ extension Cut {
             let from = p.isImage ? 0 : r.snap(min(max(0, slot * Double(k) + max(0, slot - len) * 0.4), max(0, p.duration - len - r.frame)))
             guard p.isImage || p.duration >= len else { continue }
             var s = Segment(source: p.id, start: from, end: from + len); s.muted = true
-            if p.isImage { s.look.setKey(.scale, at: 0, 1.02); s.look.setKey(.scale, at: len, 1.12); s.look.fit = .fill }
+            if p.isModel { s.look = p.firstLook } else if p.isImage { s.look.setKey(.scale, at: 0, 1.02); s.look.setKey(.scale, at: len, 1.12); s.look.fit = .fill }
             c.segments.append(s); used[p.id] = k + 1; t = e
         }
         guard !c.segments.isEmpty else { return nil }
