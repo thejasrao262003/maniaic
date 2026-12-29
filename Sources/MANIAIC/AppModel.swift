@@ -606,7 +606,11 @@ import ManiaicCore
     func deleteShort(_ id: UUID) { push("Delete short"); project.cuts.removeAll { $0.id == id && $0.kind == .short }; if cut == nil { cutID = project.cuts.first { $0.kind == .story }?.id }; trimSelection(); changed() }
     func correct(_ c: Correction) { editClips("Fix words") { cs in if let i = cs.firstIndex(where: { $0.id == c.clip }) { cs[i].correct(c.words, to: c.text) } } }
 
-    func splitAtPlayhead() { let r = project.rate, t = clock.time; edit("Split") { $0.split(at: t, rate: r) } }
+    /// Splits the overlays and sounds that are selected, or the main track when none are.
+    func splitAtPlayhead() {
+        let r = project.rate, t = clock.time, on = cut?.items.filter { selection.contains($0.id) && $0.at < t && $0.end > t }.map(\.id) ?? []
+        edit("Split") { c in if on.isEmpty { c.split(at: t, rate: r) } else { for i in on { c.split(item: i, at: t, rate: r) } } }
+    }
     func deleteSelection() {
         if selection.isEmpty, range != nil { deleteRange(); return }
         guard !selection.isEmpty, let cut else { return }
