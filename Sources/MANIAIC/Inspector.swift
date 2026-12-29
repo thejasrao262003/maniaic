@@ -160,18 +160,32 @@ struct Inspector: View {
         let motions = c.motions ?? []
         func set(_ n: String, live: Bool = false, _ f: @escaping (inout ModelLook) -> Void) { model.look(n, live: live) { var k = $0.model ?? ModelLook(); f(&k); $0.model = k } }
         func slide(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ rest: Double, _ text: @escaping (Double) -> String, _ f: @escaping (inout ModelLook, Double) -> Void) -> some View { SliderRow(title: t, value: min(max(v, r.lowerBound), r.upperBound), range: r, neutral: rest, text: text, set: { x in set(t, live: true) { f(&$0, x) } }, done: model.endLive) }
+        let worn = m.worn, over = model.cut?.items.contains { model.targets.contains($0.id) } == true
         return group("3D model") {
+            if over {
+                Text("Worn by someone").foregroundStyle(Theme.second.ui)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    pick("No one", worn == nil) { model.wear(nil) }
+                    ForEach([Worn.Spot.top, .eyes, .face, .head, .whole], id: \.self) { k in pick(k.title, worn?.spot == k) { model.wear(k) } }
+                }.disabled(model.busy)
+                if let worn {
+                    slide("Further out", worn.out, -5...5, 0, { String(format: "%.1f cm", $0) }) { $0.worn?.out = $1 }
+                    if worn.spot == .whole { Toggle("Talks and blinks like them", isOn: Binding(get: { worn.still != true }, set: { v in set("Acting") { $0.worn?.still = v ? nil : true } })).toggleStyle(.checkbox).help("For characters with shape keys named like the iPhone's, such as jawOpen and eyeBlinkLeft") }
+                } else { Text(HeadModel.ready ? "It follows the head of whoever is in the footage under it." : "It follows the head of whoever is in the footage under it. The first time, this downloads Google's face model (\(HeadModel.size) MB). Your video stays on this Mac.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
+            }
             row(.turn, l, at); row(.tip, l, at)
-            slide("Keeps turning", m.spin, -180...180, 0, { abs($0) < 0.5 ? "Off" : "\(Int($0.rounded()))°/s" }) { $0.spin = $1 }
-            Text("Or hold Option and drag it in the preview.").foregroundStyle(Theme.faint.ui)
+            if worn == nil {
+                slide("Keeps turning", m.spin, -180...180, 0, { abs($0) < 0.5 ? "Off" : "\(Int($0.rounded()))°/s" }) { $0.spin = $1 }
+                Text("Or hold Option and drag it in the preview.").foregroundStyle(Theme.faint.ui)
+            }
             Text("Light").foregroundStyle(Theme.second.ui)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) { ForEach(ModelLook.Light.allCases, id: \.self) { k in pick(k.title, m.light == k) { set("Light") { $0.light = k } } } }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) { ForEach(worn == nil ? ModelLook.Light.floating : [.shot] + ModelLook.Light.floating, id: \.self) { k in pick(k.title, m.light == k) { set("Light") { $0.light = k } } } }
             slide("Brightness", m.brightness, 0...3, 1, percent) { $0.brightness = $1 }
             slide("Light from", m.lightTurn, -180...180, 0, { "\(Int($0.rounded()))°" }) { $0.lightTurn = $1 }
             Text("Made of").foregroundStyle(Theme.second.ui)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) { ForEach(ModelLook.Finish.allCases, id: \.self) { k in pick(k.title, m.finish == k) { set("Material") { $0.finish = k } } } }
-            slide("Perspective", m.lens, 10...90, 32, { "\(Int($0.rounded()))°" }) { $0.lens = $1 }
-            Toggle("Shadow on the ground", isOn: Binding(get: { m.shadow }, set: { v in set("Shadow") { $0.shadow = v } })).toggleStyle(.checkbox)
+            if worn == nil { slide("Perspective", m.lens, 10...90, 32, { "\(Int($0.rounded()))°" }) { $0.lens = $1 } }
+            Toggle(worn == nil ? "Shadow on the ground" : "Shadow on their face", isOn: Binding(get: { m.shadow }, set: { v in set("Shadow") { $0.shadow = v } })).toggleStyle(.checkbox)
             if !motions.isEmpty {
                 Toggle("Play its animation", isOn: Binding(get: { m.plays }, set: { v in set("Model animation") { $0.plays = v } })).toggleStyle(.checkbox)
                 if m.plays {

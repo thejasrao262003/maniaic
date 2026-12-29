@@ -229,6 +229,24 @@ extension AppModel {
 
     // MARK: Movement
 
+    /// Puts the selected 3D model on whoever is in the footage under it. Nil takes it off.
+    func wear(_ spot: Worn.Spot?) {
+        guard let cut, !busy, let it = cut.items.first(where: { targets.contains($0.id) && $0.look.model != nil }) else { return }
+        guard let spot else { edit("Take it off", in: cut.id) { c in if let i = c.items.firstIndex(where: { $0.id == it.id }) { c.items[i].look.takeOff() } }; return }
+        Task {
+            working = HeadModel.ready ? "Following their head" : "Getting Google's face model"; defer { working = nil }
+            func show(_ t: String) -> @Sendable (Double) -> Void { { f in Task { @MainActor [weak self] in if self?.working?.hasPrefix(t) == true { self?.working = "\(t), \(Int(f * 100))%" } } } }
+            do {
+                try await HeadModel.fetch(progress: show("Getting Google's face model")); working = "Following their head"
+                let seen = try await Heads.find(for: it, in: cut, project, progress: show("Following their head"))
+                edit("Wear it", in: cut.id) { c in
+                    guard let i = c.items.firstIndex(where: { $0.id == it.id }) else { return }
+                    if c.items[i].look.model?.worn == nil { c.items[i].look.wear(spot) } else { c.items[i].look.model?.worn?.spot = spot }
+                }
+                if seen < 0.97 { banner = Banner(text: "Their face can be seen \(Int((seen * 100).rounded()))% of the time. It's hidden for the rest.") }
+            } catch { problem = error.localizedDescription }
+        }
+    }
     func setSteady(_ v: Double?) {
         guard let cut, !busy else { return }
         guard let v else { look("Stabilise") { $0.steady = nil }; return }
