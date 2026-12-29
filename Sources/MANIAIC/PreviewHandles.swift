@@ -7,6 +7,8 @@ struct PreviewHandles: View {
     @ObservedObject var model: AppModel
     @ObservedObject var clock: PlayClock
     @ViewState private var boxFrom: CGRect?
+    /// Holding Option when a drag starts turns a 3D model instead of moving it.
+    @ViewState private var turning = false
     @ViewState private var from: (id: UUID, look: Look, size: CGFloat)?
 
     var body: some View {
@@ -70,10 +72,14 @@ struct PreviewHandles: View {
                 ?? cut.segments.first { model.selection.contains($0.id) && Swatch.box($0.id, cut, model.project, at: t) != nil }?.id
             guard let hit, let l = look(hit, cut) else { if !model.selection.isEmpty { model.selection = [] }; return }
             if !model.selection.contains(hit) { model.selection = [hit] }
-            from = (hit, l, 1)
+            from = (hit, l, 1); turning = l.model != nil && NSEvent.modifierFlags.contains(.option)
         }
         guard let f = from, hypot(d.translation.width, d.translation.height) > 2 else { return }
         let at = clock.time - begin(f.id, cut)
+        if turning {
+            let a = f.look.value(.turn, at: at) + d.translation.width / pic.width * 360, b = min(max(f.look.value(.tip, at: at) + d.translation.height / pic.height * 180, -180), 180)
+            set(f.id, "Turn model") { put(&$0, .turn, a, at); put(&$0, .tip, b, at) }; return
+        }
         var x = f.look.value(.x, at: at) + d.translation.width / pic.width, y = f.look.value(.y, at: at) - d.translation.height / pic.height
         if model.snapping { if abs(x) < 0.012 { x = 0 }; if abs(y) < 0.012 { y = 0 } }
         set(f.id, "Move in frame") { put(&$0, .x, x, at); put(&$0, .y, y, at) }
