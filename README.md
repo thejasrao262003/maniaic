@@ -188,6 +188,8 @@ If MANIAIC saved you from take 38, **leave a ⭐**. It helps other people find i
 
 [MIT](LICENSE). Use it, change it, ship it.
 
+Wearing 3D models uses [Google's GNM head and landmark models](https://github.com/google/GNM) (Apache 2.0). MANIAIC downloads them from Google the first time you need them.
+
 <div align="center">
 <br>
 <sub>Rusty, the robot in the pictures, was made for the trailer. His voice is <a href="https://github.com/hexgrad/kokoro">Kokoro</a>. He nailed it. One take. 🍞</sub>
