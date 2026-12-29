@@ -104,7 +104,7 @@ public final class Model: @unchecked Sendable {
     public private(set) var length = 0.0
     /// The names of its animations.
     public var motions: [String] { gltf?.clips.filter { $0.length > 0 }.map(\.name) ?? (length > 0 ? ["Animation"] : []) }
-    private let scene = SCNScene(), renderer: SCNRenderer, camera = SCNNode()
+    private let scene = SCNScene(), renderer: SCNRenderer, camera = SCNNode(), close = SCNNode()
     /// Tilts everything, floor included, so tipping a model forward looks down on it.
     private let tip = SCNNode(), turn = SCNNode(), body = SCNNode(), floor = SCNNode(), sun = SCNNode()
     private var gltf: GLTF?, players: [SCNAnimationPlayer] = [], own: [(SCNGeometry, [SCNMaterial])] = [], coat = ModelLook.Finish.original
@@ -155,7 +155,8 @@ public final class Model: @unchecked Sendable {
         // Its own lamps and cameras would fight with the ones here.
         body.enumerateHierarchy { n, _ in n.light = nil; n.camera = nil; if n.geometry is SCNFloor { n.geometry = nil } }
         scene.rootNode.addChildNode(tip); tip.addChildNode(turn); tip.addChildNode(floor); turn.addChildNode(body)
-        camera.camera = SCNCamera(); scene.rootNode.addChildNode(camera); scene.rootNode.addChildNode(sun)
+        // The one for worn models has the footage's own projection, which a camera can't be talked out of afterwards.
+        for n in [camera, close] { n.camera = SCNCamera(); scene.rootNode.addChildNode(n) }; scene.rootNode.addChildNode(sun)
         renderer.scene = scene; renderer.pointOfView = camera; renderer.isJitteringEnabled = false; renderer.autoenablesDefaultLighting = false
         body.enumerateHierarchy { n, _ in
             if let g = n.geometry { own.append((g, g.materials)); n.castsShadow = true }
@@ -334,7 +335,7 @@ public final class Model: @unchecked Sendable {
         last = (key, i); return i
     }
 
-    private func bare() { hides.isHidden = true; shaded.isHidden = true; tip.simdPosition = .zero; camera.camera!.projectionTransform = SCNMatrix4Identity; camera.camera!.projectionDirection = .vertical }
+    private func bare() { hides.isHidden = true; shaded.isHidden = true; tip.simdPosition = .zero; renderer.pointOfView = camera }
 
     private func shine(_ look: ModelLook, on place: SIMD3<Float>, near: Bool = false, _ glow: Lights? = nil) {
         let s = glow ?? Lights.of(look.light), a = look.lightTurn * .pi / 180
@@ -384,9 +385,9 @@ public final class Model: @unchecked Sendable {
         tip.simdPosition = place; tip.simdOrientation = q * simd_quatf(angle: Float(-v(.rotation)) * .pi / 180, axis: SIMD3(0, 0, 1)) * simd_quatf(angle: tipped * .pi / 180, axis: SIMD3(1, 0, 0))
         turn.simdOrientation = simd_quatf(angle: (turned + Float((style.spin * now).truncatingRemainder(dividingBy: 360))) * .pi / 180, axis: SIMD3(0, 1, 0))
         let near = max(0.05, -place.z - 0.3 * k - 1), far = -place.z + 0.4 * k + 1
-        camera.simdPosition = .zero; camera.camera!.zNear = Double(near); camera.camera!.zFar = Double(far)
+        renderer.pointOfView = close; close.camera!.zNear = Double(near); close.camera!.zFar = Double(far)
         let l = (centre.x - reachOut) / focal, r = (centre.x + reachOut) / focal, b = (centre.y - reachOut) / focal, u = (centre.y + reachOut) / focal
-        camera.camera!.projectionTransform = SCNMatrix4(simd_float4x4(rows: [SIMD4(2 / (r - l), 0, (r + l) / (r - l), 0), SIMD4(0, 2 / (u - b), (u + b) / (u - b), 0), SIMD4(0, 0, -(far + near) / (far - near), -2 * far * near / (far - near)), SIMD4(0, 0, -1, 0)]))
+        close.camera!.projectionTransform = SCNMatrix4(simd_float4x4(rows: [SIMD4(2 / (r - l), 0, (r + l) / (r - l), 0), SIMD4(0, 2 / (u - b), (u + b) / (u - b), 0), SIMD4(0, 0, -(far + near) / (far - near), -2 * far * near / (far - near)), SIMD4(0, 0, -1, 0)]))
         if style.light == .shot, seenIn?.0 !== path { seenIn = (path, Lights.of(c.glow)) }
         shine(style, on: place, near: true, style.light == .shot ? seenIn?.1 : nil)
         let skin = shaded.geometry!.firstMaterial!; skin.setValue(SCNVector3(place), forKey: "prop"); skin.setValue(SCNVector3(q.act(c.eyes * k) + at), forKey: "eyes"); skin.setValue(SCNVector3(q.act(SIMD3(0, 0, 1)) / k), forKey: "ahead")
