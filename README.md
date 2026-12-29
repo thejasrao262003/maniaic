@@ -186,6 +186,8 @@ This is version 0.3, and honest about it.
 - Audio plug-ins have to be Audio Units, and only Apple's own have been tested. VST doesn't work.
 - Files for Final Cut Pro, Resolve and Premiere were checked with independent readers, not in those apps. They carry the cuts, not every effect.
 - Recording is new and has had little testing.
+- Wearing 3D models has been tried on only a few faces, most of them AI-generated. Fast turns and covered faces may slip.
+- `.blend` and `.fbx` files need Blender on your Mac. The other 3D formats don't.
 - There's no dubbing, camera RAW or node-based colour.
 
 Any of these would make a great first contribution.
