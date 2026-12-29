@@ -5,11 +5,28 @@ import ModelIO
 import SceneKit
 import SceneKit.ModelIO
 
+/// Where on someone's head a 3D model sits.
+public struct Worn: Codable, Hashable, Sendable {
+    public enum Spot: String, Codable, CaseIterable, Sendable {
+        case whole, eyes, face, head, top
+        public var title: String { switch self { case .whole: "Character"; case .eyes: "Glasses"; case .face: "Mask"; case .head: "Helmet"; case .top: "Hat" } }
+    }
+    public var spot: Spot
+    /// Centimetres further from the head, or into it when negative.
+    public var out = 0.0
+    /// Set when a character shouldn't talk and blink with whoever wears it.
+    public var still: Bool?
+    public init(_ s: Spot) { spot = s }
+    public init(from d: Decoder) throws { let c = try d.container(keyedBy: CodingKeys.self); spot = try c.decodeIfPresent(Spot.self, forKey: .spot) ?? .eyes; let o = try c.decodeIfPresent(Double.self, forKey: .out) ?? 0; out = o.isFinite ? min(max(o, -20), 20) : 0; still = try c.decodeIfPresent(Bool.self, forKey: .still) }
+}
+
 /// How a 3D model is lit, what it's made of, and how it moves by itself.
 public struct ModelLook: Codable, Hashable, Sendable {
     public enum Light: String, Codable, CaseIterable, Sendable {
-        case studio, soft, sunset, neon, dark
-        public var title: String { self == .dark ? "Dramatic" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        case studio, soft, sunset, neon, dark, shot
+        /// `shot` takes the light from the footage, so it needs someone in it to wear the model.
+        public static let floating = allCases.filter { $0 != .shot }
+        public var title: String { self == .shot ? "Match the shot" : self == .dark ? "Dramatic" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
     }
     public enum Finish: String, Codable, CaseIterable, Sendable {
         case original, clay, chrome, gold, glass
@@ -31,6 +48,8 @@ public struct ModelLook: Codable, Hashable, Sendable {
     public var pace = 1.0
     /// How strong the perspective is: the camera's view in degrees.
     public var lens = 32.0
+    /// Set when someone in the footage underneath wears it. It then moves and turns with their head.
+    public var worn: Worn?
     /// Seconds already played, when the clip was split.
     var from = 0.0
     public init() {}
@@ -39,7 +58,7 @@ public struct ModelLook: Codable, Hashable, Sendable {
         func n(_ k: CodingKeys, _ r: ClosedRange<Double>, _ v: Double) throws -> Double { let x = try c.decodeIfPresent(Double.self, forKey: k) ?? v; return x.isFinite ? min(max(x, r.lowerBound), r.upperBound) : v }
         light = try c.decodeIfPresent(Light.self, forKey: .light) ?? .studio; finish = try c.decodeIfPresent(Finish.self, forKey: .finish) ?? .original
         brightness = try n(.brightness, 0...4, 1); lightTurn = try n(.lightTurn, -180...180, 0); spin = try n(.spin, -720...720, 0); pace = try n(.pace, 0...8, 1); lens = try n(.lens, 8...100, 32); from = try n(.from, -1e6...1e6, 0)
-        animation = try c.decodeIfPresent(String.self, forKey: .animation)
+        animation = try c.decodeIfPresent(String.self, forKey: .animation); worn = try c.decodeIfPresent(Worn.self, forKey: .worn)
         shadow = try c.decodeIfPresent(Bool.self, forKey: .shadow) ?? true; plays = try c.decodeIfPresent(Bool.self, forKey: .plays) ?? true
     }
 }
@@ -49,6 +68,13 @@ extension SourceClip {
     public var isModel: Bool { isImage && Model.reads(url) }
 }
 extension Look {
+    /// Puts a model on someone's head, facing the way they do.
+    public mutating func wear(_ s: Worn.Spot) {
+        guard model != nil else { return }; for p in [Param.scale, .x, .y, .rotation, .tiltX, .tiltY, .tip, .turn] { clearKeys(p); self[p] = p.neutral }
+        fit = .auto; model!.worn = Worn(s); model!.spin = 0; model!.light = .shot
+    }
+    /// Back to floating on its own.
+    public mutating func takeOff() { guard model?.worn != nil else { return }; model!.worn = nil; if model!.light == .shot { model!.light = .studio }; self[.tip] = 12; fit = .fit }
     /// How a model looks when it's first placed: seen from slightly above, playing its own animation, or turning slowly if it has none.
     public static func model(spins: Bool) -> Look { var l = Look(); l.model = ModelLook(); l[.tip] = 12; if spins { l.model!.spin = 30 }; return l }
 }
@@ -81,7 +107,12 @@ public final class Model: @unchecked Sendable {
     private let scene = SCNScene(), renderer: SCNRenderer, camera = SCNNode()
     /// Tilts everything, floor included, so tipping a model forward looks down on it.
     private let tip = SCNNode(), turn = SCNNode(), body = SCNNode(), floor = SCNNode(), sun = SCNNode()
-    private var gltf: GLTF?, players: [SCNAnimationPlayer] = [], own: [(SCNGeometry, [SCNMaterial])] = [], worn = ModelLook.Finish.original
+    private var gltf: GLTF?, players: [SCNAnimationPlayer] = [], own: [(SCNGeometry, [SCNMaterial])] = [], coat = ModelLook.Finish.original
+    /// The box around it once it's scaled to a ball one unit in radius.
+    private var low = SIMD3<Float>(repeating: -1), high = SIMD3<Float>(repeating: 1)
+    /// The head that wears it. One hides what's behind it, the other only shows the shadow that falls on it.
+    private let hides = SCNNode(), shaded = SCNNode()
+    private var wearer: HeadPath?
     private let lock = NSLock(), queue: MTLCommandQueue
     private var last: (key: String, image: CIImage)?
 
@@ -205,7 +236,31 @@ public final class Model: @unchecked Sendable {
         for k in 1...60 { let far = all.max { simd_distance_squared($0, c) < simd_distance_squared($1, c) }!; c += (far - c) / Float(k + 8) * 0.5 }
         let r = all.map { simd_distance($0, c) }.max()!; guard r.isFinite, r > 0 else { throw ManiaicError("\(name) has nothing in it to show.") }
         body.simdScale = SIMD3(repeating: 1 / r); body.simdPosition = -c / r; floor.simdPosition = SIMD3(0, (low - c.y) / r - 0.002, 0)
-        pose(0)
+        self.low = (lo - c) / r; high = (hi - c) / r; outline = all.prefix(all.count / (length > 0 ? 12 : 1)).map { ($0 - c) / r }; pose(0)
+    }
+    /// Points all over it as it rests, on the same scale as `low` and `high`.
+    private var outline: [SIMD3<Float>] = []
+    private var seenIn: (HeadPath, Lights)?
+    private var covered: (HeadPath, simd_quatf, Float, SIMD3<Float>)?
+    /// How big a character's head has to be to hide all of someone's own, hair too, and which point of it goes in the middle of theirs.
+    private func cover(_ path: HeadPath, _ turned: simd_quatf) -> (Float, SIMD3<Float>) {
+        if let c = covered, c.0 === path, c.1 == turned { return (c.2, c.3) }
+        let c = path.cast, n = 24, mid = SIMD2(c.eyes.x, (c.crown + c.chin) / 2), pts = outline.map { turned.act($0) }
+        /// How far a shape reaches in every direction from a point inside it.
+        func reach(_ p: [SIMD3<Float>], _ m: SIMD2<Float>) -> [Float] {
+            var o = [Float](repeating: 0, count: n)
+            for q in p { let d = SIMD2(q.x, q.y) - m, k = Int(((atan2(d.y, d.x) / (2 * .pi) + 1) * Float(n)).rounded(.down)) % n; o[k] = max(o[k], simd_length(d)) }
+            // A direction with no points of its own reaches as far as the ones beside it.
+            return o.indices.map { k in o[k] > 0 ? o[k] : max(1e-3, min(o[(k + 1) % n], o[(k + n - 1) % n])) }
+        }
+        // Hair stands out most above the eyes.
+        let need = reach(c.points.filter { $0.y > c.chin - 0.005 }, mid).enumerated().map { k, d in d * (1.1 + 0.12 * max(0, sin((Float(k) + 0.5) / Float(n) * 2 * .pi))) }
+        var lo = SIMD3<Float>(repeating: .infinity), hi = -lo; for p in pts { lo = simd_min(lo, p); hi = simd_max(hi, p) }
+        let x = (lo.x + hi.x) / 2; var best = (Float.infinity, (lo.y + hi.y) / 2)
+        for i in 3...27 { let y = lo.y + (hi.y - lo.y) * Float(i) / 30, size = zip(need, reach(pts, SIMD2(x, y))).map { $0 / $1 }.max()!; if size < best.0 { best = (size, y) } }
+        // Ears sit where a head is widest, so that part goes level with theirs.
+        let band = pts.filter { abs($0.y - best.1) < 0.2 }, far = band.map { abs($0.x - x) }.max() ?? 0, side = band.filter { abs($0.x - x) > far * 0.75 }.map(\.z), z = side.isEmpty ? (lo.z + hi.z) / 2 : side.reduce(0, +) / Float(side.count)
+        covered = (path, turned, best.0, SIMD3(x, best.1, z)); return (best.0, SIMD3(x, best.1, z))
     }
 
     private struct Shape { let node: SCNNode, points: [SIMD3<Float>], bones: [SCNNode]?, binds: [simd_float4x4], joints: [SIMD4<Int>], weights: [SIMD4<Float>] }
@@ -268,23 +323,109 @@ public final class Model: @unchecked Sendable {
         let key = String(format: "%.4f %.4f %.4f %d %.3f %.3f %.3f %@ %@ %d %@", round.truncatingRemainder(dividingBy: 360), pitch, own, px, look.brightness, look.lightTurn, look.lens, look.light.rawValue, look.finish.rawValue, look.shadow ? 1 : 0, look.animation ?? "")
         if let last, last.key == key { return last.image }
         SCNTransaction.begin(); SCNTransaction.disableActions = true
-        pose(own, on); wear(look.finish)
+        pose(own, on); wear(look.finish); bare()
         tip.simdOrientation = simd_quatf(angle: Float(pitch * .pi / 180), axis: SIMD3(1, 0, 0)); turn.simdOrientation = simd_quatf(angle: Float(round * .pi / 180), axis: SIMD3(0, 1, 0))
         let fov = min(max(look.lens, 8), 100), away = 1 / (sin(fov / 2 * .pi / 180) * Self.fills)
         camera.simdPosition = SIMD3(0, 0, Float(away)); camera.camera!.fieldOfView = fov; camera.camera!.zNear = max(0.01, away - 1.6); camera.camera!.zFar = away + 1.6
-        let s = Lights.of(look.light), a = look.lightTurn * .pi / 180
-        scene.lightingEnvironment.contents = s.around; scene.lightingEnvironment.intensity = s.fill * look.brightness; scene.lightingEnvironment.contentsTransform = SCNMatrix4MakeTranslation(CGFloat(look.lightTurn / 360), 0, 0); scene.lightingEnvironment.wrapS = .repeat
-        let from = simd_normalize(SIMD3<Float>(Float(sin(a + s.side)) * 0.6, 1.25, Float(cos(a + s.side)) * 0.6))
-        sun.simdPosition = from * 4; sun.simdLook(at: .zero, up: SIMD3(0, 0, -1), localFront: SIMD3(0, 0, -1))
-        sun.light!.intensity = s.sun * look.brightness; sun.light!.color = s.tone; sun.light!.shadowColor = NSColor(white: 0, alpha: s.shade)
+        shine(look, on: .zero)
         floor.isHidden = !look.shadow || pitch < -0.5
         SCNTransaction.commit(); SCNTransaction.flush()
         guard let i = draw(px, own) else { return nil }
         last = (key, i); return i
     }
 
+    private func bare() { hides.isHidden = true; shaded.isHidden = true; tip.simdPosition = .zero; camera.camera!.projectionTransform = SCNMatrix4Identity; camera.camera!.projectionDirection = .vertical }
+
+    private func shine(_ look: ModelLook, on place: SIMD3<Float>, near: Bool = false, _ glow: Lights? = nil) {
+        let s = glow ?? Lights.of(look.light), a = look.lightTurn * .pi / 180
+        scene.lightingEnvironment.contents = s.around; scene.lightingEnvironment.intensity = s.fill * look.brightness; scene.lightingEnvironment.contentsTransform = SCNMatrix4MakeTranslation(CGFloat(look.lightTurn / 360), 0, 0); scene.lightingEnvironment.wrapS = .repeat
+        // On a face the light comes more from the front, or a pair of glasses would darken the whole of it.
+        let from = simd_normalize(near ? SIMD3<Float>(Float(sin(a + s.side)) * 0.45, 0.62, 1) : SIMD3<Float>(Float(sin(a + s.side)) * 0.6, 1.25, Float(cos(a + s.side)) * 0.6))
+        sun.simdPosition = place + from * 4; sun.simdLook(at: place, up: SIMD3(0, 0, -1), localFront: SIMD3(0, 0, -1))
+        sun.light!.intensity = s.sun * look.brightness; sun.light!.color = s.tone; sun.light!.shadowColor = NSColor(white: 0, alpha: s.shade)
+    }
+
+    /// The model on someone's head, as the camera that filmed them would have seen it. `frame` is the size of the footage in pixels, and `scale` how many pixels to draw for each of those.
+    /// Gives a picture and the square of the frame it covers, from the bottom left.
+    func image(at t: Double, on path: HeadPath, _ p: Heads.Pose, _ worn: Worn, look: Look, local: Double, frame: CGSize, scale: Double) -> (CIImage, CGRect)? {
+        lock.lock(); defer { lock.unlock() }
+        let style = look.model ?? ModelLook(), now = t + style.from, (on, long) = plan(style), own = style.plays && long > 0 ? max(0, now * style.pace).truncatingRemainder(dividingBy: long) : 0
+        func v(_ q: Param) -> Double { look.value(q, at: local) }
+        let c = path.cast, focal = Float(c.focal * max(frame.width, frame.height)), turned = Float(v(.turn) + v(.tiltY)), tipped = Float(v(.tip) + v(.tiltX))
+        // How big and where, from the box around the model. Quarter turns count, so a model that was made facing sideways still fits.
+        let quarter = simd_quatf(angle: (tipped / 90).rounded() * .pi / 2, axis: SIMD3(1, 0, 0)) * simd_quatf(angle: (turned / 90).rounded() * .pi / 2, axis: SIMD3(0, 1, 0)); var lo = SIMD3<Float>(repeating: .infinity), hi = -lo
+        for k in 0..<8 { let q = quarter.act(SIMD3(k & 1 == 0 ? low.x : high.x, k & 2 == 0 ? low.y : high.y, k & 4 == 0 ? low.z : high.z)); lo = simd_min(lo, q); hi = simd_max(hi, q) }
+        let wide = max(0.05, hi.x - lo.x), mid = (lo + hi) / 2, head = c.half * 2, grow = Float(v(.scale)); let size: Float, spot: SIMD3<Float>
+        switch worn.spot {
+        case .whole: let (s, m) = cover(path, quarter); size = s * grow; spot = SIMD3(c.eyes.x, (c.crown + c.chin) / 2, (c.bridge + c.back) / 2) - size * m
+        case .eyes:
+            // A strap that goes all the way round lies on the outside of the head, and the lenses are what goes in front of the eyes.
+            let deep = hi.z - lo.z, round = deep > wide * 0.75, front = outline.map { quarter.act($0) }.filter { $0.z > hi.z - deep * 0.22 }.map(\.y), y = round && !front.isEmpty ? (front.min()! + front.max()!) / 2 : mid.y
+            size = head * (round ? 1.08 : 1.05) / wide * grow; spot = SIMD3(c.eyes.x, c.eyes.y, c.bridge + (round ? 0.021 : 0.012)) - size * SIMD3(mid.x, y, hi.z)
+        case .face: size = head * 1.1 / wide * grow; spot = SIMD3(c.eyes.x, (c.eyes.y + 0.045 + c.chin) / 2, c.nose.z + 0.012) - size * SIMD3(mid.x, mid.y, hi.z)
+        case .head: size = head * 1.32 / wide * grow; spot = SIMD3(c.eyes.x, (c.crown + c.chin) / 2 + 0.01, (c.bridge + c.back) / 2) - size * mid
+        case .top:
+            // The part that goes round the head decides the size, however wide the brim is.
+            let tall = hi.y - lo.y, band = outline.map { quarter.act($0) }.filter { $0.y > lo.y + tall * 0.38 && $0.y < lo.y + tall * 0.58 && abs($0.x - mid.x) < wide * 0.42 }.map { abs($0.x - mid.x) }.max() ?? wide / 2
+            size = head * 1.17 / max(0.05, min(wide, band * 2)) * grow; spot = SIMD3(c.eyes.x, c.crown - 0.072, (c.bridge + c.back) / 2) - size * SIMD3(mid.x, lo.y, mid.z)
+        }
+        // Moving it across the frame by hand moves it the same way on the head.
+        let reach = path.usual / focal, by = SIMD3(Float(v(.x) * frame.width) * reach, Float(v(.y) * frame.height) * reach, Float(worn.out / 100))
+        // Everything is measured in the model's own radius, so the light and its shadow work as they do without a head.
+        let k = 1 / max(1e-4, size), q = simd_quatf(ix: p.q.x, iy: -p.q.y, iz: -p.q.z, r: p.q.w), at = SIMD3(p.x, -p.y, -p.z) * k, place = q.act((spot + by) * k) + at
+        guard place.z < -0.3 else { return nil }
+        // Only the part of the frame around the model is drawn.
+        let f = focal / -place.z, reachOut = Float(1.25) * f, centre = SIMD2(place.x * f, place.y * f), edge = 2 * reachOut, px = min(max(Int((edge * Float(scale)).rounded(.up)), 16), 4096)
+        SCNTransaction.begin(); SCNTransaction.disableActions = true
+        pose(own, on); wear(style.finish); fit(path); if worn.still != true { act(p.e) }
+        // A character takes the place of the head, so nothing of it is hidden behind one.
+        hides.isHidden = worn.spot == .whole; shaded.isHidden = !style.shadow || worn.spot == .whole; floor.isHidden = true
+        for n in [hides, shaded] { n.simdPosition = at; n.simdOrientation = q; n.simdScale = SIMD3(repeating: k) }
+        tip.simdPosition = place; tip.simdOrientation = q * simd_quatf(angle: Float(-v(.rotation)) * .pi / 180, axis: SIMD3(0, 0, 1)) * simd_quatf(angle: tipped * .pi / 180, axis: SIMD3(1, 0, 0))
+        turn.simdOrientation = simd_quatf(angle: (turned + Float((style.spin * now).truncatingRemainder(dividingBy: 360))) * .pi / 180, axis: SIMD3(0, 1, 0))
+        let near = max(0.05, -place.z - 0.3 * k - 1), far = -place.z + 0.4 * k + 1
+        camera.simdPosition = .zero; camera.camera!.zNear = Double(near); camera.camera!.zFar = Double(far)
+        let l = (centre.x - reachOut) / focal, r = (centre.x + reachOut) / focal, b = (centre.y - reachOut) / focal, u = (centre.y + reachOut) / focal
+        camera.camera!.projectionTransform = SCNMatrix4(simd_float4x4(rows: [SIMD4(2 / (r - l), 0, (r + l) / (r - l), 0), SIMD4(0, 2 / (u - b), (u + b) / (u - b), 0), SIMD4(0, 0, -(far + near) / (far - near), -2 * far * near / (far - near)), SIMD4(0, 0, -1, 0)]))
+        if style.light == .shot, seenIn?.0 !== path { seenIn = (path, Lights.of(c.glow)) }
+        shine(style, on: place, near: true, style.light == .shot ? seenIn?.1 : nil); shaded.geometry!.firstMaterial!.setValue(SCNVector3(place), forKey: "prop")
+        SCNTransaction.commit(); SCNTransaction.flush(); last = nil
+        guard let i = draw(px, own) else { return nil }
+        let to = CGRect(x: Double(centre.x - reachOut) + frame.width / 2, y: Double(centre.y - reachOut) + frame.height / 2, width: Double(edge), height: Double(edge)), s = Double(edge) / Double(px)
+        return (i.transformed(by: CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: to.minX, ty: to.minY)), to)
+    }
+
+    /// Which shape keys the face moves, and with what.
+    private lazy var acting: [(SCNMorpher, Int, [Int])] = (gltf?.shapes ?? []).compactMap { let m = Acting.moves($0.2); return m.isEmpty ? nil : ($0.0, $0.1, m) }
+    /// True when it's a character that can talk and blink with whoever wears it.
+    public var acts: Bool { lock.lock(); defer { lock.unlock() }; return !acting.isEmpty }
+    private func act(_ e: [UInt8]) { for (m, k, from) in acting { m.setWeight(CGFloat(from.map { Double(e[$0]) }.reduce(0, +) / Double(from.count) / 255), forTargetAt: k) } }
+
+    /// Gives the hidden head the shape of whoever wears the model.
+    private func fit(_ path: HeadPath) {
+        guard wearer !== path else { return }; wearer = path; let c = path.cast
+        var n = [SIMD3<Float>](repeating: .zero, count: c.points.count)
+        for i in stride(from: 0, to: c.faces.count - 2, by: 3) { let (a, b, d) = (Int(c.faces[i]), Int(c.faces[i + 1]), Int(c.faces[i + 2])), x = simd_cross(c.points[b] - c.points[a], c.points[d] - c.points[a]); n[a] += x; n[b] += x; n[d] += x }
+        let up = n.map { simd_length($0) > 0 ? simd_normalize($0) : SIMD3(0, 0, 1) }, e = SCNGeometryElement(indices: c.faces, primitiveType: .triangles)
+        /// `out` lifts the skin a little, so the shadow lies on the hidden head instead of fighting with it.
+        func g(_ out: Float) -> SCNGeometry { SCNGeometry(sources: [SCNGeometrySource(vertices: zip(c.points, up).map { SCNVector3($0 + $1 * out) }), SCNGeometrySource(normals: up.map { SCNVector3($0) })], elements: [e]) }
+        let wall = SCNMaterial(); wall.colorBufferWriteMask = []; wall.lightingModel = .constant; wall.isDoubleSided = true
+        let dark = SCNMaterial(); dark.lightingModel = .shadowOnly; dark.writesToDepthBuffer = false
+        // Only the skin near the model is shaded.
+        dark.shaderModifiers = [.fragment: """
+        #pragma arguments
+        float3 prop;
+        #pragma transparent
+        #pragma body
+        _output.color *= 0.75 * (1.0 - smoothstep(0.55, 1.1, length(_surface.position - prop)));
+        """]
+        hides.geometry = g(-0.001); hides.geometry!.materials = [wall]; hides.renderingOrder = -10; hides.castsShadow = false
+        shaded.geometry = g(0.0015); shaded.geometry!.materials = [dark]; shaded.renderingOrder = -5; shaded.castsShadow = false
+        if hides.parent == nil { scene.rootNode.addChildNode(hides); scene.rootNode.addChildNode(shaded) }
+    }
+
     private func wear(_ f: ModelLook.Finish) {
-        guard f != worn else { return }; worn = f
+        guard f != coat else { return }; coat = f
         guard f != .original else { for (g, m) in own { g.materials = m }; return }
         let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.isDoubleSided = true
         func set(_ c: NSColor, _ metal: Double, _ rough: Double) { m.diffuse.contents = c; m.metalness.contents = metal; m.roughness.contents = rough }
@@ -342,20 +483,48 @@ private struct Lights {
         case .soft: Lights(around: paint([(0, 80, 140, 40, 40, 2, 2, 2)], top: (1.05, 1.06, 1.1), low: (0.55, 0.54, 0.52)), fill: 0.62, sun: 180, side: -0.3, tone: .white, shade: 0.34)
         case .sunset: Lights(around: paint([(-75, 9, 26, 16, 9, 22, 9.5, 3), (-75, 14, 110, 26, 30, 2.2, 0.9, 0.5), (110, 30, 80, 50, 40, 0.3, 0.4, 0.9)], top: (0.22, 0.27, 0.55), low: (0.2, 0.11, 0.09)), fill: 0.7, sun: 560, side: -1.25, tone: NSColor(srgbRed: 1, green: 0.72, blue: 0.45, alpha: 1), shade: 0.55)
         case .neon: Lights(around: paint([(-80, 10, 26, 110, 8, 9, 0.5, 5.5), (80, 10, 26, 110, 8, 0.3, 4.2, 9.5), (180, 60, 60, 20, 12, 2.2, 0.6, 5)], top: (0.05, 0.04, 0.12), low: (0.05, 0.03, 0.09)), fill: 0.7, sun: 90, side: 0, tone: NSColor(srgbRed: 0.8, green: 0.75, blue: 1, alpha: 1), shade: 0.6)
+        case .shot: make(.soft)
         case .dark: Lights(around: paint([(-115, 30, 24, 70, 7, 10, 10, 10.5), (125, 15, 12, 90, 6, 4, 4.2, 4.6)], top: (0.03, 0.03, 0.035), low: (0.015, 0.015, 0.015)), fill: 0.7, sun: 260, side: -1.5, tone: .white, shade: 0.7)
         }
     }
 
+    /// The light in some footage. What's behind the camera can't be seen, so what's in front of it stands in for that as well.
+    static func of(_ g: Glow) -> Lights {
+        let w = Glow.wide, h = Glow.high, p = g.picture; guard p.count == w * h * 3 else { return of(.soft) }
+        func light(_ i: Int) -> Double { 0.2126 * Double(p[i * 3]) + 0.7152 * Double(p[i * 3 + 1]) + 0.0722 * Double(p[i * 3 + 2]) }
+        let all = (0..<w * h).map(light), mean = max(0.004, all.reduce(0, +) / Double(all.count)), scale = 0.62 / mean * min(max(pow(mean / 0.18, 0.45), 0.35), 1.5)
+        // The brightest tenth gives the light its colour.
+        let top = all.indices.sorted { all[$0] > all[$1] }.prefix(all.count / 10); var c = SIMD3<Double>.zero; for i in top { c += SIMD3(Double(p[i * 3]), Double(p[i * 3 + 1]), Double(p[i * 3 + 2])) }
+        c /= max(1e-6, c.max()); c = c * 0.7 + 0.3; let side = Double(g.side), key = 2.6 * scale * mean
+        func at(_ x: Double, _ y: Double) -> SIMD3<Double> {
+            let u = min(max(x * Double(w) - 0.5, 0), Double(w - 1)), v = min(max(y * Double(h) - 0.5, 0), Double(h - 1)), a = Int(u), b = Int(v), s = u - Double(a), t = v - Double(b)
+            func q(_ i: Int, _ j: Int) -> SIMD3<Double> { let k = (min(j, h - 1) * w + min(i, w - 1)) * 3; return SIMD3(Double(p[k]), Double(p[k + 1]), Double(p[k + 2])) }
+            return (q(a, b) * (1 - s) + q(a + 1, b) * s) * (1 - t) + (q(a, b + 1) * (1 - s) + q(a + 1, b + 1) * s) * t
+        }
+        let around = paint { round, up in
+            let r = round * .pi / 180, u = up * .pi / 180; var c0 = at(0.5 + 0.48 * sin(r) * cos(u), 0.5 - 0.48 * sin(u)) * scale
+            let d = cos(r - side) * cos(u) * cos(0.6) + sin(u) * sin(0.6); c0 += c * key * pow(max(0, d), 10); return (c0.x, c0.y, c0.z)
+        }
+        return Lights(around: around, fill: 0.8, sun: 430 * min(max(scale * mean / 0.62, 0.4), 1.4) * (1 + 0.5 * abs(side)), side: side, tone: NSColor(colorSpace: .extendedSRGB, components: [pow(c.x, 0.45), pow(c.y, 0.45), pow(c.z, 0.45), 1], count: 4), shade: 0.45 + 0.12 * abs(side))
+    }
+
     private static func paint(_ boxes: [Box], top: (Double, Double, Double), low: (Double, Double, Double)) -> CGImage {
-        let w = 512, h = 256; var p = [Float](repeating: 1, count: w * h * 4)
         func edge(_ d: Double, _ half: Double, _ soft: Double) -> Double { let x = min(max((half + soft - d) / (2 * soft), 0), 1); return x * x * (3 - 2 * x) }
+        return paint { round, up in
+            let k = min(max((up + 25) / 70, 0), 1), s = k * k * (3 - 2 * k)
+            var c = (low.0 + (top.0 - low.0) * s, low.1 + (top.1 - low.1) * s, low.2 + (top.2 - low.2) * s)
+            for b in boxes { var d = abs(round - b.at); d = min(d, 360 - d) * cos(up * .pi / 180); let a = edge(d, b.w / 2, b.soft) * edge(abs(up - b.up), b.h / 2, b.soft); c.0 += b.r * a; c.1 += b.g * a; c.2 += b.b * a }
+            return c
+        }
+    }
+    /// Asks for the light from every direction: degrees around, with 0 at the camera, and degrees up.
+    private static func paint(_ from: (Double, Double) -> (Double, Double, Double)) -> CGImage {
+        let w = 512, h = 256; var p = [Float](repeating: 1, count: w * h * 4)
         for y in 0..<h {
-            let up = 90 - (Double(y) + 0.5) / Double(h) * 180, k = min(max((up + 25) / 70, 0), 1), s = k * k * (3 - 2 * k)
+            let up = 90 - (Double(y) + 0.5) / Double(h) * 180
             for x in 0..<w {
                 let round = (Double(x) + 0.5) / Double(w) * 360 - 180
-                var c = (low.0 + (top.0 - low.0) * s, low.1 + (top.1 - low.1) * s, low.2 + (top.2 - low.2) * s)
-                for b in boxes { var d = abs(round - b.at); d = min(d, 360 - d) * cos(up * .pi / 180); let a = edge(d, b.w / 2, b.soft) * edge(abs(up - b.up), b.h / 2, b.soft); c.0 += b.r * a; c.1 += b.g * a; c.2 += b.b * a }
-                let i = (y * w + x) * 4; p[i] = Float(c.0); p[i + 1] = Float(c.1); p[i + 2] = Float(c.2)
+                let c = from(round, up), i = (y * w + x) * 4; p[i] = Float(c.0); p[i + 1] = Float(c.1); p[i + 2] = Float(c.2)
             }
         }
         let d = p.withUnsafeBytes { Data($0) }
