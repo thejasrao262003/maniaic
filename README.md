@@ -47,6 +47,16 @@ Type **"Cut every bad take"**. Twenty seconds become ten. Type `@` to point at a
 
 Can't put it into words? Press **⇧⌘K** to snapshot the preview, scribble on it and type **"Move the title here"**. It goes there.
 
+## 🤠 Dress it
+
+<img src="docs/images/3d.gif" width="100%" alt="A 3D ship flies out of the editor and over a desert. Then brass goggles and a leather hat land on an explorer and stay on as they turn their head.">
+
+Made something in **Blender**? Drop the file into your video. Turn it, light it, fly it across the shot. Save again in Blender and the picture updates.
+
+Or put it on somebody. Pick **Hat, Glasses, Mask, Helmet or Character** and it follows their head, passes behind it, takes its light from the shot and casts its shadow on their face.
+
+<sub>The ship, hat and goggles are 3D models, placed in MANIAIC. The desert and the explorer are AI-generated. No explorers were sunburnt.</sub>
+
 ## 🏎️ Or drive
 
 <img src="docs/images/drive.gif" width="100%" alt="Fast cuts through captions, text editing, looks, colour wheels, 3D titles, mixer, vertical video and 4K export">
