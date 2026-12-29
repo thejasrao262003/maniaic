@@ -11,6 +11,8 @@ trap 'rm -rf "$work"' EXIT
 app="$work/MANIAIC.app"
 mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/MANIAIC" "$bin/maniaic-mcp" "$app/Contents/MacOS/"
+# Debug data holds the folder names of the Mac that built it.
+strip -S "$app/Contents/MacOS/MANIAIC" "$app/Contents/MacOS/maniaic-mcp"
 swiftc -o "$work/icon" scripts/icon.swift
 "$work/icon" "$work/MANIAIC.iconset"
 iconutil -c icns -o "$app/Contents/Resources/MANIAIC.icns" "$work/MANIAIC.iconset"
