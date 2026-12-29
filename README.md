@@ -68,6 +68,7 @@ This is a full editor, not a chat box with a video attached.
 | ✂️ **Cutting** | Delete words to cut video. Ripple, roll, slip, slide, speed ramps, nested clips, nine-camera multicam |
 | 🎨 **Colour** | Wheels, curves, scopes, LUTs, masks, shot matching, 10-bit HDR |
 | 🔤 **Text** | Word-by-word captions, translation, moving titles, solid 3D letters |
+| 🧊 **3D** | Blender, glTF, USDZ, FBX, OBJ, STL and PLY models, with lights, materials and their own animations. Hats, masks and characters people can wear |
 | 🎚️ **Sound** | Mixer, EQ, compression, voice cleanup, ducking, loudness matching, Audio Unit plug-ins |
 | 📱 **Shapes** | Finds vertical shorts in long videos and keeps the speaker's face in frame |
 | 📦 **Export** | H.264, HEVC and ProRes, plus timelines for Final Cut Pro, Resolve and Premiere |
@@ -82,6 +83,10 @@ This is a full editor, not a chat box with a video attached.
 <tr>
 <td><img src="docs/images/colour.png" alt="Colour wheels"><br><sub>Colour wheels</sub></td>
 <td><img src="docs/images/timeline.png" alt="The trailer's own timeline"><br><sub>The trailer's own timeline, open in MANIAIC</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/3d-ship.png" alt="A 3D ship over a desert, with turn, light and material controls"><br><sub>A 3D model in the shot, with its own light</sub></td>
+<td><img src="docs/images/3d-wear.png" alt="An explorer wearing a 3D hat and goggles, seen from the side"><br><sub>A 3D hat and goggles, still on after the head turns</sub></td>
 </tr>
 </table>
 
