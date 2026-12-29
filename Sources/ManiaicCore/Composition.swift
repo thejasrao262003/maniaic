@@ -33,6 +33,8 @@ public enum Compositor {
         var laid: [CMPersistentTrackID: [Laid]] = [:]
         /// Camera movement, by segment or item id.
         var steps: [UUID: [Steadier.Step]] = [:]
+        /// Heads that wear something, by the id of the segment or item they're in.
+        var heads: [UUID: HeadPath] = [:]
         /// Nothing behind the picture, for nested overlays.
         var clear = false
     }
@@ -41,6 +43,7 @@ public enum Compositor {
         var k = "\(project.rate)"
         for s in cut.segments { k += "|\(s.id)\(s.source)\(s.start),\(s.end),\(s.speed),\(s.reversed),\(s.freeze),\(s.muted),\(s.transition?.duration ?? 0),\(s.rampTo ?? -1),\(s.smooth),\(s.lead),\(s.look.steady != nil),\(s.off),\(s.look.clean ?? 0)" }
         for i in cut.items where cut.shows(i) { k += "|\(i.id)\(i.kind)\(i.source?.uuidString ?? "")\(i.start),\(i.at),\(i.length),\(i.speed),\(i.lane),\(i.look.steady != nil),\(i.look.clean ?? 0)" }
+        for i in cut.items where cut.shows(i) && i.look.model?.worn != nil { k += "|worn \(i.id)\(i.at),\(i.length)" }
         k += "|\(cut.mixer.filter { $0.value.pan != 0 }.keys.sorted())|\(cut.canvas.hdr == true)|\(cut.mixer.keys.sorted().map { cut.mixer[$0]!.plugins?.map(\.id) ?? [] })"
         // A nested clip's file changes name with its content, so the content is what counts.
         for c in project.clips { if c.nest == nil { k += "|\(c.path)\(c.voice)" } else if let n = project.nestKey(c) { k += "|\(c.id)\(n)\(c.voice)" } }
@@ -217,6 +220,11 @@ public enum Compositor {
                 }
             }
         }
+        if layout.hasPicture {
+            for it in cut.items where it.look.model?.worn != nil {
+                for u in Heads.under(it, cut, project) where layout.pictures[u.id] != nil && layout.heads[u.id] == nil { try Task.checkCancellation(); layout.heads[u.id] = try? await Heads.path(u.clip, u.span) }
+            }
+        }
         if layout.hasPicture, layout.total > 0 {
             let b = track(.video), src = try await cache.blank(), range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
             try b.insertTimeRange(range, of: src, at: .zero); b.scaleTimeRange(range, toDuration: time(layout.total)); layout.baseTrack = b.trackID
@@ -241,7 +249,7 @@ public enum Compositor {
             var l = Show.Layer(what: pic.what, begin: p.at - a, end: p.end + b, from: p.at, look: s.look, size: pic.size, transform: pic.transform, isMain: true, length: s.length)
             if let t = s.transition { l.arrive = p.index == 0 ? (t.kind == .black ? .dissolve : t.kind, 0, min(t.duration, s.length)) : a > 0 ? (t.kind, p.at - a, a * 2) : nil }
             l.faces = project.faces[s.source] ?? []
-            l.footageTime = { s.source(at: $0) }
+            l.footageTime = { s.source(at: $0) }; l.head = layout.heads[s.id]
             if let k = s.look.steady, let st = layout.steps[s.id] { let p = Steadier.path(st, amount: k); l.steady = (p.zoom, { p.shift(s.source(at: $0)) }) }
             show.layers.append(l)
         }
@@ -249,7 +257,8 @@ public enum Compositor {
             let what: Show.Layer.What, sz: CGSize, tf: CGAffineTransform
             if it.kind == .adjust { what = .adjust; sz = .zero; tf = .identity } else if let t = it.title { what = .title(t); sz = .zero; tf = .identity } else if let pic = layout.pictures[it.id] { what = pic.what; sz = pic.size; tf = pic.transform } else { continue }
             var l = Show.Layer(what: what, begin: it.at, end: it.end, from: it.at, look: it.look, size: sz, transform: tf, length: it.length)
-            l.fadeIn = it.fadeIn; l.fadeOut = it.fadeOut
+            l.fadeIn = it.fadeIn; l.fadeOut = it.fadeOut; l.row = it.lane
+            if let h = layout.heads[it.id] { l.head = h; let a = it.start, v = it.speed; l.footageTime = { a + $0 * v } }
             if let k = it.look.steady, let st = layout.steps[it.id] { let p = Steadier.path(st, amount: k), a = it.start, v = it.speed; l.steady = (p.zoom, { p.shift(a + $0 * v) }) }
             show.layers.append(l)
         }

@@ -6,7 +6,10 @@ import CoreImage.CIFilterBuiltins
 final class Show: @unchecked Sendable {
     var laid: [CMPersistentTrackID: [Laid]] = [:]
     struct Layer {
-        enum What { case footage(CMPersistentTrackID), still(Still), model(Model), title(TitleText), adjust }
+        enum What { case footage(CMPersistentTrackID), still(Still), model(Model), title(TitleText), adjust
+            /// Something already drawn onto a frame of this size.
+            case drawn(CIImage, CGSize)
+        }
         var what: What
         /// When it is on screen, including the overlap a transition needs.
         var begin: Double, end: Double
@@ -24,6 +27,10 @@ final class Show: @unchecked Sendable {
         var faces: [Face] = []
         /// How far to nudge a shaky frame at a moment, and how much to zoom in to hide the edges.
         var steady: (zoom: Double, shift: @Sendable (Double) -> CGPoint)?
+        /// The head of whoever is in the footage, when something is worn on it.
+        var head: HeadPath?
+        /// The main track is 0, and overlays count up from it.
+        var row = 0
     }
     var layers: [Layer] = []
     var captions = Captions()
@@ -144,7 +151,10 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         let full = CGRect(origin: .zero, size: size), show = d.show
         let black = CIImage(color: show.clear ? .clear : CIColor(red: 0, green: 0, blue: 0)).cropped(to: full)
         let live = d.use.map { show.layers[$0] }.filter { t >= $0.begin - 1e-4 && t < $0.end - 1e-4 }
-        func draw(_ l: Show.Layer) -> CIImage? { place(l, at: t, show: show, canvas: size, frame: frame) }
+        func draw(_ l: Show.Layer) -> CIImage? {
+            guard case .model(let m) = l.what, let w = l.look.model?.worn else { return place(l, at: t, show: show, canvas: size, frame: frame) }
+            return live.last { $0.head != nil && $0.row < l.row && t >= $0.from - 1e-4 }.flatMap { worn(m, w, l, on: $0, at: t, show: show, canvas: size, frame: frame) }
+        }
         var out = black
         let main = live.filter(\.isMain)
         if let b = main.last, let (kind, t0, len) = b.arrive, t < t0 + len {
@@ -213,6 +223,19 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         return i.applyingFilter("CIColorMatrix", parameters: ["inputAVector": v])
     }
 
+    /// Draws a model onto the head of someone in the footage under it, then moves it exactly as that footage is moved.
+    static func worn(_ m: Model, _ w: Worn, _ l: Show.Layer, on under: Show.Layer, at t: Double, show: Show, canvas: CGSize, frame: (CMPersistentTrackID) -> CIImage?) -> CIImage? {
+        let local = t - l.from, below = t - under.from; guard let path = under.head, let pose = path.pose(at: under.footageTime?(below) ?? below) else { return nil }
+        let r = CGRect(origin: .zero, size: under.size).applying(under.transform), size = CGSize(width: abs(r.width), height: abs(r.height)); guard size.width > 0, size.height > 0 else { return nil }
+        let k = min(4, max(canvas.width / size.width, canvas.height / size.height) * under.look.value(.scale, at: below))
+        guard let (i, _) = m.image(at: local, on: path, pose, w, look: l.look, local: local, frame: size, scale: k) else { return nil }
+        var fade = l.look.value(.opacity, at: local); if l.fadeIn > 0 { fade *= min(max(local / l.fadeIn, 0), 1) }; if l.fadeOut > 0 { fade *= min(max((l.length - local) / l.fadeOut, 0), 1) }
+        guard fade > 0.001 else { return nil }
+        // Only where the footage is, never how it's coloured.
+        var on = under, g = Look(); g.take([.position], from: under.look); on.look = g; on.what = .drawn(treat(i, l.look, at: local), size); on.fadeIn = 0; on.fadeOut = 0
+        return place(on, at: t, show: show, canvas: canvas, frame: frame).map { opacity($0, fade) }
+    }
+
     static func place(_ l: Show.Layer, at t: Double, show: Show, canvas: CGSize, frame: (CMPersistentTrackID) -> CIImage?) -> CIImage? {
         let local = t - l.from, look = l.look
         func v(_ p: Param) -> Double { look.value(p, at: local) }
@@ -233,6 +256,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             thick = (text.depth ?? 0) * text.size * min(canvas.width, canvas.height) * 0.55 * v(.scale)
             words = still.extent; img = m.apply(still); fade *= m.fade
         case .still(let s): img = s.image(at: local)
+        case .drawn(let i, _): img = i
         case .model(let m):
             // Drawn at the size it will be seen, so it stays sharp however big it gets.
             let fit = look.fit == .fill ? max(canvas.width, canvas.height) : min(canvas.width, canvas.height)
@@ -244,8 +268,9 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         }
         guard img.extent.width > 0, img.extent.height > 0 else { return nil }
         let isText: Bool = { if case .title = l.what { true } else { false } }()
-        if !isText { img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY)) }
-        let box = isText ? words : CGRect(origin: .zero, size: img.extent.size)
+        let whole: CGSize? = { if case .drawn(_, let s) = l.what { s } else { nil } }()
+        if !isText, whole == nil { img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY)) }
+        let box = isText ? words : CGRect(origin: .zero, size: whole ?? img.extent.size)
         if let s = l.steady {
             let d = s.shift(local)
             img = img.clampedToExtent().transformed(by: CGAffineTransform(translationX: box.midX + d.x * box.width, y: box.midY + d.y * box.height).scaledBy(x: s.zoom, y: s.zoom).translatedBy(x: -box.midX, y: -box.midY)).cropped(to: box)
@@ -454,6 +479,8 @@ public enum Swatch {
                 return (CGRect(x: 0.5 + (m?.x ?? 0) + i.look.value(.x, at: l) - w / 2, y: 0.5 + (m?.y ?? 0) + i.look.value(.y, at: l) - h / 2, width: w, height: h), m?.rotation ?? 0)
             }
             if let title = i.title { size = TextPainter.title(title, canvas: canvas).extent.size } else if let c = i.source.flatMap(project.clip), c.width > 0 { size = CGSize(width: c.width, height: c.height) } else { return nil }
+            // What someone wears moves with them, so there's no box to drag.
+            if i.look.model?.worn != nil { return nil }
             (look, local, main) = (i.look, t - i.at, false)
         } else { return nil }
         guard size.width > 0, size.height > 0 else { return nil }
