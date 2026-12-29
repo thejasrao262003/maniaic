@@ -222,7 +222,7 @@ public final class ChatLine: @unchecked Sendable {
     static func step(_ tool: String) -> String {
         let t = tool.replacingOccurrences(of: "mcp__maniaic__", with: "")
         let known = ["get_project": "Looked at the project", "get_timeline": "Looked at the timeline", "get_script": "Read the script", "view_frame": "Looked at a frame", "get_captions": "Read the captions", "edit_script": "Edited the script", "cut_words": "Cut words", "fix_words": "Fixed words",
-                     "set_clip": "Adjusted clips", "set_ramp": "Changed speed", "add_title": "Added a title", "set_title": "Changed a title", "set_captions": "Set up captions", "set_canvas": "Set the frame", "set_mixer": "Adjusted the mixer", "match_loudness": "Matched loudness", "review": "Checked the joins",
+                     "set_clip": "Adjusted clips", "wear": "Put a 3D model on someone", "set_ramp": "Changed speed", "add_title": "Added a title", "set_title": "Changed a title", "set_captions": "Set up captions", "set_canvas": "Set the frame", "set_mixer": "Adjusted the mixer", "match_loudness": "Matched loudness", "review": "Checked the joins",
                      "undo": "Took a step back", "search_footage": "Searched the footage", "auto_color": "Balanced colour", "delete": "Deleted clips", "move": "Moved clips", "trim": "Trimmed clips", "split": "Split a clip", "make_short": "Made a short", "add_overlay": "Added an overlay", "add_sound": "Added sound",
                      "list_plug_ins": "Looked at the plug-ins", "suggest_broll": "Looked for B-roll spots", "delete_range": "Took out a part", "set_transition": "Set a transition", "punch_in": "Punched in", "add_marker": "Added a marker"]
         if let k = known[t] { return k }
