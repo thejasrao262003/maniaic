@@ -24,6 +24,7 @@
 - Automatic colour, matching one shot to another, changing a single colour, and noise reduction that compares neighbouring frames, so grain stops flickering.
 - HDR in 10-bit, from HLG and PQ footage such as iPhone video. Without HDR switched on, that footage is converted properly for ordinary screens.
 - 3D looks: lean or turn a picture in space, give titles solid letters, flip and cube transitions, and particles (snow, dust and more).
+- 3D models from Blender and elsewhere (.blend, .glb, .gltf, .usdz, .fbx, .obj, .stl, .ply): turn them, light them, change what they're made of, play their animations. Save again in Blender and the picture updates. .blend and .fbx files need Blender on your Mac. Bake procedural materials to images first, or export won't carry them.
 - Nested clips: turn several clips into one, change it as a whole, and double-click to work inside it.
 - Colour wheels, curves, .cube looks, scopes, masks, blend modes, adjustment layers and stabilising. Blur or replace the background behind a person.
 - Filters, blur, green screen, transitions, picture-in-picture, split screen and punch-in zooms.
