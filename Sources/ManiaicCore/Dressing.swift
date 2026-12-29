@@ -5,6 +5,8 @@ public enum Param: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyR
     case scale, x, y, rotation, opacity
     /// Leans the picture back or turns it sideways, with perspective.
     case tiltX, tiltY
+    /// Tips a 3D model forward and turns it around. A full turn is 360, and it can go round many times.
+    case tip, turn
     case cropLeft, cropRight, cropTop, cropBottom
     case exposure, contrast, saturation, warmth, tint, highlights, shadows, sharpness, blur
     case volume
@@ -16,6 +18,8 @@ public enum Param: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyR
         case .x, .y: -1.5...1.5
         case .rotation: -180...180
         case .tiltX, .tiltY: -85...85
+        case .tip: -180...180
+        case .turn: -3600...3600
         case .opacity: 0...1
         case .cropLeft, .cropRight, .cropTop, .cropBottom: 0...0.9
         case .exposure: -3...3
@@ -33,6 +37,8 @@ public enum Param: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyR
         case .scale: "Size"
         case .tiltX: "Lean back"
         case .tiltY: "Turn sideways"
+        case .tip: "Tip forward"
+        case .turn: "Turn around"
         case .cropLeft: "Crop left"
         case .cropRight: "Crop right"
         case .cropTop: "Crop top"
@@ -92,6 +98,8 @@ public struct Look: Codable, Hashable, Sendable {
     public var clean: Double?
     /// Changes one range of colours and leaves the rest.
     public var pick: ColourPick?
+    /// Light, surface and movement of a 3D model. Nil for everything else.
+    public var model: ModelLook?
     public init() {}
 
     public subscript(p: Param) -> Double {
@@ -137,19 +145,20 @@ public struct Look: Codable, Hashable, Sendable {
     }
     public enum Part: String, CaseIterable, Sendable { case colour, position, effects
         public var title: String { switch self { case .colour: "Colour"; case .position: "Position and size"; case .effects: "Effects and masks" } }
-        var params: [Param] { switch self { case .colour: [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows]; case .position: [.scale, .x, .y, .rotation, .tiltX, .tiltY, .opacity, .cropLeft, .cropRight, .cropTop, .cropBottom]; case .effects: [.sharpness, .blur] } }
+        var params: [Param] { switch self { case .colour: [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows]; case .position: [.scale, .x, .y, .rotation, .tiltX, .tiltY, .tip, .turn, .opacity, .cropLeft, .cropRight, .cropTop, .cropBottom]; case .effects: [.sharpness, .blur] } }
     }
     /// Takes over some of another look, and leaves the rest alone.
     public mutating func take(_ parts: Set<Part>, from o: Look) {
         for p in parts.flatMap(\.params) { values[p] = o.values[p]; keys[p] = o.keys[p] }
+        if let m = o.model, let mine = model { var n = parts.contains(.colour) ? m : mine; if parts.contains(.position) { n.spin = m.spin; n.lens = m.lens } else { n.spin = mine.spin; n.lens = mine.lens }; n.from = mine.from; model = n }
         if parts.contains(.colour) { filter = o.filter; lut = o.lut; grade = o.grade; pick = o.pick }
         if parts.contains(.position) { mirrored = o.mirrored; fit = o.fit }
         if parts.contains(.effects) { effects = o.effects; mask = o.mask; blend = o.blend; backdrop = o.backdrop; steady = o.steady; denoise = o.denoise; clean = o.clean }
     }
     /// The same animation, seen from a piece that starts later (or earlier, when negative).
     public func shifted(by d: Double) -> Look {
-        guard d != 0, !keys.isEmpty else { return self }
-        var l = self
+        guard d != 0, !keys.isEmpty || model != nil else { return self }
+        var l = self; l.model?.from += d
         for (p, k) in keys {
             var n = k.map { Key($0.time - d, $0.value, $0.ease) }
             if let before = n.last(where: { $0.time < 0 }) { n = [Key(0, value(p, at: d), before.ease)] + n.filter { $0.time > 0.001 } }
@@ -157,7 +166,7 @@ public struct Look: Codable, Hashable, Sendable {
         }
         return l
     }
-    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil && denoise == nil && clean == nil && pick == nil }
+    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil && denoise == nil && clean == nil && pick == nil && (model == nil || model == ModelLook()) }
 }
 
 /// A colour table from a .cube file.

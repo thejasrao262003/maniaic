@@ -64,6 +64,8 @@ public struct SourceClip: Codable, Identifiable, Hashable, Sendable {
     public var language: String?
     /// The cut this clip shows, when it's a nested clip rather than a file.
     public var nest: UUID?
+    /// The names of a 3D model's animations. Nil for everything else.
+    public var motions: [String]?
     public var locale: Locale { Locale(identifier: language ?? "en_US") }
     public init(id: UUID = UUID(), path: String, name: String, duration: Double, rate: FrameRate = FrameRate(num: 30, den: 1),
                 width: Int = 0, height: Int = 0, hasVideo: Bool = true, hasAudio: Bool = true, words: [Word] = [], levels: [Float] = []) {
@@ -83,6 +85,7 @@ public struct SourceClip: Codable, Identifiable, Hashable, Sendable {
         voice = try c.decodeIfPresent(VoiceCleanup.self, forKey: .voice) ?? .off
         language = try c.decodeIfPresent(String.self, forKey: .language)
         nest = try c.decodeIfPresent(UUID.self, forKey: .nest)
+        motions = try c.decodeIfPresent([String].self, forKey: .motions)
     }
     public var url: URL { URL(fileURLWithPath: path) }
 
