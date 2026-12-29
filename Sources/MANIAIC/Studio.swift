@@ -167,14 +167,14 @@ extension AppModel {
     }
     func use(_ i: Finder.Idea) {
         guard let c = project.clip(i.clip) else { return }
-        let r = project.rate; var it = Item(kind: c.isImage ? .image : .video, source: c.id, start: i.from, at: r.snap(i.at), length: r.snap(i.length)); it.volumeDB = -60; it.look.fit = .fill
+        let r = project.rate; var it = Item(kind: c.isImage ? .image : .video, source: c.id, start: i.from, at: r.snap(i.at), length: r.snap(i.length)); it.volumeDB = -60; it.look.fit = .fill; it.dress(c)
         edit("Add \(c.name)") { $0.place(it) }; ideas?.removeAll { $0.id == i.id }; seek(i.at)
     }
     /// Puts a found moment over the cut at the playhead.
     func use(_ h: Finder.Hit) {
         guard let c = project.clip(h.clip), c.hasVideo || c.hasAudio else { return }
-        let r = project.rate, len = c.isImage ? 4 : min(max(h.span.length, 2), 12, c.duration - h.span.start)
-        var it = Item(kind: c.isImage ? .image : c.hasVideo ? .video : .audio, source: c.id, start: h.span.start, at: r.snap(clock.time), length: r.snap(len)); if it.kind == .video { it.volumeDB = -60; it.look.fit = .fill }
+        let r = project.rate, len = c.isImage ? c.held : min(max(h.span.length, 2), 12, c.duration - h.span.start)
+        var it = Item(kind: c.isImage ? .image : c.hasVideo ? .video : .audio, source: c.id, start: h.span.start, at: r.snap(clock.time), length: r.snap(len)); if it.kind == .video { it.volumeDB = -60; it.look.fit = .fill }; it.dress(c)
         edit("Add \(c.name)") { $0.place(it) }; selection = [it.id]
     }
 

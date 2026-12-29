@@ -165,7 +165,7 @@ import ManiaicCore
                 else if let c = self.sourceClip, t.seconds >= c.duration - 0.05 { self.stopSource() }
             }
         }
-        watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkDisk() } }
+        watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkDisk(); self?.checkModels() } }
     }
 
     var cut: Cut? { project.cuts.first { $0.id == cutID } }
@@ -175,11 +175,11 @@ import ManiaicCore
 
     // MARK: Footage
 
-    static let mediaTypes: [UTType] = [.movie, .audio, .image]
+    static let mediaTypes: [UTType] = [.movie, .audio, .image] + Model.types.compactMap { UTType(filenameExtension: $0) }
     /// Recordings are cut automatically. Extras wait in the browser to be placed by hand.
     func addFootage(extra: Bool = false) {
         let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.allowedContentTypes = extra ? Self.mediaTypes : [.movie, .audio]; p.prompt = "Add"
-        p.message = extra ? "Choose B-roll, pictures, music or sound effects" : "Choose the recordings to cut"
+        p.message = extra ? "Choose B-roll, pictures, 3D models, music or sound effects" : "Choose the recordings to cut"
         if let u = Driver.live?.answer() { add(u, extra: extra) } else if p.runModal() == .OK { add(p.urls, extra: extra) }
     }
 
@@ -191,7 +191,7 @@ import ManiaicCore
         if let drop { for c in project.clips where urls.contains(where: { $0.path == c.path }) { place(c, at: drop) } }
         let fresh = urls.filter { !known.contains($0.path) }
         guard !fresh.isEmpty else { return }
-        imports += fresh.map { u in Import(url: u, extra: extra || UTType(filenameExtension: u.pathExtension)?.conforms(to: .image) == true, drop: drop) }
+        imports += fresh.map { u in Import(url: u, extra: extra || UTType(filenameExtension: u.pathExtension)?.conforms(to: .image) == true || Model.reads(u), drop: drop) }
         guard importTask == nil else { return }
         importTask = Task {
             // More may be added while the last cuts are being built.
@@ -365,9 +365,11 @@ import ManiaicCore
             do {
                 let n = try await Analysis.probe(u)
                 guard let i = project.clips.firstIndex(where: { $0.id == id }) else { return }
-                guard abs(n.duration - project.clips[i].duration) < 0.5 else { problem = "\(n.name) is a different length, so it isn't the same recording."; return }
+                guard n.isModel == project.clips[i].isModel else { problem = "\(n.name) isn't the same kind of file."; return }
+                guard n.isModel || abs(n.duration - project.clips[i].duration) < 0.5 else { problem = "\(n.name) is a different length, so it isn't the same recording."; return }
                 await cache.forget(project.clips[i].path)
                 project.clips[i].path = u.path; project.clips[i].name = n.name
+                if n.isModel { project.clips[i].duration = n.duration; project.clips[i].motions = n.motions; rebuild() }
                 thumbs.load(project.clips[i]); changed()
             } catch { problem = error.localizedDescription }
         }
@@ -510,10 +512,10 @@ import ManiaicCore
     func place(_ c: SourceClip, at t: Double? = nil, layout: Placement = .full, lane: Int = 1) {
         guard let cut else { return }
         let rate = project.rate, at = rate.snap(max(0, t ?? clock.time)), music = !c.hasVideo && c.duration > 20
-        var it = Item(kind: c.isImage ? .image : c.hasVideo ? .video : .audio, source: c.id, at: at, length: rate.snap(c.isImage ? 4 : music ? min(c.duration, max(2, cut.duration - at)) : c.duration), lane: lane)
+        var it = Item(kind: c.isImage ? .image : c.hasVideo ? .video : .audio, source: c.id, at: at, length: rate.snap(c.isImage ? c.held : music ? min(c.duration, max(2, cut.duration - at)) : c.duration), lane: lane)
         if music { it.volumeDB = -12; it.duck = true; it.pinned = true; it.fadeOut = 1.5 }
         if it.kind == .video { it.volumeDB = -60 }
-        if !it.isSound { it.apply(layout) }
+        it.dress(c); if !it.isSound { it.apply(layout) }
         edit("Add \(c.name)") { $0.place(it) }
         selection = [it.id]
     }
@@ -844,6 +846,28 @@ import ManiaicCore
         guard let u = fileURL, !atHome, !changedOutside, !saving, live == nil, let d = stamp(u), let mine = diskStamp, d != mine else { return }
         if dirty { changedOutside = true } else { loadOutside() }
     }
+    /// When each model's file was last changed: as used here, and as last seen.
+    private var modelStamps: [String: (used: Date, seen: Date)] = [:]
+    /// Saving a model again in Blender updates it here.
+    private func checkModels() {
+        guard !atHome else { return }
+        for c in project.clips where c.isModel {
+            guard let d = stamp(c.url) else { continue }
+            guard let s = modelStamps[c.path] else { modelStamps[c.path] = (d, d); continue }
+            if s.used == d { continue }
+            if s.seen != d { modelStamps[c.path]!.seen = d; continue }   // it may still be being written
+            modelStamps[c.path] = (d, d); reload(c)
+        }
+    }
+    private func reload(_ c: SourceClip) {
+        Task {
+            do {
+                let n = try await Analysis.probe(c.url); await cache.forget(c.path)
+                for i in project.clips.indices where project.clips[i].path == c.path { project.clips[i].duration = n.duration; project.clips[i].motions = n.motions; thumbs.load(project.clips[i]) }
+                changed(); rebuild(); banner = Banner(text: "Updated \(c.name), which changed on disk.")
+            } catch { banner = Banner(text: "\(c.name) changed on disk, but the new one can't be used, so you still see the old one. \(error.localizedDescription)") }
+        }
+    }
     func loadOutside() {
         changedOutside = false
         guard let u = fileURL, let p = try? Project.load(u) else { return }
@@ -938,6 +962,7 @@ extension AppModel {
     @Published private(set) var strips: [UUID: Strip] = [:]
     func load(_ c: SourceClip) {
         guard c.hasVideo, !c.path.isEmpty else { return }
+        if c.isModel { Task { if let i = (try? await Model.load(c.url))?.poster(320) { strips[c.id] = Strip(every: 1e9, images: [0: i]) } }; return }
         if c.isImage {
             guard let s = CGImageSourceCreateWithURL(c.url as CFURL, nil), let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 320] as CFDictionary) else { return }
             strips[c.id] = Strip(every: 1e9, images: [0: i]); return

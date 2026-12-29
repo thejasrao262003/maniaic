@@ -119,7 +119,7 @@ extension AppModel {
     var sourceClip: SourceClip? { source.flatMap { s in project.clip(s.clip) } }
     var sourceSpan: TimeSpan? {
         guard let s = source, let c = sourceClip else { return nil }
-        if c.isImage { return TimeSpan(0, 4) }
+        if c.isImage { return TimeSpan(0, c.held) }
         let a = s.from ?? 0, b = min(s.to ?? c.duration, c.duration); return b - a > project.rate.frame / 2 ? TimeSpan(a, b) : nil
     }
     func watch(_ c: SourceClip, at t: Double? = nil) {
@@ -184,7 +184,7 @@ extension AppModel {
     func useOnTop() {
         guard let c = sourceClip, let span = sourceSpan, cut != nil else { say("Open some footage first: double-click it in Media."); return }
         let r = project.rate, t = range?.start ?? clock.time, len = min(span.length, range?.length ?? .infinity)
-        var it = Item(kind: c.isImage ? .image : c.hasVideo ? .video : .audio, source: c.id, start: c.isImage ? 0 : span.start, at: r.snap(t), length: r.snap(len)); if it.kind == .video { it.volumeDB = -60 }; if !it.isSound { it.look.fit = .fill }
+        var it = Item(kind: c.isImage ? .image : c.hasVideo ? .video : .audio, source: c.id, start: c.isImage ? 0 : span.start, at: r.snap(t), length: r.snap(len)); if it.kind == .video { it.volumeDB = -60 }; if !it.isSound { it.look.fit = .fill }; it.dress(c)
         if edit("Place on top", { $0.place(it) }) { showCut(); selection = [it.id]; markIn = nil; markOut = nil; seek(t + len) }
     }
 
