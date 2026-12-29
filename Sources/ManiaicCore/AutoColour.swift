@@ -69,6 +69,7 @@ public enum AutoColour {
 
     /// A frame straight from the footage.
     public static func frame(_ clip: SourceClip, at t: Double, maxSide: Double = 640) async throws -> CGImage {
+        if clip.isModel { guard let f = try await Model.load(clip.url).poster(Int(maxSide)) else { throw ManiaicError("Couldn't draw \(clip.name).") }; return f }
         if clip.isImage { guard let s = Still(clip.url), let f = Renderer.ctx.createCGImage(s.image(at: t), from: s.image(at: t).extent) else { throw ManiaicError("Couldn't open \(clip.name).") }; return f }
         guard clip.hasVideo else { throw ManiaicError("\(clip.name) has no picture.") }
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: clip.url)); g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: maxSide, height: maxSide)

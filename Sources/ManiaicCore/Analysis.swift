@@ -27,6 +27,12 @@ public enum Analysis {
     }
 
     public static func probe(_ url: URL) async throws -> SourceClip {
+        if Model.reads(url) {
+            let m = try await Model.load(url)
+            var c = SourceClip(path: url.path, name: url.lastPathComponent, duration: m.length > 0 ? m.length : 5, width: Model.side, height: Model.side, hasVideo: true, hasAudio: false)
+            c.isImage = true; c.extra = true; c.motions = m.motions
+            return c
+        }
         if isImage(url) {
             guard let s = Still(url) else { throw ManiaicError("macOS can't open the picture \(url.lastPathComponent).") }
             var c = SourceClip(path: url.path, name: url.lastPathComponent, duration: s.frames.count > 1 ? s.total : 5, width: Int(s.size.width), height: Int(s.size.height), hasVideo: true, hasAudio: false)

@@ -7,6 +7,7 @@ import Vision
 public enum Sights {
     public static func look(_ clip: SourceClip, progress: (@Sendable (Double) -> Void)? = nil) async -> [Sight] {
         guard clip.hasVideo, FileManager.default.fileExists(atPath: clip.path) else { return [] }
+        if clip.isModel { return (try? await Model.load(clip.url))?.poster().map { [describe(CIImage(cgImage: $0).composited(over: CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 512, height: 512))), 0)] } ?? [] }
         if clip.isImage { return Still(clip.url).map { [describe($0.frames[0].0, 0)] } ?? [] }
         let step = max(2, clip.duration / 150), g = AVAssetImageGenerator(asset: AVURLAsset(url: clip.url))
         g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 720, height: 720)
