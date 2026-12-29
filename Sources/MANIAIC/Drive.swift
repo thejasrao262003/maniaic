@@ -202,11 +202,14 @@ import ManiaicCore
     private var chosen: [URL]?
     /// Files for the dialog that's about to open. macOS runs its dialogs in another program, which can't be worked from here.
     func answer() -> [URL]? { defer { chosen = nil }; return chosen }
-    private var held: NSWindow?, presses = 1, straight = false
+    /// The keys held in the last mouse event, since events given straight to a window don't become the current one.
+    private(set) var held: NSEvent.ModifierFlags = []
+    private var grabbed: NSWindow?, presses = 1, straight = false
     private func mouse(_ t: NSEvent.EventType, _ p: CGPoint, count: Int = 1, flags: NSEvent.ModifierFlags = []) {
         guard var (w, q) = target(p) else { return }
-        if t == .leftMouseDown || t == .rightMouseDown { held = w } else if let h = held, let m = win { w = h; q = h.convertPoint(fromScreen: NSPoint(x: m.frame.minX + p.x, y: m.frame.maxY - p.y)) }
-        if t == .leftMouseUp || t == .rightMouseUp { held = nil }
+        if t == .leftMouseDown || t == .rightMouseDown { grabbed = w } else if let h = grabbed, let m = win { w = h; q = h.convertPoint(fromScreen: NSPoint(x: m.frame.minX + p.x, y: m.frame.maxY - p.y)) }
+        if t == .leftMouseUp || t == .rightMouseUp { grabbed = nil }
+        held = flags
         if t == .leftMouseDown || t == .rightMouseDown { presses += 1 }
         if let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: presses, clickCount: count, pressure: t == .leftMouseUp ? 0 : 1) { if straight { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) } }
     }

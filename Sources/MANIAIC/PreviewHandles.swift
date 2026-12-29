@@ -72,7 +72,7 @@ struct PreviewHandles: View {
                 ?? cut.segments.first { model.selection.contains($0.id) && Swatch.box($0.id, cut, model.project, at: t) != nil }?.id
             guard let hit, let l = look(hit, cut) else { if !model.selection.isEmpty { model.selection = [] }; return }
             if !model.selection.contains(hit) { model.selection = [hit] }
-            from = (hit, l, 1); turning = l.model != nil && NSEvent.modifierFlags.contains(.option)
+            from = (hit, l, 1); turning = l.model != nil && (Driver.live?.held ?? NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.option)
         }
         guard let f = from, hypot(d.translation.width, d.translation.height) > 2 else { return }
         let at = clock.time - begin(f.id, cut)
