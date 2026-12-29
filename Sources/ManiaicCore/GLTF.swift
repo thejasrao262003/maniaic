@@ -10,6 +10,9 @@ final class GLTF {
     /// Its animations, in the file's order, and how long each lasts.
     private(set) var clips: [(name: String, length: Double)] = []
 
+    /// Its shape keys that have names.
+    private(set) var shapes: [(SCNMorpher, Int, String)] = []
+
     private typealias Obj = [String: Any]
     private let json: Obj, folder: URL
     private var buffers: [Data] = [], nodes: [SCNNode] = [], images: [Int: CGImage] = [:], materials: [Int: SCNMaterial] = [:]
@@ -159,6 +162,7 @@ final class GLTF {
                 }
                 for (k, w) in (start ?? []).enumerated() where k < mo.targets.count { mo.setWeight(CGFloat(w), forTargetAt: k) }
                 n.morpher = mo; morphs.append(mo)
+                for (k, w) in (((all[m]["extras"] as? Obj)?["targetNames"] as? [Any]) ?? []).enumerated() where k < mo.targets.count { if let w = w as? String { shapes.append((mo, k, w)) } }
             }
             if let s = skin, let j = at["JOINTS_0"] as? Int, let w = at["WEIGHTS_0"] as? Int { try bind(n, g, s, try read(j).v, try read(w).v, v.v) }
         }
