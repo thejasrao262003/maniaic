@@ -157,7 +157,8 @@ public enum Compositor {
             guard !s.off, let clip = project.clip(s.source) else { continue }
             var l = try await cache.get(clip, wide: wide("voice"), proxy: proxies), from = s.start
             if let still = l.still { layout.pictures[s.id] = .init(what: .still(still), size: l.size, transform: .identity); continue }
-            if s.look.steady != nil, layout.hasPicture { layout.steps[s.id] = try await Steadier.steps(clip, TimeSpan(s.start, s.end)) }
+            if let model = l.model { layout.pictures[s.id] = .init(what: .model(model), size: l.size, transform: .identity); continue }
+            if s.look.steady != nil, layout.hasPicture, !clip.isImage { layout.steps[s.id] = try await Steadier.steps(clip, TimeSpan(s.start, s.end)) }
             // The picture can come from a cleaned-up copy with a clock of its own; the sound is always the original.
             var film = clip, span = TimeSpan(s.start, s.end), clean: MediaCache.Loaded?
             if let k = s.look.clean, k > 0, layout.hasPicture, l.video != nil {
@@ -202,8 +203,9 @@ public enum Compositor {
                     if videoless, !clip.hasAudio { continue }
                     var l = try await cache.get(clip, wide: wide("\(sound ? "sound" : "overlay") \(lane)"), proxy: proxies), vfrom = it.start
                     if let k = it.look.clean, k > 0, layout.hasPicture, !sound, l.video != nil { let q = try await cache.quieted(clip, TimeSpan(it.start, it.start + it.length * it.speed), amount: k); l.video = q.media.video; l.videoRange = q.media.videoRange; l.transform = q.media.transform; l.keep += q.media.keep; vfrom -= q.from }
-                    if it.look.steady != nil, layout.hasPicture, !sound, l.still == nil { layout.steps[it.id] = try await Steadier.steps(clip, TimeSpan(it.start, it.start + it.length * it.speed)) }
+                    if it.look.steady != nil, layout.hasPicture, !sound, l.still == nil, l.model == nil { layout.steps[it.id] = try await Steadier.steps(clip, TimeSpan(it.start, it.start + it.length * it.speed)) }
                     if let still = l.still { layout.pictures[it.id] = .init(what: .still(still), size: l.size, transform: .identity); continue }
+                    if let model = l.model { layout.pictures[it.id] = .init(what: .model(model), size: l.size, transform: .identity); continue }
                     if layout.hasPicture, !sound, let src = l.video {
                         if v == nil { v = track(.video) }
                         try lay(src, l.videoRange, from: vfrom, footage: it.length * it.speed, at: it.at, length: it.length, on: v!, hold: true)

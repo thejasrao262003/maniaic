@@ -51,6 +51,7 @@ public actor MediaCache {
         var videoRange = CMTimeRange.zero, audioRange = CMTimeRange.zero
         var keep: [AVAsset] = []
         var still: Still?
+        var model: Model?
         var tone = Tone()
     }
     private var loaded: [String: Loaded] = [:]
@@ -72,7 +73,9 @@ public actor MediaCache {
         if let l = loaded[key] { return l }
         guard FileManager.default.fileExists(atPath: clip.path) else { throw ManiaicError("\(clip.name) has moved. Use Locate in the footage list.") }
         var l: Loaded
-        if clip.isImage {
+        if clip.isModel {
+            l = Loaded(); l.model = try await Model.load(clip.url); l.size = CGSize(width: Model.side, height: Model.side)
+        } else if clip.isImage {
             guard let s = Still(clip.url) else { throw ManiaicError("macOS can't open the picture \(clip.name).") }
             l = Loaded(); l.still = s; l.size = s.size
         } else {

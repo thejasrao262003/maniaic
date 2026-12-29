@@ -6,7 +6,7 @@ import CoreImage.CIFilterBuiltins
 final class Show: @unchecked Sendable {
     var laid: [CMPersistentTrackID: [Laid]] = [:]
     struct Layer {
-        enum What { case footage(CMPersistentTrackID), still(Still), title(TitleText), adjust }
+        enum What { case footage(CMPersistentTrackID), still(Still), model(Model), title(TitleText), adjust }
         var what: What
         /// When it is on screen, including the overlap a transition needs.
         var begin: Double, end: Double
@@ -233,6 +233,11 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             thick = (text.depth ?? 0) * text.size * min(canvas.width, canvas.height) * 0.55 * v(.scale)
             words = still.extent; img = m.apply(still); fade *= m.fade
         case .still(let s): img = s.image(at: local)
+        case .model(let m):
+            // Drawn at the size it will be seen, so it stays sharp however big it gets.
+            let fit = look.fit == .fill ? max(canvas.width, canvas.height) : min(canvas.width, canvas.height)
+            guard let i = m.image(at: local, yaw: v(.turn) + lean.y, pitch: v(.tip) + lean.x, look.model ?? ModelLook(), side: Int((fit * v(.scale)).rounded(.up))) else { return nil }
+            img = i; lean = (0, 0)
         case .footage(let id):
             guard let f = frame(id) else { return nil }
             img = upright(f, l.transform)
