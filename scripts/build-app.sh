@@ -33,7 +33,8 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>NSMicrophoneUsageDescription</key><string>MANIAIC records your voice when you press Record. The sound stays on this Mac.</string>
 <key>CFBundleDocumentTypes</key><array>
 <dict><key>CFBundleTypeName</key><string>MANIAIC Project</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSItemContentTypes</key><array><string>app.maniaic.project</string></array><key>LSHandlerRank</key><string>Owner</string></dict>
-<dict><key>CFBundleTypeName</key><string>Footage</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSItemContentTypes</key><array><string>public.movie</string><string>public.audio</string><string>public.image</string></array><key>LSHandlerRank</key><string>None</string></dict>
+<dict><key>CFBundleTypeName</key><string>Footage</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSItemContentTypes</key><array><string>public.movie</string><string>public.audio</string><string>public.image</string><string>public.3d-content</string></array><key>LSHandlerRank</key><string>None</string></dict>
+<dict><key>CFBundleTypeName</key><string>3D Model</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleTypeExtensions</key><array><string>glb</string><string>gltf</string><string>blend</string><string>fbx</string></array><key>LSHandlerRank</key><string>None</string></dict>
 </array>
 <key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>app.maniaic.project</string><key>UTTypeDescription</key><string>MANIAIC Project</string><key>UTTypeConformsTo</key><array><string>public.json</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>maniaic</string><string>director</string></array></dict></dict></array>
 </dict></plist>
