@@ -25,8 +25,12 @@ public actor Toolbox {
     private static let settings: [String: Any] = {
         var p: [String: Any] = [:]
         for x in Param.allCases where x != .volume { p[x.rawValue] = n("\(x.title), \(x.range.lowerBound) to \(x.range.upperBound), normally \(x.neutral)") }
-        return ["type": "object", "description": "Look settings. x and y move by shares of the frame (0.25 is a quarter; up is positive y). scale 1 fits the frame.", "properties": p, "additionalProperties": false]
+        return ["type": "object", "description": "Look settings. x and y move by shares of the frame (0.25 is a quarter; up is positive y). scale 1 fits the frame. tip and turn move 3D models only, in degrees.", "properties": p, "additionalProperties": false]
     }()
+    private static let model = obj([
+        "light": s("Lighting", ModelLook.Light.allCases.map(\.rawValue)), "brightness": n("0 to 4, normally 1"), "light_turn": n("Moves the lights around it, degrees"),
+        "finish": s("What it's made of; original keeps its own materials", ModelLook.Finish.allCases.map(\.rawValue)), "spin": n("Degrees it turns by itself every second, 0 to stop"), "shadow": b("Shadow on the ground"),
+        "plays": b("Play its own animation, over and over"), "animation": s("Which of its animations, by name from get_project"), "pace": n("Animation speed, 1 is normal"), "lens": n("Perspective: 10 is nearly flat, 32 normal, 90 very strong")]).merging(["description": "3D models only. Turn and tip it with settings or keyframes."]) { a, _ in a }
     private static let effects: [String: Any] = ["type": "object", "description": "Effects and strengths from 0 (off) to 1", "properties": Dictionary(uniqueKeysWithValues: Effect.allCases.map { ($0.rawValue, n($0.title)) }), "additionalProperties": false]
     private static let keyframes = list(obj(["param": s("Setting to animate", Param.allCases.map(\.rawValue)), "time": n("Seconds from the start of the clip"), "value": n("Value at that time"), "ease": s("How it moves on to the next keyframe; smooth if left out", Ease.allCases.map(\.rawValue))], ["param", "time", "value"]), "Animate settings. Replaces earlier keyframes for the settings named.")
     private static let titleBits: [String: Any] = [
@@ -57,7 +61,7 @@ public actor Toolbox {
         return [
             t("list_projects", "List the projects in MANIAIC's library.", [:], writes: false, files: true, cut: false),
             t("create_project", "Make a project from recordings. Transcribes them and builds three cuts (tight, story, natural). Takes about 1 second per 40 seconds of footage.", ["media": list(["type": "string"], "Paths of the recordings"), "keep": s("Topics that must stay in"), "language": s("Language spoken, such as es_ES or hi_IN. Leave out for English")], ["media"], files: true, cut: false),
-            t("add_media", "Bring in B-roll, pictures, music or sound effects, ready to place with add_overlay or add_sound.", ["media": list(["type": "string"], "Paths")], ["media"], files: true, cut: false),
+            t("add_media", "Bring in B-roll, pictures, 3D models from Blender and other programs (\(Model.types.sorted().joined(separator: ", "))), music or sound effects, ready to place with add_overlay or add_sound.", ["media": list(["type": "string"], "Paths")], ["media"], files: true, cut: false),
             t("get_project", "Overview: footage, cuts, lengths, format, captions and mixer.", [:], writes: false, cut: false),
             t("get_script", "The transcript, line by line, showing which lines are in the cut, when they play, and why others were left out.", [:], writes: false),
             t("get_timeline", "Every clip, title, overlay, sound and marker in a cut, with ids, times and settings.", [:], writes: false),
@@ -72,7 +76,7 @@ public actor Toolbox {
             t("set_clip", "Change how clips or items look, sound and move. Only what you give changes. Use ids [\"all\"] for every main clip.", finish.merging([
                 "ids": list(["type": "string"], "Ids"), "speed": n("1 is normal, 2 twice as fast"), "reversed": b("Play backwards (main clips)"), "volume_db": n("-60 to 24, 0 is unchanged"), "muted": b("Silence a main clip"),
                 "settings": settings, "effects": effects, "filter": s("Colour filter", Filter.allCases.map(\.rawValue)), "mirrored": b("Flip left to right"), "fit": s("How it fills the frame", Fit.allCases.map(\.rawValue)),
-                "fade_in": n("Items: seconds"), "fade_out": n("Items: seconds"), "duck": b("Sound items: get quieter under speech"), "keyframes": keyframes, "clear_keyframes": b("Remove all animation first")]) { a, _ in a }, ["ids"]),
+                "fade_in": n("Items: seconds"), "fade_out": n("Items: seconds"), "duck": b("Sound items: get quieter under speech"), "model": model, "keyframes": keyframes, "clear_keyframes": b("Remove all animation first")]) { a, _ in a }, ["ids"]),
             t("set_ramp", "Change a main clip's speed gradually. Give from and to, or middle to ease into a speed and back out.", ["id": s("Id"), "from": n("Speed at the start"), "to": n("Speed at the end"), "middle": n("Speed for the middle, 1 at both ends")], ["id"]),
             t("adjust_join", "Fine-tune a main clip without changing the cut's length. roll moves the join before it, slip shows another stretch of the same footage, slide moves it between its neighbours.", ["id": s("Id"), "how": s("Which", ["roll", "slip", "slide"]), "seconds": n("How far; positive is later")], ["id", "how", "seconds"]),
             t("add_adjustment", "Add a layer that changes everything under it, such as a colour or blur, for a while. Style it with set_clip. With a mask it changes one area; use follow to keep that area on something that moves.", ["time": n("Start, seconds"), "seconds": n("How long")], ["time", "seconds"]),
@@ -94,7 +98,7 @@ public actor Toolbox {
             t("freeze_frame", "Hold the frame at a time as a still.", ["time": n("Seconds"), "seconds": n("How long to hold it")], ["time", "seconds"]),
             t("add_title", "Put text on screen. A template gives a designed look with movement; anything else you set changes it.", titleBits.merging(["template": s("Designed title", TitleTemplate.all.map(\.id)), "time": n("Start, seconds"), "seconds": n("How long"), "x": n("Sideways, -0.5 to 0.5, 0 is centre"), "y": n("Up or down, -0.5 to 0.5, 0 is centre")]) { a, _ in a }, ["text", "time", "seconds"]),
             t("set_title", "Change a title's words or style.", titleBits.merging(["id": s("Id")]) { a, _ in a }, ["id"]),
-            t("add_overlay", "Place a picture or B-roll video over the main track.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; the whole thing if left out"), "from": n("Where to begin inside the video"), "layout": s("Where it sits", ["full", "top_right", "top_left", "bottom_right", "bottom_left", "left_half", "right_half"]), "volume_db": n("Its own sound; silent if left out")], ["media", "time"]),
+            t("add_overlay", "Place a picture, 3D model or B-roll video over the main track.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; the whole thing if left out"), "from": n("Where to begin inside the video"), "layout": s("Where it sits", ["full", "top_right", "top_left", "bottom_right", "bottom_left", "left_half", "right_half"]), "volume_db": n("Its own sound; silent if left out")], ["media", "time"]),
             t("add_sound", "Place music or a sound effect.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; to the end of the cut for music if left out"), "from": n("Where to begin inside the file"), "volume_db": n("Default -12 for music"), "duck": b("Quieter under speech; true if left out"), "fade_in": n("Seconds"), "fade_out": n("Seconds")], ["media", "time"]),
             t("set_captions", "Turn on-screen captions on or off and style them.", ["on": b("Show captions"), "style": s("Style", Captions.Style.allCases.map(\.rawValue)), "size": n("0.03 to 0.15"), "height": n("0 bottom to 1 top"), "color": s("#RRGGBB"), "accent": s("Colour of the word being said, #RRGGBB"), "uppercase": b("All capitals")]),
             t("set_canvas", "Change the shape of the picture. Cropped shapes can follow the speaker's face.", ["shape": s("Shape", Canvas.Shape.allCases.map(\.rawValue)), "follow_face": b("Keep the face in frame"), "hdr": b("Keep the bright highlights of HDR footage. Exports become 10-bit")]),
@@ -251,7 +255,7 @@ public actor Toolbox {
             for m in a.strs("media") {
                 let u = URL(fileURLWithPath: (m as NSString).expandingTildeInPath)
                 if p.clips.contains(where: { $0.path == u.path }) { continue }
-                let c = try await Analysis.analyze(u, extra: true); p.clips.append(c); names.append("\(c.name) (\(c.isImage ? "picture" : clockText(c.duration)))")
+                let c = try await Analysis.analyze(u, extra: true); p.clips.append(c); names.append("\(c.name) (\(c.isModel ? model(c) : c.isImage ? "picture" : clockText(c.duration)))")
             }
             return .text("Added: \(names.joined(separator: ", "))")
         case "fix_words":
@@ -317,7 +321,7 @@ public actor Toolbox {
             else { let it = c.items.first { $0.id == id }!; c.moveItem(id, to: a.num("time") ?? it.at, lane: a.int("lane"), rate: rate) }
         case "delete": c.delete(Set(try ids(a, c)))
         case "duplicate": said = "New ids: \(c.duplicate(Set(try ids(a, c))).map(short).joined(separator: ", "))"
-        case "set_clip": for id in try ids(a, c) { try setClip(id, a, &c, rate) }
+        case "set_clip": for id in try ids(a, c) { try setClip(id, a, &c, p) }
         case "set_ramp":
             let id = try find(try a.need("id"), c); guard c.segments.contains(where: { $0.id == id && $0.freeze == 0 }) else { throw ManiaicError("Only main clips can change speed gradually.") }
             if let m = a.num("middle") { guard c.rampMiddle(id, to: m, rate: rate) else { throw ManiaicError("That clip is too short for this.") } } else { c.setRamp(id, from: try a.needNum("from"), to: try a.needNum("to"), rate: rate) }
@@ -396,11 +400,11 @@ public actor Toolbox {
         case "add_overlay", "add_sound":
             let m = try media(try a.need("media"), p), at = rate.snap(max(0, try a.needNum("time"))), from = min(max(a.num("from") ?? 0, 0), max(0, m.duration - 0.1)), sound = name == "add_sound"
             guard sound ? m.hasAudio : m.hasVideo else { throw ManiaicError("\(m.name) has no \(sound ? "sound" : "picture").") }
-            var len = m.isImage ? a.num("seconds") ?? 4 : min(a.num("seconds") ?? m.duration - from, m.duration - from)
+            var len = m.isImage ? a.num("seconds") ?? m.held : min(a.num("seconds") ?? m.duration - from, m.duration - from)
             if sound, a.num("seconds") == nil { len = min(len, max(1, c.duration - at)) }
             var it = Item(kind: sound ? .audio : m.isImage ? .image : .video, source: m.id, start: from, at: at, length: max(rate.frame, rate.snap(len)))
             if sound { it.volumeDB = a.num("volume_db") ?? (m.duration > 20 ? -12 : 0); it.duck = a.flag("duck") ?? (m.duration > 20); it.pinned = m.duration > 20; it.fadeIn = a.num("fade_in") ?? 0; it.fadeOut = a.num("fade_out") ?? (m.duration > 20 ? 1.5 : 0) }
-            else { it.volumeDB = a.num("volume_db") ?? -60; it.apply(Placement(rawValue: a.str("layout") ?? "full") ?? .full) }
+            else { it.volumeDB = a.num("volume_db") ?? -60; it.dress(m); it.apply(Placement(rawValue: a.str("layout") ?? "full") ?? .full) }
             said = "Added \(short(c.place(it)))."
         case "set_captions":
             if let v = a.flag("on") { c.captions.on = v } else { c.captions.on = true }
@@ -430,7 +434,7 @@ public actor Toolbox {
             if let v = a.str("text") { c.markers[i].text = v }; if let v = a.str("note") { c.markers[i].note = v.isEmpty ? nil : v }; if let v = a.str("color") { c.markers[i].color = v }; if let v = a.num("to") { c.markers[i].time = rate.snap(max(0, v)) }
         case "place_footage":
             let m = try media(try a.need("media"), p); guard let how = try a.pick("how", Cut.Way.self) else { throw ManiaicError("“how” is missing.") }
-            let from = max(0, a.num("from") ?? 0), to = min(a.num("to") ?? (m.isImage ? from + 4 : m.duration), m.isImage ? 3600 : m.duration)
+            let from = max(0, a.num("from") ?? 0), to = min(a.num("to") ?? (m.isImage ? from + m.held : m.duration), m.isImage ? 3600 : m.duration)
             guard to - from > rate.frame / 2 else { throw ManiaicError("“to” must come after “from”, inside the footage.") }
             let s = Cut.piece(m, TimeSpan(from, to), rate: rate)
             switch how {
@@ -531,7 +535,8 @@ public actor Toolbox {
     private func see(_ p: inout Project) async { for c in p.clips where c.hasVideo && p.sights[c.id] == nil { p.sights[c.id] = await Sights.look(c) } }
     private func scan(_ p: inout Project) async throws { for c in p.clips where c.hasVideo && !c.extra && p.faces[c.id] == nil { p.faces[c.id] = await FaceScan.scan(c) } }
 
-    private func setClip(_ id: UUID, _ a: Args, _ c: inout Cut, _ rate: FrameRate) throws {
+    private func setClip(_ id: UUID, _ a: Args, _ c: inout Cut, _ p: Project) throws {
+        let rate = p.rate, clip = (c.segments.first { $0.id == id }?.source ?? c.items.first { $0.id == id }?.source).flatMap(p.clip)
         if let v = a.num("speed") { c.setSpeed(id, v, rate: rate) }
         if let v = a.num("volume_db") { c.setVolume(id, db: v) }
         if let v = a.flag("off") { c.turnOff([id], v) }
@@ -547,6 +552,14 @@ public actor Toolbox {
                     if let v = q.num("dark") { k.dark = min(max(v, 0), 1) }; if let v = q.num("light") { k.light = min(max(v, 0), 1) }; if let v = q.num("soft") { k.soft = min(max(v, 0), 1) }; if let v = q.num("turn") { k.turn = min(max(v, -180), 180) }
                     if let v = q.num("saturation") { k.saturation = min(max(v, 0), 2) }; if let v = q.num("brightness") { k.brightness = min(max(v, -1), 1) }; if let v = q.num("rest") { k.rest = min(max(v, 0), 1) }; l.pick = k
                 }
+            }
+            if let m = a.d["model"] as? [String: Any] {
+                guard var k = l.model else { throw ManiaicError("“model” is for 3D models, and \(short(id)) isn't one.") }; let q = Args(d: m)
+                if let v = try q.pick("light", ModelLook.Light.self) { k.light = v }; if let v = q.num("brightness") { k.brightness = min(max(v, 0), 4) }; if let v = q.num("light_turn") { k.lightTurn = v.truncatingRemainder(dividingBy: 360) }
+                if let v = try q.pick("finish", ModelLook.Finish.self) { k.finish = v }; if let v = q.num("spin") { k.spin = min(max(v, -1440), 1440) }; if let v = q.flag("shadow") { k.shadow = v }
+                if let v = q.flag("plays") { k.plays = v }; if let v = q.num("pace") { k.pace = min(max(v, 0.05), 10) }; if let v = q.num("lens") { k.lens = min(max(v, 8), 100) }
+                if let v = q.str("animation") { let have = clip?.motions ?? []; guard v.isEmpty || have.contains(v) else { throw ManiaicError("It has no animation “\(v)”. It has: \(have.joined(separator: ", ").ifEmpty("none")).") }; k.animation = v.isEmpty ? nil : v }
+                l.model = k
             }
             if let v = a.num("steady") { l.steady = v <= 0 ? nil : min(v, 1) }
             if let v = a.str("background") { if v == "none" { l.backdrop = nil } else if let k = Backdrop.Kind(rawValue: v), k != .color { l.backdrop = Backdrop(k) } else if v.hasPrefix("#") { l.backdrop = Backdrop(.color); l.backdrop!.color = v } else { throw ManiaicError("“background” can be none, remove, blur or a colour like #24465A.") } }
@@ -591,9 +604,10 @@ public actor Toolbox {
 
     private func clockText(_ s: Double) -> String { String(format: "%d:%04.1f", Int(s) / 60, s - Double(Int(s) / 60 * 60)) }
 
+    private func model(_ c: SourceClip) -> String { "3D model" + ((c.motions ?? []).isEmpty ? "" : " with animations " + c.motions!.map { "“\($0)”" }.joined(separator: " ")) }
     private func overview(_ p: Project) -> String {
         var o = ["Media:"]
-        for c in p.clips { o.append("- \(c.name): \(c.nest != nil ? "nested clip" : c.isImage ? "picture" : c.hasVideo ? "video" : "sound"), \(c.isImage ? "" : clockText(c.duration) + ", ")\(c.extra ? "for placing by hand" : c.words.isEmpty ? "no speech" : "\(c.words.count) words")\(c.voice == .off ? "" : ", voice cleanup \(c.voice.rawValue)")") }
+        for c in p.clips { o.append("- \(c.name): \(c.nest != nil ? "nested clip" : c.isModel ? model(c) : c.isImage ? "picture" : c.hasVideo ? "video" : "sound"), \(c.isImage ? "" : clockText(c.duration) + ", ")\(c.extra ? "for placing by hand" : c.words.isEmpty ? "no speech" : "\(c.words.count) words")\(c.voice == .off ? "" : ", voice cleanup \(c.voice.rawValue)")") }
         o.append("Cuts:")
         for c in p.cuts { o.append("- \(c.title): \(clockText(c.duration)), \(c.segments.count) clips, \(c.items.count) other items, \(c.kind == .nest ? "inside a nested clip, " : "")shape \(c.canvas.shape.rawValue)\(c.canvas.hdr == true ? " in HDR" : ""), captions \(c.captions.on ? c.captions.style.rawValue : "off"), channels: \(c.channels(p).joined(separator: ", "))") }
         for s in p.cameras { o.append("Cameras of one moment: " + s.compactMap { p.clip($0.clip)?.name }.joined(separator: ", ")) }
@@ -623,6 +637,7 @@ public actor Toolbox {
             o += l.keys.map { "\($0.key.rawValue) animated \($0.value.map { "\(f($0.time))s=\(f($0.value))" }.joined(separator: " "))" }.sorted()
             if l.mirrored { o.append("mirrored") }; if let v = l.lut { o.append("lut \(v.name) \(f(v.strength))") }; if l.grade != nil { o.append("graded") }; if let v = l.blend { o.append("blend \(v.rawValue)") }
             if let v = l.backdrop { o.append("background \(v.kind == .color ? v.color : v.kind.rawValue)") }; if let v = l.steady { o.append("steady \(f(v))") }; if let v = l.denoise { o.append("denoise \(f(v))") }; if let v = l.clean { o.append("clean_noise \(f(v))") }; if let v = l.pick { o.append("changes colours near \(Int(v.hue))°") }
+            if let m = l.model { o.append("3D: \(m.light.rawValue) light\(m.brightness == 1 ? "" : " at \(f(m.brightness))"), finish \(m.finish.rawValue)\(m.spin == 0 ? "" : ", spin \(f(m.spin))")\(m.plays ? m.animation.map { ", plays “\($0)”" } ?? "" : ", its animation is stopped")\(m.pace == 1 ? "" : " at \(f(m.pace)) speed")\(m.shadow ? "" : ", no shadow")") }
             if let m = l.mask { o.append("mask \(m.shape.rawValue) at \(f(m.x)),\(f(m.y)) size \(f(m.w))x\(f(m.h))\(m.inverted ? " inverted" : "")") }
             return o.isEmpty ? "" : " {" + o.joined(separator: ", ") + "}"
         }
