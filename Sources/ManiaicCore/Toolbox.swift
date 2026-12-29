@@ -68,7 +68,7 @@ public actor Toolbox {
             t("edit_script", "Cut whole lines from a cut or put them back, by line number from get_script.", ["cut_lines": list(["type": "integer"], "Lines to take out"), "restore_lines": list(["type": "integer"], "Lines to put back"), "open_on": ["type": "integer", "description": "Line to move to the very start"]]),
             t("cut_words", "Cut some words out of one line.", ["line": ["type": "integer"], "words": s("The exact words to remove, as they appear in the line")], ["line", "words"]),
             t("fix_words", "Correct a transcription mistake, for captions and the script. Doesn't change the sound.", ["line": ["type": "integer"], "wrong": s("Words as they appear now"), "right": s("Correct spelling; may be more or fewer words")], ["line", "wrong", "right"], cut: false),
-            t("split", "Split the main clip under a time.", ["time": n("Seconds")], ["time"]),
+            t("split", "Split the main clip under a time, or an overlay or sound if you give its id.", ["time": n("Seconds"), "id": s("An overlay or sound. Leave out for the main track.")], ["time"]),
             t("trim", "Move the start or end of a clip or item. Positive is later.", ["id": s("Id"), "edge": s("Which edge", ["head", "tail"]), "seconds": n("How far to move it")], ["id", "edge", "seconds"]),
             t("move", "Move a main clip to a new place in the order, or an item to a new time.", ["id": s("Id"), "position": ["type": "integer", "description": "For main clips: new place, 1 is first"], "time": n("For items: new start time"), "lane": ["type": "integer"]], ["id"]),
             t("delete", "Delete clips or items. Main clips close up the gap.", ["ids": list(["type": "string"], "Ids")], ["ids"]),
@@ -310,7 +310,9 @@ public actor Toolbox {
             said = "The cut is now \(clockText(c.duration)) long."
         case "cut_words":
             let l = try line(a.int("line"), lines); c.cutWords(l.source, try words(try a.need("words"), l, p.clip(l.source)!), project: p, reason: "Cut on request")
-        case "split": guard c.split(at: try a.needNum("time"), rate: rate) else { throw ManiaicError("There's already a join there, or that's outside the cut.") }
+        case "split":
+            if let q = a.str("id"), case let id = try find(q, c), c.items.contains(where: { $0.id == id }) { guard c.split(item: id, at: try a.needNum("time"), rate: rate) else { throw ManiaicError("That time isn't inside it.") }; break }
+            guard c.split(at: try a.needNum("time"), rate: rate) else { throw ManiaicError("There's already a join there, or that's outside the cut.") }
         case "trim":
             let id = try find(try a.need("id"), c), e = Cut.Edge(rawValue: a.str("edge") ?? "") ?? .tail, d = try a.needNum("seconds")
             if let s = c.segments.first(where: { $0.id == id }), let clip = p.clip(s.source) { c.trim(id, edge: e, by: d, clip: clip, rate: rate); said = "It's now \(f(c.segments.first { $0.id == id }!.length)) s long." }
