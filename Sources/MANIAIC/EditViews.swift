@@ -5,6 +5,22 @@ import ManiaicCore
 // MARK: Source view
 
 /// Watch footage, mark the part to use, and put it in the cut.
+/// A 3D model before it's on the timeline. Drag to look around it.
+private struct ModelPicture: View {
+    let clip: SourceClip
+    @ViewState private var made: Model?
+    @ViewState private var yaw = -28.0
+    @ViewState private var pitch = 14.0
+    @ViewState private var from: (Double, Double)?
+    var body: some View {
+        Color.black.overlay { if let i = made?.poster(900, yaw: yaw, pitch: pitch) { Image(decorative: i, scale: 1).resizable().scaledToFit() } else { ProgressView().controlSize(.small) } }
+            .contentShape(Rectangle())
+            .gesture(DragGesture().onChanged { d in let f = from ?? (yaw, pitch); from = f; yaw = f.0 + d.translation.width * 0.5; pitch = min(max(f.1 + d.translation.height * 0.5, -90), 90) }.onEnded { _ in from = nil })
+            .accessibilityLabel("3D model \(clip.name)").help("Drag to look around it")
+            .task(id: clip.path) { made = try? await Model.load(clip.url) }
+    }
+}
+
 struct SourcePanel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var clock: PlayClock
@@ -13,7 +29,8 @@ struct SourcePanel: View {
         if let c = model.sourceClip {
             VStack(spacing: 0) {
                 ZStack {
-                    if c.isImage { Color.black.overlay { if let i = NSImage(contentsOfFile: c.path) { Image(nsImage: i).resizable().scaledToFit() } } }
+                    if c.isModel { ModelPicture(clip: c) }
+                    else if c.isImage { Color.black.overlay { if let i = NSImage(contentsOfFile: c.path) { Image(nsImage: i).resizable().scaledToFit() } } }
                     else if c.hasVideo { PlayerSurface(player: model.sourcePlayer) }
                     else { Color.black.overlay { Wave(levels: c.levels).padding(30) } }
                 }.overlay(alignment: .topLeading) { ViewerSwitch(model: model).padding(10) }

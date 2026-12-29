@@ -79,7 +79,7 @@ private struct MediaTab: View {
     }
     @ViewBuilder private var library: some View {
             section("Recordings", model.project.clips.filter { !$0.extra }, help: "Add a recording and cut it in") { model.addFootage() }
-            section("Pictures, B-roll and sound", model.project.clips.filter { $0.extra && !$0.isSolid }, help: "Add pictures, B-roll, music or sound effects") { model.addFootage(extra: true) }
+            section("Pictures, 3D, B-roll and sound", model.project.clips.filter { $0.extra && !$0.isSolid }, help: "Add pictures, 3D models, B-roll, music or sound effects") { model.addFootage(extra: true) }
             if let l = model.ideas, !l.isEmpty {
                 HStack { Heading("Suggested B-roll"); Button("Hide") { model.ideas = nil }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.wave.ui) }
                 ForEach(l) { i in Moment(thumbs: thumbs, clip: i.clip, time: i.from, title: "“\(i.line)”", about: "\(i.because) at \(clock(i.at))", action: "Lay it over those words", play: { model.seek(i.at) }) { model.use(i) } }
@@ -128,7 +128,7 @@ struct MediaCell: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.name).lineLimit(1).truncationMode(.middle).help(c.nest != nil ? "A nested clip. Double-click to work inside it" : c.path + "\nDouble-click to watch it and mark the part to use")
                 if model.isMissing(c) { Button("Moved. Locate…") { model.locate(c.id) }.buttonStyle(.plain).foregroundStyle(Theme.accent.ui) }
-                else { Text(c.isImage ? "Picture" : MANIAIC.clock(c.duration) + (c.extra ? "" : c.words.isEmpty ? (c.hasAudio ? ", no speech" : ", no sound") : "")).monospacedDigit().foregroundStyle(Theme.faint.ui) }
+                else { Text(c.isModel ? "3D model" : c.isImage ? "Picture" : MANIAIC.clock(c.duration) + (c.extra ? "" : c.words.isEmpty ? (c.hasAudio ? ", no speech" : ", no sound") : "")).monospacedDigit().foregroundStyle(Theme.faint.ui) }
             }
         }.font(.system(size: 11)).onHover { over = $0 }
         .onTapGesture(count: 2) { if model.cut != nil { model.watch(c) } }

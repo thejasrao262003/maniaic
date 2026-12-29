@@ -64,7 +64,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     Button("Open…") { model.openPanel() }.keyboardShortcut("o")
                     Divider()
                     Button("Add Recordings…") { model.addFootage() }.keyboardShortcut("i").disabled(model.atHome)
-                    Button("Add Pictures, B-roll or Music…") { model.addFootage(extra: true) }.keyboardShortcut("i", modifiers: [.command, .shift]).disabled(model.cut == nil)
+                    Button("Add Pictures, 3D Models, B-roll or Music…") { model.addFootage(extra: true) }.keyboardShortcut("i", modifiers: [.command, .shift]).disabled(model.cut == nil)
                 }
                 CommandGroup(replacing: .saveItem) {
                     Button("Save Now") { model.saveNow() }.keyboardShortcut("s").disabled(!model.dirty)
