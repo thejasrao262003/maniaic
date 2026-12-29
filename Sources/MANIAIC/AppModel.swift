@@ -617,7 +617,7 @@ import ManiaicCore
     }
     func append(_ clip: SourceClip) {
         let r = project.rate
-        edit("Add clip") { $0.segments.append(Segment(source: clip.id, start: 0, end: r.snapDown(clip.duration))) }
+        edit("Add clip") { $0.segments.append(clip.isImage ? Cut.piece(clip, TimeSpan(0, max(clip.held, clip.duration)), rate: r) : Segment(source: clip.id, start: 0, end: r.snapDown(clip.duration))) }
     }
     func setVolume(_ db: Double) { let ids = selection; edit("Volume") { c in ids.forEach { c.setVolume($0, db: db) } } }
 
