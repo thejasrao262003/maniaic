@@ -388,7 +388,8 @@ public final class Model: @unchecked Sendable {
         let l = (centre.x - reachOut) / focal, r = (centre.x + reachOut) / focal, b = (centre.y - reachOut) / focal, u = (centre.y + reachOut) / focal
         camera.camera!.projectionTransform = SCNMatrix4(simd_float4x4(rows: [SIMD4(2 / (r - l), 0, (r + l) / (r - l), 0), SIMD4(0, 2 / (u - b), (u + b) / (u - b), 0), SIMD4(0, 0, -(far + near) / (far - near), -2 * far * near / (far - near)), SIMD4(0, 0, -1, 0)]))
         if style.light == .shot, seenIn?.0 !== path { seenIn = (path, Lights.of(c.glow)) }
-        shine(style, on: place, near: true, style.light == .shot ? seenIn?.1 : nil); shaded.geometry!.firstMaterial!.setValue(SCNVector3(place), forKey: "prop")
+        shine(style, on: place, near: true, style.light == .shot ? seenIn?.1 : nil)
+        let skin = shaded.geometry!.firstMaterial!; skin.setValue(SCNVector3(place), forKey: "prop"); skin.setValue(SCNVector3(q.act(c.eyes * k) + at), forKey: "eyes"); skin.setValue(SCNVector3(q.act(SIMD3(0, 0, 1)) / k), forKey: "ahead")
         SCNTransaction.commit(); SCNTransaction.flush(); last = nil
         guard let i = draw(px, own) else { return nil }
         let to = CGRect(x: Double(centre.x - reachOut) + frame.width / 2, y: Double(centre.y - reachOut) + frame.height / 2, width: Double(edge), height: Double(edge)), s = Double(edge) / Double(px)
@@ -411,13 +412,16 @@ public final class Model: @unchecked Sendable {
         func g(_ out: Float) -> SCNGeometry { SCNGeometry(sources: [SCNGeometrySource(vertices: zip(c.points, up).map { SCNVector3($0 + $1 * out) }), SCNGeometrySource(normals: up.map { SCNVector3($0) })], elements: [e]) }
         let wall = SCNMaterial(); wall.colorBufferWriteMask = []; wall.lightingModel = .constant; wall.isDoubleSided = true
         let dark = SCNMaterial(); dark.lightingModel = .shadowOnly; dark.writesToDepthBuffer = false
-        // Only the skin near the model is shaded.
+        // Only the skin near the model is shaded, and only where it surely covers the real skin: not the ears or the outline, which never match exactly and would tint what's behind them.
         dark.shaderModifiers = [.fragment: """
         #pragma arguments
         float3 prop;
+        float3 eyes;
+        float3 ahead;
         #pragma transparent
         #pragma body
-        _output.color *= 0.75 * (1.0 - smoothstep(0.55, 1.1, length(_surface.position - prop)));
+        float sure = smoothstep(0.12, 0.5, dot(normalize(_surface.normal), normalize(_surface.view))) * smoothstep(-0.062, -0.03, dot(_surface.position - eyes, ahead));
+        _output.color *= 0.75 * sure * (1.0 - smoothstep(0.55, 1.1, length(_surface.position - prop)));
         """]
         hides.geometry = g(-0.001); hides.geometry!.materials = [wall]; hides.renderingOrder = -10; hides.castsShadow = false
         shaded.geometry = g(0.0015); shaded.geometry!.materials = [dark]; shaded.renderingOrder = -5; shaded.castsShadow = false
