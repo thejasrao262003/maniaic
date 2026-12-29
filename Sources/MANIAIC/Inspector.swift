@@ -65,7 +65,7 @@ struct Inspector: View {
             if model.project.clip(s.source)?.hasAudio == true { Button(n > 1 ? "Even out these clips" : "Even out level") { model.evenOut() }.controlSize(.small).help("Sets the volume so speech is as loud as in other evened-out clips") }
             if p.index > 0, model.project.clip(s.source)?.hasAudio == true { SliderRow(title: "Sound starts", value: -s.lead, range: -2...2, text: { abs($0) < 0.02 ? "On cut" : String(format: "%+.2f s", $0) }, set: { v in model.live("Sound start") { c in if let i = c.segments.firstIndex(where: { $0.id == s.id }) { c.segments[i].lead = -v } } }, done: model.endLive) }
         }
-        if model.project.clip(s.source)?.hasVideo == true { looks(s.look, clock.time - p.at) }
+        if model.project.clip(s.source)?.hasVideo == true { looks(s.look, clock.time - p.at, of: model.project.clip(s.source)) }
     }
     private func offToggle(_ off: Bool) -> some View { Toggle("Off", isOn: Binding(get: { off }, set: { _ in model.toggleOff() })).toggleStyle(.button).help("Leave it on the timeline, but don't show or play it (\(Shortcut.name(Shortcut.off.key)))") }
     private func speed(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))×" : String(format: "%.2g×", v) }
@@ -93,7 +93,7 @@ struct Inspector: View {
         if !i.isSound {
             followRow(i)
             if i.title == nil, i.kind != .adjust { group("Layout") { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) { ForEach(Placement.allCases, id: \.self) { p in Button { model.items("Layout") { $0.apply(p) } } label: { Text(p.title).frame(maxWidth: .infinity) }.controlSize(.small) } } } }
-            looks(i.look, clock.time - i.at, title: i.title != nil, over: true, adjust: i.kind == .adjust)
+            looks(i.look, clock.time - i.at, title: i.title != nil, over: true, adjust: i.kind == .adjust, of: i.source.flatMap(model.project.clip))
         }
     }
     @ViewBuilder private func followRow(_ i: Item) -> some View {
@@ -114,14 +114,16 @@ struct Inspector: View {
 
     // MARK: Looks
 
-    private func looks(_ l: Look, _ at: Double, title: Bool = false, over: Bool = false, adjust: Bool = false) -> some View {
-        Group {
+    private func looks(_ l: Look, _ at: Double, title: Bool = false, over: Bool = false, adjust: Bool = false, of clip: SourceClip? = nil) -> some View {
+        let solid = clip?.isModel == true
+        return Group {
             if !l.keyTimes.isEmpty { keyframes(l, at) }
+            if solid, let clip { shape(l.model ?? ModelLook(), l, at, clip) }
             group("Position") {
                 ForEach([Param.scale, .x, .y, .rotation, .opacity], id: \.self) { row($0, l, at) }
-                if !adjust { ForEach([Param.tiltX, .tiltY], id: \.self) { row($0, l, at) } }
+                if !adjust, !solid { ForEach([Param.tiltX, .tiltY], id: \.self) { row($0, l, at) } }
                 if !title, !adjust {
-                    SliderRow(title: "Stabilise", value: l.steady ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in if l.steady != nil { model.look("Stabilise", live: true) { $0.steady = v == 0 ? nil : v } } else if v > 0.05, !model.busy { model.setSteady(0.6) } }, done: model.endLive)
+                    if !solid { SliderRow(title: "Stabilise", value: l.steady ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in if l.steady != nil { model.look("Stabilise", live: true) { $0.steady = v == 0 ? nil : v } } else if v > 0.05, !model.busy { model.setSteady(0.6) } }, done: model.endLive) }
                     Toggle("Mirror", isOn: Binding(get: { l.mirrored }, set: { v in model.look("Mirror") { $0.mirrored = v } })).toggleStyle(.checkbox) }
             }
             if !title {
@@ -132,13 +134,13 @@ struct Inspector: View {
                 Fold(title: "Colour wheels", open: l.grade.map { $0.shadows != .init() || $0.mids != .init() || $0.highlights != .init() } ?? false) { WheelsEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
                 Fold(title: "Curves", open: l.grade?.curves.isEmpty == false) { CurvesEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
                 Fold(title: "Scopes", open: false) { Scopes(model: model) }
-                if !adjust { Fold(title: "Background", open: l.backdrop != nil) { background(l) } }
+                if !adjust, !solid { Fold(title: "Background", open: l.backdrop != nil) { background(l) } }
                 fold("Crop", [.cropLeft, .cropRight, .cropTop, .cropBottom], l, at)
             }
             Fold(title: "Mask", open: l.mask != nil) { mask(l) }
             if over { Menu("Blend: \(l.blend?.title ?? "Normal")") { Button("Normal") { model.look("Blend") { $0.blend = nil } }; ForEach(Blend.allCases, id: \.self) { b in Button(b.title) { model.look("Blend") { $0.blend = b } } } }.menuStyle(.button).controlSize(.small).fixedSize() }
             fold("Detail", [.sharpness, .blur], l, at)
-            if !title, !adjust {
+            if !title, !adjust, !solid {
                 HStack(spacing: 8) {
                     Text("Clean noise").foregroundStyle((l.clean == nil ? Theme.second : Theme.text).ui).frame(width: 82, alignment: .leading)
                     Menu(Self.cleans.last { ($0.1 ?? 0) <= (l.clean ?? 0) + 0.01 }?.0 ?? "Off") { ForEach(Self.cleans, id: \.0) { n, v in Button(n) { model.look("Clean noise") { $0.clean = v } } } }.menuStyle(.button).controlSize(.small).fixedSize()
@@ -149,7 +151,34 @@ struct Inspector: View {
             if !l.effects.isEmpty {
                 group("Effects") { ForEach(l.effects.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { e in SliderRow(title: e.title, value: l[e], range: 0...1, text: percent, set: { v in model.look(e.title, live: true) { $0[e] = max(0.01, v) } }, done: model.endLive) } }
             }
-            if !l.isPlain { Button("Reset look") { model.look("Reset look") { $0 = Look() } }.buttonStyle(PillButton()) }
+            if solid ? l != clip?.firstLook : !l.isPlain { Button("Reset look") { model.look("Reset look") { $0 = clip?.firstLook ?? Look() } }.buttonStyle(PillButton()) }
+        }
+    }
+    // MARK: 3D models
+
+    private func shape(_ m: ModelLook, _ l: Look, _ at: Double, _ c: SourceClip) -> some View {
+        let motions = c.motions ?? []
+        func set(_ n: String, live: Bool = false, _ f: @escaping (inout ModelLook) -> Void) { model.look(n, live: live) { var k = $0.model ?? ModelLook(); f(&k); $0.model = k } }
+        func slide(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ rest: Double, _ text: @escaping (Double) -> String, _ f: @escaping (inout ModelLook, Double) -> Void) -> some View { SliderRow(title: t, value: min(max(v, r.lowerBound), r.upperBound), range: r, neutral: rest, text: text, set: { x in set(t, live: true) { f(&$0, x) } }, done: model.endLive) }
+        return group("3D model") {
+            row(.turn, l, at); row(.tip, l, at)
+            slide("Keeps turning", m.spin, -180...180, 0, { abs($0) < 0.5 ? "Off" : "\(Int($0.rounded()))°/s" }) { $0.spin = $1 }
+            Text("Or hold Option and drag it in the preview.").foregroundStyle(Theme.faint.ui)
+            Text("Light").foregroundStyle(Theme.second.ui)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) { ForEach(ModelLook.Light.allCases, id: \.self) { k in pick(k.title, m.light == k) { set("Light") { $0.light = k } } } }
+            slide("Brightness", m.brightness, 0...3, 1, percent) { $0.brightness = $1 }
+            slide("Light from", m.lightTurn, -180...180, 0, { "\(Int($0.rounded()))°" }) { $0.lightTurn = $1 }
+            Text("Made of").foregroundStyle(Theme.second.ui)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) { ForEach(ModelLook.Finish.allCases, id: \.self) { k in pick(k.title, m.finish == k) { set("Material") { $0.finish = k } } } }
+            slide("Perspective", m.lens, 10...90, 32, { "\(Int($0.rounded()))°" }) { $0.lens = $1 }
+            Toggle("Shadow on the ground", isOn: Binding(get: { m.shadow }, set: { v in set("Shadow") { $0.shadow = v } })).toggleStyle(.checkbox)
+            if !motions.isEmpty {
+                Toggle("Play its animation", isOn: Binding(get: { m.plays }, set: { v in set("Model animation") { $0.plays = v } })).toggleStyle(.checkbox)
+                if m.plays {
+                    if motions.count > 1 { Menu(m.animation ?? "All that belong together") { Button("All that belong together") { set("Model animation") { $0.animation = nil } }; ForEach(motions, id: \.self) { n in Button(n) { set("Model animation") { $0.animation = n } } } }.menuStyle(.button).controlSize(.small) }
+                    slide("Its speed", m.pace, 0.1...4, 1, { String(format: "%.1f×", $0) }) { $0.pace = $1 }
+                }
+            }
         }
     }
     private static let cleans: [(String, Double?)] = [("Off", nil), ("Light", 0.3), ("Medium", 0.8), ("Strong", 1)]
@@ -240,9 +269,9 @@ struct Inspector: View {
     private func row(_ p: Param, _ l: Look, _ at: Double) -> some View {
         let keys = l.keys[p] ?? [], here = keys.contains { abs($0.time - at) < 0.05 }, v = l.value(p, at: at)
         // Most sliders cover the useful middle of the range. Bigger values still work through the preview handles and Claude.
-        let r: ClosedRange<Double> = p == .scale ? 0.1...3 : p == .x || p == .y ? -1...1 : p.range
+        let r: ClosedRange<Double> = p == .scale ? 0.1...3 : p == .x || p == .y ? -1...1 : p == .turn ? -180...180 : p.range
         return SliderRow(title: p.title, value: min(max(v, r.lowerBound), r.upperBound), range: r, neutral: p.neutral, text: { x in
-            switch p { case .scale, .opacity, .saturation, .contrast, .cropLeft, .cropRight, .cropTop, .cropBottom, .sharpness, .blur: percent(x); case .rotation, .tiltX, .tiltY: "\(Int(x.rounded()))°"; case .exposure: String(format: "%+.1f", x); default: String(format: "%+d", Int((x * 100).rounded())) }
+            switch p { case .scale, .opacity, .saturation, .contrast, .cropLeft, .cropRight, .cropTop, .cropBottom, .sharpness, .blur: percent(x); case .rotation, .tiltX, .tiltY, .tip, .turn: "\(Int(x.rounded()))°"; case .exposure: String(format: "%+.1f", x); default: String(format: "%+d", Int((x * 100).rounded())) }
         }, set: { x in model.look(p.title, live: true) { if keys.isEmpty { $0[p] = x } else { $0.setKey(p, at: at, x) } } }, done: model.endLive,
         key: (here, !keys.isEmpty, { model.look(here ? "Remove keyframe" : "Keyframe") { if here { $0.removeKey(p, near: at); if $0.keys[p] == nil { $0[p] = v } } else { $0.setKey(p, at: at, v) } } }))
     }
