@@ -13,7 +13,7 @@ Tell it what to change. Draw it. Or grab the timeline and drive.
 [![License: MIT](https://img.shields.io/badge/license-MIT-FF9A2E)](LICENSE)
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-0B0B0D?logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white)
-[![MCP tools](https://img.shields.io/badge/MCP-69_tools-8A63D2)](#-let-claude-drive-the-whole-app)
+[![MCP tools](https://img.shields.io/badge/MCP-70_tools-8A63D2)](#-let-claude-drive-the-whole-app)
 
 [**Download**](https://github.com/thejasrao262003/maniaic/releases/latest) ·
 [**Watch the trailer**](docs/trailer.mp4) ·
@@ -97,7 +97,7 @@ open dist/MANIAIC.app
 
 ## 🤖 Let Claude drive the whole app
 
-MANIAIC has an MCP server inside with **69 tools**. Connect it to Claude Code:
+MANIAIC has an MCP server inside with **70 tools**. Connect it to Claude Code:
 
 ```sh
 claude mcp add maniaic -- /Applications/MANIAIC.app/Contents/MacOS/maniaic-mcp
@@ -145,7 +145,7 @@ flowchart LR
     B --> C[Take finder<br>repeats, false starts, dead air]
     C --> D[Three cuts<br>Tight · Story · Natural]
     D --> E[Timeline]
-    F[💬 Chat] <--> G[69 editing tools]
+    F[💬 Chat] <--> G[70 editing tools]
     H[🤖 Any MCP client] <--> G
     G <--> E
     E --> I[📦 Export]
