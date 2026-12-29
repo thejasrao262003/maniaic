@@ -9,13 +9,12 @@
 **The free, open-source AI video editor for Mac.**<br>
 Tell it what to change. Draw it. Or grab the timeline and drive.
 
-[![Release](https://img.shields.io/github/v/release/thejasrao262003/maniaic?color=FF9A2E&label=release)](https://github.com/thejasrao262003/maniaic/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-FF9A2E)](LICENSE)
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-0B0B0D?logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white)
 [![MCP tools](https://img.shields.io/badge/MCP-70_tools-8A63D2)](#-let-claude-drive-the-whole-app)
 
-[**Download**](https://github.com/thejasrao262003/maniaic/releases/latest) ·
+[**Get it**](#-get-it) ·
 [**Watch the trailer**](docs/trailer.mp4) ·
 [Features](docs/FEATURES.md) ·
 [Shortcuts](docs/SHORTCUTS.md) ·
@@ -94,18 +93,14 @@ This is a full editor, not a chat box with a video attached.
 
 You need **macOS 26 or later** on **Apple silicon**.
 
-**Download:** get `MANIAIC.zip` from the [latest release](https://github.com/thejasrao262003/maniaic/releases/latest), unzip it and drag it to Applications.
-
-> [!NOTE]
-> The app isn't signed with a paid Apple Developer ID yet, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
-
-**Or build it yourself.** You only need the Command Line Tools (`xcode-select --install`), not Xcode:
+There's no ready-made download yet, so you build it. You only need the Command Line Tools (`xcode-select --install`), not Xcode:
 
 ```sh
 git clone https://github.com/thejasrao262003/maniaic.git
 cd maniaic
 ./scripts/build-app.sh
-open dist/MANIAIC.app
+cp -R dist/MANIAIC.app /Applications/
+open /Applications/MANIAIC.app
 ```
 
 **To use the chat**, install [Claude Code](https://claude.com/claude-code) and sign in by running `claude` once in Terminal. The first automatic cut, the timeline, captions, colour, sound and export all work without it.
