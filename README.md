@@ -139,6 +139,7 @@ It's optional. Without a key, or when Jev can't be reached, MANIAIC's own rules 
 - Transcribing, cutting and exporting happen **on your Mac**. No account, no tracking, no watermark.
 - The Claude features are optional and **ask before sending anything**. They send the transcript and the cut's details, never video or sound.
 - **Jev is off until you add a key.** While it's on, transcripts, file names and the names of things seen in your footage go to TypeSafe without asking each time. Video, pictures and sound don't. You can switch it off in Settings.
+- **Heads are followed on your Mac too.** The first time someone wears a 3D model, MANIAIC downloads Google's face model (about 90 MB, once) from Hugging Face. Your footage isn't sent.
 - The chat also sends pictures you attach. It sees other frames only if you switch that on.
 - The MCP server's `view_frame` tool shows Claude a still picture from your video.
 
@@ -203,7 +204,7 @@ If MANIAIC saved you from take 38, **leave a ⭐**. It helps other people find i
 
 [MIT](LICENSE). Use it, change it, ship it.
 
-Wearing 3D models uses [Google's GNM head and landmark models](https://github.com/google/GNM) (Apache 2.0). MANIAIC downloads them from Google the first time you need them.
+Wearing 3D models uses [Google's GNM head and landmark models](https://github.com/google/GNM) (Apache 2.0). MANIAIC downloads them from Google's pages on Hugging Face the first time you need them.
 
 <div align="center">
 <br>
