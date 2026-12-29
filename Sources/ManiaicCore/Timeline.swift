@@ -65,6 +65,19 @@ extension Cut {
         return true
     }
 
+    /// Splits an overlay or a sound under a time. Both halves together look and sound the same as before.
+    @discardableResult public mutating func split(item id: UUID, at time: Double, rate: FrameRate) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return false }
+        let it = items[i], off = rate.snap(time - it.at)
+        guard off > rate.frame * 0.5, it.length - off > rate.frame * 0.5 else { return false }
+        var a = it, b = it
+        a.length = off; a.fadeOut = 0; a.fadeIn = min(it.fadeIn, off)
+        b.id = UUID(); b.at = it.at + off; b.length = it.length - off; b.start = it.start + off * it.speed; b.fadeIn = 0; b.fadeOut = min(it.fadeOut, b.length); b.look = it.look.shifted(by: off)
+        b.title?.motion = nil   // or the words would arrive twice
+        items[i] = a; items.insert(b, at: i + 1)
+        return true
+    }
+
     public mutating func delete(_ ids: Set<UUID>) { segments.removeAll { ids.contains($0.id) }; items.removeAll { ids.contains($0.id) } }
 
     public enum Edge: String, Sendable { case head, tail }
