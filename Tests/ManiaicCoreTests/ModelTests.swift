@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import Testing
 @testable import ManiaicCore
@@ -25,6 +26,20 @@ struct ModelTests {
         #expect(c.isModel && c.isImage && c.extra && c.motions == ["Slide"] && abs(c.duration - 1) < 0.001)
         let s = Cut.piece(c, TimeSpan(0, 3), rate: FrameRate(num: 30, den: 1)); #expect(s.look.model?.spin == 0 && abs(s.length - 3) < 0.001)
         var still = c; still.motions = []; #expect(still.firstLook.model?.spin == 30)
+    }
+    /// How much of the picture has something in it, from 0 to 1.
+    private func ink(_ i: CIImage?) -> Double {
+        guard let i else { return 0 }; let n = 64; var d = [UInt8](repeating: 0, count: n * n * 4)
+        CIContext().render(i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)).transformed(by: CGAffineTransform(scaleX: Double(n) / i.extent.width, y: Double(n) / i.extent.height)), toBitmap: &d, rowBytes: n * 4, bounds: CGRect(x: 0, y: 0, width: n, height: n), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return Double(stride(from: 3, to: d.count, by: 4).filter { d[$0] > 128 }.count) / Double(n * n)
+    }
+    @Test func aModelIsDrawnAlsoAfterSomeoneWoreIt() async throws {
+        let u = try triangle(); defer { try? FileManager.default.removeItem(at: u) }
+        let m = try await Model.load(u); var plain = ModelLook(); plain.shadow = false; let first = ink(m.image(at: 0, yaw: 0, pitch: 0, plain, side: 128)); #expect(first > 0.03)
+        let f: Float = 0.08, cast = HeadCast(focal: 1, who: [], points: [SIMD3(-f, 0, 0), SIMD3(f, 0, 0), SIMD3(0, 0.1, 0)], faces: [0, 1, 2], eyes: .zero, bridge: 0.02, half: f, crown: 0.1, nose: SIMD3(0, -0.03, 0.04), chin: -0.1, back: -0.1)
+        let p = Heads.Pose(t: 0, x: 0, y: 0, z: 1, q: SIMD4(0, 0, 0, 1), e: [UInt8](repeating: 0, count: 68), lids: SIMD2(8, 8)), path = HeadPath(cast, [p]); var l = Look.model(spins: false); l.wear(.eyes); l.model?.shadow = false
+        let worn = m.image(at: 0, on: path, p, l.model!.worn!, look: l, local: 0, frame: CGSize(width: 640, height: 360), scale: 1); #expect(ink(worn?.0) > 0.01)
+        #expect(abs(ink(m.image(at: 0.5, yaw: 0, pitch: 0, plain, side: 130)) - first) < 0.02)
     }
     @Test func brokenFilesSaySo() async throws {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).glb"); defer { try? FileManager.default.removeItem(at: u) }
