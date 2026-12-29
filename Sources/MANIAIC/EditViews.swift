@@ -9,15 +9,19 @@ import ManiaicCore
 private struct ModelPicture: View {
     let clip: SourceClip
     @ViewState private var made: Model?
+    @ViewState private var picture: CGImage?
+    private struct Side: Equatable { var ready: Bool, yaw: Double, pitch: Double }
     @ViewState private var yaw = -28.0
     @ViewState private var pitch = 14.0
     @ViewState private var from: (Double, Double)?
     var body: some View {
-        Color.black.overlay { if let i = made?.poster(900, yaw: yaw, pitch: pitch) { Image(decorative: i, scale: 1).resizable().scaledToFit() } else { ProgressView().controlSize(.small) } }
+        Color.black.overlay { if let i = picture { Image(decorative: i, scale: 1).resizable().scaledToFit() } else { ProgressView().controlSize(.small) } }
             .contentShape(Rectangle())
             .gesture(DragGesture().onChanged { d in let f = from ?? (yaw, pitch); from = f; yaw = f.0 + d.translation.width * 0.5; pitch = min(max(f.1 + d.translation.height * 0.5, -90), 90) }.onEnded { _ in from = nil })
             .accessibilityLabel("3D model \(clip.name)").help("Drag to look around it")
-            .task(id: clip.path) { made = try? await Model.load(clip.url) }
+            .task(id: clip.path) { picture = nil; made = try? await Model.load(clip.url) }
+            // Never drawn while the window is being laid out: that would ask for another layout, for ever.
+            .task(id: Side(ready: made != nil, yaw: yaw, pitch: pitch)) { if let m = made { let (a, b) = (yaw, pitch); picture = await Task.detached { m.poster(900, yaw: a, pitch: b) }.value ?? picture } }
     }
 }
 
