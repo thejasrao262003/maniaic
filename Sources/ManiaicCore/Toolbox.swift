@@ -678,6 +678,10 @@ public enum Placement: String, CaseIterable, Sendable {
 extension Item {
     public mutating func apply(_ p: Placement) {
         for q in [Param.scale, .x, .y, .cropLeft, .cropRight] { look.clearKeys(q); look[q] = q.neutral }
+        if look.model != nil {   // the whole model always stays inside the frame
+            let half = p == .leftHalf || p == .rightHalf, side = p == .full ? 0.0 : p == .leftHalf || p == .topLeft || p == .bottomLeft ? -1 : 1
+            look.fit = .fit; look[.scale] = p == .full ? 1 : half ? 0.9 : 0.42; look[.x] = side * (half ? 0.25 : 0.34); look[.y] = p == .topRight || p == .topLeft ? 0.28 : p == .bottomRight || p == .bottomLeft ? -0.28 : 0; return
+        }
         look.fit = p == .full ? .fill : p == .leftHalf || p == .rightHalf ? .fill : .fit
         switch p {
         case .full: break
