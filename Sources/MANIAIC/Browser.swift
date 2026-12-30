@@ -291,36 +291,50 @@ private struct EffectsTab: View {
         if let i = c.items.first(where: { t.contains($0.id) }), let s = i.source { return thumbs.image(s, at: i.start).map { ($0, "\(s) \(Int(i.start * 10))") } }
         return nil
     }
+    enum Page: String, CaseIterable { case effects = "Effects", filters = "Filters" }
+    @ViewState private var page = Page.effects
+    @ViewState private var group: String?
     var body: some View {
-        let l = look, f = frame
-        let filters = Filter.allCases.filter { finds(query, $0.name, "filter") }, effects = Effect.allCases.filter { finds(query, $0.title) }
+        // Searching looks through both kinds.
+        let asked = !query.isEmpty
         VStack(alignment: .leading, spacing: 14) {
-            Text(model.selection.isEmpty ? "Applies to the clip under the playhead." : "Applies to \(model.selection.count == 1 ? "the selected clip" : "\(model.selection.count) selected clips").").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+            if !asked {
+                Tabs(pick: $page).onChange(of: page) { group = nil }
+                Chips(all: page == .effects ? Effect.Group.allCases.map(\.rawValue) : Filter.Group.allCases.map(\.rawValue), pick: $group, inset: 0)
+                Text(model.selection.isEmpty ? "Applies to the clip under the playhead." : "Applies to \(model.selection.count == 1 ? "the selected clip" : "\(model.selection.count) selected clips").").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+            }
+            let filters = asked ? Filter.allCases.filter { $0 != .none && finds(query, $0.name, $0.words, $0.group.rawValue, "filter") } : page == .filters ? Filter.allCases : []
+            let effects = asked ? Effect.allCases.filter { finds(query, $0.title, $0.words, $0.group.rawValue) } : page == .effects ? Effect.allCases : []
             if filters.isEmpty, effects.isEmpty { nothing(query) }
-            if !filters.isEmpty {
-                Heading("Filters")
-                LazyVGrid(columns: pair, spacing: 12) {
-                    ForEach(filters, id: \.self) { x in
-                        LiveTile(title: x.name, on: l != nil && l?.filter == x && x != .none, key: "f \(x) \(f?.1 ?? "")", go: { model.look("Filter") { $0.filter = x } }) { _ in f.flatMap { var l = Look(); l.filter = x; return Swatch.image($0.0, l) } }
-                    }
-                }
-            }
-            if !effects.isEmpty {
-                Heading("Effects").padding(.top, 6)
-                LazyVGrid(columns: pair, spacing: 12) {
-                    ForEach(effects, id: \.self) { e in
-                        let on = (l?[e] ?? 0) > 0
-                        LiveTile(title: e.title, on: on, help: on ? "Remove. Set its strength in Adjust." : "Add", key: "e \(e) \(f?.1 ?? "")", go: {
-                            if !on { model.showPart = "Effects" }
-                            model.look(on ? "Remove \(e.title.lowercased())" : e.title) { $0[e] = on ? 0 : e == .rounded ? 0.15 : 0.6; if e == .blurredBackdrop, !on, $0[.scale] == 1 { $0[.scale] = 0.8 } }; if !on { model.side = .adjust }
-                        }) { t in f.flatMap { Swatch.effect($0.0, e, at: t) } }
-                    }
-                }
-            }
-            if query.isEmpty {
+            ForEach(Effect.Group.allCases.filter { g in (asked || group == nil || g.rawValue == group) && effects.contains { $0.group == g } }, id: \.self) { g in grid(g, effects.filter { $0.group == g }) }
+            ForEach(Filter.Group.allCases.filter { g in (asked || group == nil || g.rawValue == group) && filters.contains { $0.group == g } }, id: \.self) { g in grid(g, filters.filter { $0.group == g }) }
+            if !asked, page == .effects, group == nil || group == Effect.Group.move.rawValue {
             Heading("Hide jump cuts").padding(.top, 6)
             HStack { Button("Add zooms") { model.punchIn(1.12) }.buttonStyle(PillButton()); Button("Remove") { model.punchIn(1) }.buttonStyle(PillButton()) }
             Text("Zooms in slightly on every other clip of the same shot.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+    @ViewBuilder private func grid(_ g: Filter.Group, _ all: [Filter]) -> some View {
+        let l = look, f = frame
+        Heading(asked(g.rawValue))
+        LazyVGrid(columns: pair, spacing: 12) {
+            ForEach(all, id: \.self) { x in
+                LiveTile(title: x.name, on: l != nil && l?.filter == x && x != .none, key: "f \(x) \(f?.1 ?? "")", go: { model.look("Filter") { $0.filter = x; $0.filterAmount = nil } }) { _ in f.flatMap { var l = Look(); l.filter = x; return Swatch.image($0.0, l) } }
+            }
+        }
+    }
+    private func asked(_ g: String) -> String { query.isEmpty ? g : "Filters: \(g.lowercased())" }
+    @ViewBuilder private func grid(_ g: Effect.Group, _ all: [Effect]) -> some View {
+        let l = look, f = frame
+        Heading(g.rawValue)
+        LazyVGrid(columns: pair, spacing: 12) {
+            ForEach(all, id: \.self) { e in
+                let on = (l?[e] ?? 0) > 0
+                LiveTile(title: e.title, on: on, help: on ? "Remove. Set its strength in Adjust." : "Add", key: "e \(e) \(f?.1 ?? "")", go: {
+                    if !on { model.showPart = "Effects" }
+                    model.look(on ? "Remove \(e.title.lowercased())" : e.title) { $0[e] = on ? 0 : e.usual; if e == .blurredBackdrop, !on, $0[.scale] == 1 { $0[.scale] = 0.8 } }; if !on { model.side = .adjust }
+                }) { t in f.flatMap { Swatch.effect($0.0, e, at: t) } }
             }
         }
     }
