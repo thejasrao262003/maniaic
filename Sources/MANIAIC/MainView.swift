@@ -423,11 +423,18 @@ struct ExportSheet: View {
 }
 
 struct SettingsView: View {
+    enum Page: String, CaseIterable { case general = "General", ai = "AI", keys = "Keys" }
     @ObservedObject var model: AppModel
     @AppStorage("maySendTranscript") private var maySend = false
+    @AppStorage("settingsPage") private var page = Page.general
     @ViewState private var keys = 0
     var body: some View {
-        Form {
+        VStack(spacing: 0) {
+            Picker("", selection: $page) { ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().frame(width: 280).padding(.top, 14)
+            Form { switch page { case .general: general; case .ai: ai; case .keys: single } }.formStyle(.grouped)
+        }.frame(width: 540, height: 620)
+    }
+    @ViewBuilder private var general: some View {
             Section("Learned from your corrections") {
                 if model.prefs.rules.isEmpty { Text("Nothing yet. If you put the same kind of thing back \(Preferences.needed) times, MANIAIC stops removing it.").foregroundStyle(.secondary) }
                 ForEach(Array(model.prefs.rules).sorted { $0.rawValue < $1.rawValue }, id: \.self) { r in HStack { Text(r.text); Spacer(); Button("Forget") { model.forget(r) } } }
@@ -437,17 +444,17 @@ struct SettingsView: View {
                 HStack { Text("Learn the pace of a finished video, and cut new footage the same way.").foregroundStyle(.secondary); Spacer(); Button("Choose…") { model.learnStyle() }.disabled(model.busy) }
             }
             Section("Playback") { Toggle("Use small copies of 4K footage while editing", isOn: $model.proxies); Text("Exports always use your original files.").foregroundStyle(.secondary) }
-            Section("Single keys") { ForEach(Shortcut.allCases) { KeyRow(s: $0, change: $keys) }; if keys != 0 || !Shortcut.custom.isEmpty { Button("Put them all back") { Shortcut.custom = [:]; keys += 1 } } }
-            Section("Edit from Claude Code") {
-                Text("Lets Claude open and edit your MANIAIC projects with the same tools as the app. Paste this in Terminal once:").foregroundStyle(.secondary)
-                if let u = AppModel.toolServer { HStack { Text("claude mcp add maniaic -- \"\(u.path)\"").font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(2); Spacer(); Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("claude mcp add maniaic -- \"\(u.path)\"", forType: .string) } } }
-            }
-            JevSettings()
+    }
+    @ViewBuilder private var ai: some View {
+            ConnectSettings()
             Section("Claude") {
                 Toggle("Send transcripts to Claude without asking", isOn: $maySend)
                 Text(Planner.claudePath() == nil ? "Claude Code isn't installed on this Mac." : "Uses the Claude Code sign-in on this Mac. Words, titles, file names and pictures you attach are sent, never video or sound. Claude only takes its own stills from a cut if you turn that on under + in the chat.").foregroundStyle(.secondary)
             }
-        }.formStyle(.grouped).frame(width: 540, height: 620)
+            JevSettings()
+    }
+    @ViewBuilder private var single: some View {
+            Section { ForEach(Shortcut.allCases) { KeyRow(s: $0, change: $keys) }; if keys != 0 || !Shortcut.custom.isEmpty { Button("Put them all back") { Shortcut.custom = [:]; keys += 1 } } }
     }
 }
 
