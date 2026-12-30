@@ -40,4 +40,9 @@ enum Sheets {
     static func captions(_ out: URL) -> Bool {
         sheet(Captions.Style.allCases.map { s in (s.title, [0.1, 0.32, 0.5, 0.95].map { t in var c = Captions(); c.style = s; return Swatch.caption(c, at: t, width: 480, height: 256) }) }, columns: 2, width: 300, height: 160, to: out)
     }
+    /// Every lettering style, on footage and on grey.
+    static func letters(_ a: String, _ out: URL) -> Bool {
+        let back = picture(a)
+        return sheet(LetterStyle.allCases.map { f in var t = TitleText("Magic"); t.size = 0.36; t.finish = f; t.color = f.colour; return (f.title, [Swatch.title(t, on: back, width: 960, height: 540), Swatch.title(t, width: 960, height: 540)]) }, columns: 3, width: 384, height: 216, to: out)
+    }
 }
