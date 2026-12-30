@@ -53,12 +53,14 @@ public actor Toolbox {
         ]
     }()
 
+    /// Tools that aren't about one project.
+    private static let loose: Set<String> = ["list_projects", "find_sounds"]
     private static let all: [Tool] = {
         func t(_ name: String, _ about: String, _ p: [String: Any], _ need: [String] = [], writes: Bool = true, files: Bool = false, cut: Bool = true) -> Tool {
             var q = p
-            if name != "list_projects" { q["project"] = s("Path of the .maniaic project file") }
+            if !loose.contains(name) { q["project"] = s("Path of the .maniaic project file") }
             if cut { q["cut"] = s("Which cut: tight, story, natural, or a short clip's name. Story if left out.") }
-            let required: [String] = name == "list_projects" ? need : ["project"] + need
+            let required: [String] = loose.contains(name) ? need : ["project"] + need
             return Tool(name: name, about: about, schema: obj(q, required), writes: writes, files: files)
         }
         return [
@@ -104,6 +106,8 @@ public actor Toolbox {
             t("set_title", "Change a title's words, style, size or place.", titleBits.merging(titlePlace) { a, _ in a }.merging(["id": s("Id")]) { a, _ in a }, ["id"]),
             t("add_overlay", "Place a picture, 3D model or B-roll video over the main track.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; the whole thing if left out"), "from": n("Where to begin inside the video"), "layout": s("Where it sits", ["full", "top_right", "top_left", "bottom_right", "bottom_left", "left_half", "right_half"]), "volume_db": n("Its own sound; silent if left out")], ["media", "time"]),
             t("add_sound", "Place music or a sound effect.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; to the end of the cut for music if left out"), "from": n("Where to begin inside the file"), "volume_db": n("Default -12 for music"), "duck": b("Quieter under speech; true if left out"), "fade_in": n("Seconds"), "fade_out": n("Seconds")], ["media", "time"]),
+            t("find_sounds", "Look through the sound library that comes with MANIAIC: \(SoundEffect.all.count + LibraryTrack.recorded.count) sound effects and \(LibraryTrack.music.count) pieces of music, all free to use in any video. Groups of effects: \(SoundEffect.Group.allCases.map(\.rawValue).joined(separator: ", ")). Moods of music: \(LibraryTrack.moods.joined(separator: ", ")).", ["query": s("A name, group, mood or use, such as whoosh, tense or vlog. Leave out for everything"), "kind": s("effects, music or both", ["effects", "music", "both"])], writes: false, cut: false),
+            t("add_library_sound", "Put a sound from the library in the cut, by its name from find_sounds. Music is shortened or extended on the beat so its own ending lands on the end of the video, and gets quieter under speech.", ["name": s("The sound's name"), "time": n("When it should hit, seconds. 0 for music under everything"), "every_cut": b("Effects: put it on every cut of the main track instead of at a time"), "at": list(["type": "number"], "Effects: several times at once, seconds"), "volume_db": n("-60 to 12; 0 is as it is"), "whole": b("Music: keep its own length instead of ending with the video"), "duck": b("Get quieter under speech")], ["name"]),
             t("set_captions", "Turn on-screen captions on or off and style them.", ["on": b("Show captions"), "style": s("Style", Captions.Style.allCases.map(\.rawValue)), "size": n("0.03 to 0.15"), "height": n("0 bottom to 1 top"), "color": s("#RRGGBB"), "accent": s("Colour of the word being said, #RRGGBB"), "uppercase": b("All capitals")]),
             t("set_canvas", "Change the shape of the picture. Cropped shapes can follow the speaker's face.", ["shape": s("Shape", Canvas.Shape.allCases.map(\.rawValue)), "follow_face": b("Keep the face in frame"), "hdr": b("Keep the bright highlights of HDR footage. Exports become 10-bit")]),
             t("nest_clips", "Turn neighbouring main clips, or overlays, into one clip that can be moved, slowed and given a look as a whole. What's inside becomes a cut of its own, which other tools can edit by name.", ["ids": list(["type": "string"], "Clip ids; titles and overlays go inside only when listed too"), "name": s("Name for the new cut")], ["ids"]),
@@ -173,6 +177,10 @@ public actor Toolbox {
         let may = Set((tool.schema["properties"] as? [String: Any] ?? [:]).keys).union(["project", "cut"])
         if let odd = raw.keys.filter({ !may.contains($0) }).min() { throw ManiaicError("\(name) has no “\(odd)”, so nothing was changed. It takes: \(may.sorted().joined(separator: ", ")).") }
         let a = Args(d: raw)
+        if name == "find_sounds" {
+            let kind = a.str("kind") ?? "both", l = SoundLibrary.find(a.str("query") ?? "", effects: kind != "music", music: kind != "effects")
+            return .text(l.isEmpty ? "Nothing matches. Try a group, a mood or a simpler word." : l.map { "- \($0.title) (\($0.group)\($0.seconds.map { ", \(clockText($0))" } ?? "")): \($0.words)" }.joined(separator: "\n"))
+        }
         if name == "list_projects" { return .text(Library.list().map { "\($0.name): \($0.url.path) (\($0.minutes))" }.joined(separator: "\n").ifEmpty("No projects yet.")) }
         let path = try only ?? (a.need("project") as NSString).expandingTildeInPath
         guard Library.isProject(URL(fileURLWithPath: path)) else { throw ManiaicError("Project files end in .maniaic.") }
@@ -434,6 +442,25 @@ public actor Toolbox {
             try title(&t, a); c.items[j].title = t
             for (k, q) in [("x", Param.x), ("y", .y)] { if let v = a.num(k) { c.items[j].look.clearKeys(q); c.items[j].look[q] = v } }
             try fill(&c.items[j], a, c, p)
+        case "add_library_sound":
+            let want = try a.need("name"), piece = LibraryTrack.named(want), made = piece == nil ? SoundEffect.named(want) : nil
+            guard piece != nil || made != nil else { let near = SoundLibrary.find(want).prefix(8).map(\.title); throw ManiaicError("There's no library sound called “\(want)”. \(near.isEmpty ? "Use find_sounds." : "Close: \(near.joined(separator: ", ")).")") }
+            func bring(_ u: URL) async throws -> SourceClip { if let have = p.clips.first(where: { $0.path == u.path }) { return have }; let n = try await Analysis.analyze(u, extra: true); p.clips.append(n); return n }
+            let lead = made?.lead ?? 0, volume = min(max(a.num("volume_db") ?? (piece?.isMusic == true ? -12 : -4), -60), 12)
+            if let piece, piece.isMusic {
+                let at = rate.snap(max(0, a.num("time") ?? 0)), room = c.duration - at; guard room > 0.5 else { throw ManiaicError("That's past the end of the cut.") }
+                var m = try await Analysis.analyze(try piece.copy(), extra: true); let fit = a.flag("whole") != true && room >= 5; if fit, let u = try await Refit.fit(m, to: room, named: piece.title) { m = try await bring(u) } else { m = try await bring(URL(fileURLWithPath: m.path)) }
+                var it = Item(kind: .audio, source: m.id, at: at, length: max(rate.frame, rate.snap(min(m.duration, room)))); it.volumeDB = volume; it.duck = a.flag("duck") ?? true; it.pinned = true; it.fadeOut = fit ? 0 : 1.5
+                said = "Added \(piece.title) by \(piece.by), \(short(c.place(it)))."
+            } else {
+                let file: URL; if let piece { file = try piece.copy() } else { file = try made!.file() }
+                let m = try await bring(file), name = piece?.title ?? made!.title
+                if a.flag("every_cut") == true { let n = c.sound(m, atCuts: lead, rate: rate, volume: volume); guard n > 0 else { throw ManiaicError("The main track has no cuts.") }; said = "Added \(name) on \(n) cuts." }
+                else {
+                    var times = (a.d["at"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }; if times.isEmpty { times = [try a.needNum("time")] }; guard !times.isEmpty, times.count <= 200 else { throw ManiaicError("Give between 1 and 200 times.") }
+                    let n = c.sound(m, hitting: times, lead: lead, rate: rate, volume: volume, duck: a.flag("duck") ?? false); guard n > 0 else { throw ManiaicError("Those times are outside the cut.") }; said = "Added \(name) \(n == 1 ? "once" : "\(n) times")."
+                }
+            }
         case "add_overlay", "add_sound":
             let m = try media(try a.need("media"), p), at = rate.snap(max(0, try a.needNum("time"))), from = min(max(a.num("from") ?? 0, 0), max(0, m.duration - 0.1)), sound = name == "add_sound"
             guard sound ? m.hasAudio : m.hasVideo else { throw ManiaicError("\(m.name) has no \(sound ? "sound" : "picture").") }
