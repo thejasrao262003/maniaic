@@ -176,3 +176,21 @@ struct TitleLayoutTests {
         for word in ["CRITICAL", "INHERENT", "FLOWING"] { #expect(abs(ink(word + "\nSTEP", size, top: true) - ink("STEP\n" + word, size, top: false)) < 4, "\(word) at \(size)") }
     }
 }
+
+@Suite struct PartsOffTests {
+    @Test func aPartSwitchedOffKeepsItsSettings() throws {
+        var l = Look(); l.filter = .noir; l[.exposure] = 0.5; l[.scale] = 1.4; l[.glow] = 0.6
+        #expect(l.resting == nil && l.uses(.colour) && l.uses(.effects) && !l.uses(.mask))
+        l.turn(.colour, on: false)
+        #expect(!l.isOn(.colour) && l.isOn(.effects) && l.filter == .noir && l.values[.exposure] == 0.5)
+        #expect(l.awake.filter == Filter.none && l.awake.values[.exposure] == nil && l.awake.values[.scale] == 1.4 && l.awake.effects == [.glow: 0.6])
+        let back = try JSONDecoder().decode(Look.self, from: JSONEncoder().encode(l))
+        #expect(back == l && !back.isOn(.colour))
+        l.turn(.colour, on: true)
+        #expect(l.resting == nil && l.awake == l)
+    }
+    @Test func clearingAPartTurnsItBackOn() {
+        var l = Look(); l[.vignette] = 0.3; l.turn(.effects, on: false); l.clear(.effects)
+        #expect(l.effects.isEmpty && l.isOn(.effects) && !l.uses(.effects))
+    }
+}
