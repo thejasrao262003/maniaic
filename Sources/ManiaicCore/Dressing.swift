@@ -305,6 +305,8 @@ public struct TitleText: Codable, Hashable, Sendable {
     public var bar: String?
     /// Thickness of the letters, 0 to 1. Seen once the title is tilted or turned.
     public var depth: Double?
+    /// What the letters are made of. Nil is plain colour.
+    public var finish: LetterStyle?
     public init(_ text: String, style: Style = .headline) {
         self.text = text; self.style = style; color = "#FFFFFF"; align = .center; outline = 0; shadow = true; box = nil
         switch style {

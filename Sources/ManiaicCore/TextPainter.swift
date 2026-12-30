@@ -78,20 +78,42 @@ enum TextPainter {
     static func color(_ hex: String) -> NSColor { let c = RGBA(hex); return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a) }
 
     /// `shown` hides every letter after that many, without moving the rest.
-    static func title(_ t: TitleText, canvas: CGSize, shown: Int? = nil) -> CIImage {
-        let key = "t|\(t.hashValue)|\(canvas)|\(shown ?? -1)" as NSString
+    static func title(_ t: TitleText, canvas: CGSize, shown: Int? = nil, bare: Bool = false) -> CIImage {
+        let key = "t|\(t.hashValue)|\(canvas)|\(shown ?? -1)|\(bare)" as NSString
         if let i = cache.object(forKey: key) { return i }
         let size = max(6, t.size * min(canvas.width, canvas.height)), st = NSMutableParagraphStyle()
         st.alignment = t.align == .left ? .left : t.align == .right ? .right : .center; st.lineHeightMultiple = 0.98
         let a = NSAttributedString(string: t.text.isEmpty ? " " : t.text, attributes: [.font: font(t.font, size), .foregroundColor: color(t.color), .paragraphStyle: st])
+        if let f = t.finish, !t.text.isEmpty {
+            // Plain white letters first, then the material over them, then anything behind.
+            let hide = shown.map { n in let k = (String(t.text.prefix(n)) as NSString).length; return NSRange(location: k, length: max(0, a.length - k)) }
+            func plain(_ colour: NSColor, box: NSColor? = nil, bar: NSColor? = nil) -> CIImage {
+                let b = NSMutableAttributedString(attributedString: a); b.addAttribute(.foregroundColor, value: colour, range: NSRange(location: 0, length: b.length))
+                return draw(b, maxWidth: canvas.width * 0.86 + size * (Lettering.pad - 0.35) * 2, pad: size * Lettering.pad, box: box, radius: size * 0.18, outline: 0, shadow: 0, bar: bar, barWidth: t.bar == nil ? 0 : size * 0.16, hide: hide)
+            }
+            let letters = plain(.white, bar: t.bar == nil ? nil : .clear); if bare { cache.setObject(letters, forKey: key); return letters }
+            var o = Lettering.paint(letters, f, size: size, color: t.color, shadow: t.shadow && t.box == nil)
+            if t.box != nil || t.bar != nil { o = o.composited(over: plain(.clear, box: t.box.map(color), bar: t.bar.map(color))) }
+            let done = Renderer.ctx.createCGImage(o, from: letters.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)).map { CIImage(cgImage: $0) } ?? letters
+            cache.setObject(done, forKey: key); return done
+        }
         let i = draw(a, maxWidth: canvas.width * 0.86, pad: size * (t.box == nil ? 0.35 : 0.42), box: t.box.map(color), radius: size * 0.18, outline: t.outline * size * 0.16, shadow: t.shadow ? size * 0.12 : 0,
                      bar: t.bar.map(color), barWidth: size * 0.16, hide: shown.map { n in let k = (String(t.text.prefix(n)) as NSString).length; return NSRange(location: k, length: max(0, a.length - k)) })
         cache.setObject(i, forKey: key); return i
     }
 
+    private static let reached: NSCache<NSString, NSValue> = { let c = NSCache<NSString, NSValue>(); c.countLimit = 200; return c }()
+    /// How big a title looks: its picture without the clear margin, still centred on the same point.
+    static func reach(_ t: TitleText, canvas: CGSize) -> CGSize {
+        let key = "\(t.hashValue)|\(canvas)" as NSString; if let v = reached.object(forKey: key) { return v.sizeValue }
+        var x = t; x.shadow = false; let all = title(x, canvas: canvas, bare: true).extent.size, ink = seen(t, canvas: canvas), m = max(6, t.size * min(canvas.width, canvas.height)) * 0.12
+        func half(_ a: Double, _ b: Double, _ w: Double) -> Double { min(w, 2 * (max(abs(a - w / 2), abs(b - w / 2)) + m)) }
+        let s = CGSize(width: half(ink.minX, ink.maxX, all.width), height: half(ink.minY, ink.maxY, all.height)); reached.setObject(NSValue(size: s), forKey: key); return s
+    }
+
     /// The part of a title's picture that's seen: the letters themselves, or the background if it has one. In points of the picture, from its bottom left.
     static func seen(_ t: TitleText, canvas: CGSize) -> CGRect {
-        var x = t; x.shadow = false; let i = title(x, canvas: canvas), e = CGRect(origin: .zero, size: i.extent.size)
+        var x = t; x.shadow = false; let i = title(x, canvas: canvas, bare: true), e = CGRect(origin: .zero, size: i.extent.size)
         guard t.box == nil, t.bar == nil, let g = i.cgImage else { return e }
         let k = min(1, 700 / max(e.width, e.height, 1)), w = max(1, Int(e.width * k)), h = max(1, Int(e.height * k)); var a = [UInt8](repeating: 0, count: w * h)
         let drawn = a.withUnsafeMutableBytes { b in

@@ -428,6 +428,12 @@ public enum Swatch {
         else { o = Renderer.effects(o, l, at: 1 + t * 1.4) }
         return Renderer.ctx.createCGImage(o, from: r)
     }
+    /// A title as it looks on footage, or on dark grey.
+    public static func title(_ t: TitleText, on back: CGImage? = nil, width: Int = 300, height: Int = 160) -> CGImage? {
+        let size = CGSize(width: width, height: height), r = CGRect(origin: .zero, size: size), i = TextPainter.title(t, canvas: size)
+        var b = CIImage(color: CIColor(red: 0.2, green: 0.215, blue: 0.25)).cropped(to: r); if let back { let k = CIImage(cgImage: back), s = max(size.width / k.extent.width, size.height / k.extent.height); b = k.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: s, y: s).translatedBy(x: -k.extent.midX, y: -k.extent.midY)).cropped(to: r) }
+        return Renderer.ctx.createCGImage(i.transformed(by: CGAffineTransform(translationX: ((size.width - i.extent.width) / 2).rounded(), y: ((size.height - i.extent.height) / 2).rounded())).composited(over: b).cropped(to: r), from: r)
+    }
     /// A few words in a caption style, some way through being said.
     public static func caption(_ c: Captions, at t: Double, width: Int = 300, height: Int = 160) -> CGImage? {
         let size = CGSize(width: width, height: height), r = CGRect(origin: .zero, size: size); var c = c; c.size = c.style == .stack ? 0.135 : 0.17; c.words = nil
@@ -445,7 +451,8 @@ public enum Swatch {
     }
 
     /// Where a piece sits in the frame at a moment: its box before rotation, in shares of the frame from the bottom left.
-    public static func box(_ id: UUID, _ cut: Cut, _ project: Project, at t: Double) -> (rect: CGRect, rotation: Double)? {
+    /// A title's box hugs its letters, unless `whole` asks for its picture with the clear margin.
+    public static func box(_ id: UUID, _ cut: Cut, _ project: Project, at t: Double, whole: Bool = false) -> (rect: CGRect, rotation: Double)? {
         let canvas = Compositor.renderSize(cut, project, short: 1080)
         let look: Look, local: Double, size: CGSize, main: Bool
         if let p = cut.placed.first(where: { $0.segment.id == id }), let c = project.clip(p.segment.source), c.width > 0, t >= p.at, t < p.end { (look, local, size, main) = (p.segment.look, t - p.at, CGSize(width: c.width, height: c.height), true) }
@@ -454,7 +461,7 @@ public enum Swatch {
                 let m = i.look.mask, l = t - i.at, s = i.look.value(.scale, at: l), w = (m?.w ?? 1) * s, h = (m?.h ?? 1) * s
                 return (CGRect(x: 0.5 + (m?.x ?? 0) + i.look.value(.x, at: l) - w / 2, y: 0.5 + (m?.y ?? 0) + i.look.value(.y, at: l) - h / 2, width: w, height: h), m?.rotation ?? 0)
             }
-            if let title = i.title { size = TextPainter.title(title, canvas: canvas).extent.size } else if let c = i.source.flatMap(project.clip), c.width > 0 { size = CGSize(width: c.width, height: c.height) } else { return nil }
+            if let title = i.title { size = whole ? TextPainter.title(title, canvas: canvas).extent.size : TextPainter.reach(title, canvas: canvas) } else if let c = i.source.flatMap(project.clip), c.width > 0 { size = CGSize(width: c.width, height: c.height) } else { return nil }
             // What someone wears moves with them, so there's no box to drag.
             if i.look.model?.worn != nil { return nil }
             (look, local, main) = (i.look, t - i.at, false)
