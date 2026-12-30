@@ -37,6 +37,9 @@ public actor Toolbox {
         "text": s("Words to show"), "style": s("Starting style", TitleText.Style.allCases.map(\.rawValue)), "font": s("Font name, such as Avenir Next Heavy"), "size": n("Letter size as a share of the frame's shorter side, e.g. 0.08"),
         "color": s("Letter colour, #RRGGBB"), "depth": n("Thickness of the letters, 0 flat to 1. Tilt them with tiltX and tiltY in set_clip's settings to see it"), "outline": n("Outline thickness 0 to 1"), "shadow": b("Drop shadow"), "box": s("Background colour #RRGGBB or #RRGGBBAA, or none"), "align": s("Alignment", TitleText.Align.allCases.map(\.rawValue)),
         "motion": s("How the words arrive and leave", ["none"] + TextMotion.allCases.map(\.rawValue)), "bar": s("Colour of a strip down the left edge, #RRGGBB, or none")]
+    private static let titlePlace: [String: Any] = [
+        "x": n("Sideways, -0.5 to 0.5, 0 is centre"), "y": n("Up or down, -0.5 to 0.5, 0 is centre"),
+        "area": obj(["left": n("Left edge, 0 to 1"), "right": n("Right edge, 0 to 1"), "bottom": n("Bottom edge, 0 to 1"), "top": n("Top edge, 0 to 1")], ["left", "right", "bottom", "top"]).merging(["description": "Part of the frame to fill, in shares of it: 0, 0 is the bottom left and 1, 1 the top right. Moves the words there and makes them as big as fits, so leave out size, x and y. Use it when someone draws a box for a title. For a tall area, put line breaks in the text."]) { _, b in b }]
     private static let finish: [String: Any] = {
         let wheel: [String: Any] = obj(["x": n("-1 to 1, right is red"), "y": n("-1 to 1, up-left is green, down-left is blue"), "level": n("Brightness, -1 to 1")])
         return [
@@ -97,8 +100,8 @@ public actor Toolbox {
             t("apply_brand", "Use the person's saved colours, fonts and logo on a cut.", [:]),
             t("set_transition", "Set how main clips arrive. Use ids [\"all\"] for every join.", ["ids": list(["type": "string"], "Ids of the clips that come in"), "kind": s("Transition, or none", ["none"] + Transition.Kind.allCases.map(\.rawValue)), "seconds": n("Length, usually 0.3 to 0.8")], ["ids", "kind"]),
             t("freeze_frame", "Hold the frame at a time as a still.", ["time": n("Seconds"), "seconds": n("How long to hold it")], ["time", "seconds"]),
-            t("add_title", "Put text on screen. A template gives a designed look with movement; anything else you set changes it.", titleBits.merging(["template": s("Designed title", TitleTemplate.all.map(\.id)), "time": n("Start, seconds"), "seconds": n("How long"), "x": n("Sideways, -0.5 to 0.5, 0 is centre"), "y": n("Up or down, -0.5 to 0.5, 0 is centre")]) { a, _ in a }, ["text", "time", "seconds"]),
-            t("set_title", "Change a title's words or style.", titleBits.merging(["id": s("Id")]) { a, _ in a }, ["id"]),
+            t("add_title", "Put text on screen. A template gives a designed look with movement; anything else you set changes it.", titleBits.merging(["template": s("Designed title", TitleTemplate.all.map(\.id)), "time": n("Start, seconds"), "seconds": n("How long")]) { a, _ in a }.merging(titlePlace) { a, _ in a }, ["text", "time", "seconds"]),
+            t("set_title", "Change a title's words, style, size or place.", titleBits.merging(titlePlace) { a, _ in a }.merging(["id": s("Id")]) { a, _ in a }, ["id"]),
             t("add_overlay", "Place a picture, 3D model or B-roll video over the main track.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; the whole thing if left out"), "from": n("Where to begin inside the video"), "layout": s("Where it sits", ["full", "top_right", "top_left", "bottom_right", "bottom_left", "left_half", "right_half"]), "volume_db": n("Its own sound; silent if left out")], ["media", "time"]),
             t("add_sound", "Place music or a sound effect.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; to the end of the cut for music if left out"), "from": n("Where to begin inside the file"), "volume_db": n("Default -12 for music"), "duck": b("Quieter under speech; true if left out"), "fade_in": n("Seconds"), "fade_out": n("Seconds")], ["media", "time"]),
             t("set_captions", "Turn on-screen captions on or off and style them.", ["on": b("Show captions"), "style": s("Style", Captions.Style.allCases.map(\.rawValue)), "size": n("0.03 to 0.15"), "height": n("0 bottom to 1 top"), "color": s("#RRGGBB"), "accent": s("Colour of the word being said, #RRGGBB"), "uppercase": b("All capitals")]),
@@ -245,6 +248,26 @@ public actor Toolbox {
         if let v = try a.pick("align", TitleText.Align.self) { t.align = v }
         if let v = a.str("bar") { t.bar = v == "none" ? nil : v }
         if let v = a.str("motion") { guard v == "none" || TextMotion(rawValue: v) != nil else { throw ManiaicError("“motion” can be: none, \(TextMotion.allCases.map(\.rawValue).joined(separator: ", ")).") }; t.motion = TextMotion(rawValue: v) }
+    }
+
+    /// Puts a title in the part of the frame it was asked to fill, as big as fits there.
+    private func fill(_ i: inout Item, _ a: Args, _ c: Cut, _ p: Project) throws {
+        guard let d = a.d["area"] as? [String: Any], var t = i.title else { return }
+        let q = Args(d: d), l = min(max(try q.needNum("left"), 0), 1), r = min(max(try q.needNum("right"), 0), 1), b = min(max(try q.needNum("bottom"), 0), 1), u = min(max(try q.needNum("top"), 0), 1)
+        guard r - l > 0.02, u - b > 0.02 else { throw ManiaicError("“area” needs right to be more than left and top more than bottom, all from 0 to 1.") }
+        let canvas = Compositor.renderSize(c, p, short: 1080), k = max(0.05, i.look.value(.scale, at: i.length / 2)), room = CGSize(width: (r - l) * canvas.width, height: (u - b) * canvas.height)
+        t.size = TextPainter.size(t, canvas: canvas, room: CGSize(width: room.width / k, height: room.height / k)); i.title = t
+        let all = TextPainter.title(t, canvas: canvas).extent.size, ink = TextPainter.seen(t, canvas: canvas), w = ink.width * k / canvas.width
+        for v in [Param.x, .y] { i.look.clearKeys(v) }
+        i.look[.x] = (t.align == .left ? l + w / 2 : t.align == .right ? r - w / 2 : (l + r) / 2) - 0.5 - (ink.midX - all.width / 2) * k / canvas.width
+        i.look[.y] = (b + u) / 2 - 0.5 - (ink.midY - all.height / 2) * k / canvas.height
+    }
+    /// Where a title sits, for whoever edits without seeing the picture.
+    private func spot(_ i: Item, _ c: Cut, _ p: Project) -> (words: String, off: [String])? {
+        guard let t = i.title, let b = Swatch.box(i.id, c, p, at: i.at + i.length / 2)?.rect else { return nil }
+        let canvas = Compositor.renderSize(c, p, short: 1080), all = TextPainter.title(t, canvas: canvas).extent.size, ink = TextPainter.seen(t, canvas: canvas); guard all.width > 0, all.height > 0 else { return nil }
+        let r = CGRect(x: b.minX + ink.minX / all.width * b.width, y: b.minY + ink.minY / all.height * b.height, width: ink.width / all.width * b.width, height: ink.height / all.height * b.height)
+        return ("fills \(f(r.minX)) to \(f(r.maxX)) across and \(f(r.minY)) to \(f(r.maxY)) up the frame", [(r.minX < -0.002, "left"), (r.maxX > 1.002, "right"), (r.minY < -0.002, "bottom"), (r.maxY > 1.002, "top")].filter(\.0).map(\.1))
     }
 
     private func run(_ name: String, _ a: Args, _ p: inout Project) async throws -> Reply {
@@ -404,10 +427,13 @@ public actor Toolbox {
             var t = made?.title ?? TitleText(""); try title(&t, a); guard !t.text.isEmpty else { throw ManiaicError("“text” is missing.") }
             var it = Item(kind: .title, at: rate.snap(max(0, try a.needNum("time"))), length: max(rate.frame, rate.snap(min(try a.needNum("seconds"), 3600)))); it.title = t; it.fadeIn = 0.25; it.fadeOut = 0.25
             it.look[.x] = a.num("x") ?? made?.x ?? (t.style == .lowerThird ? -0.2 : 0); it.look[.y] = a.num("y") ?? (made.map { $0.title.style != .lowerThird } == true ? made!.y : t.style == .lowerThird ? TitleText.lowerThirdHeight(c.captions) : 0)
+            try fill(&it, a, c, p)
             said = "Added title \(short(c.place(it)))."
         case "set_title":
             let id = try find(try a.need("id"), c); guard let j = c.items.firstIndex(where: { $0.id == id }), var t = c.items[j].title else { throw ManiaicError("That isn't a title.") }
             try title(&t, a); c.items[j].title = t
+            for (k, q) in [("x", Param.x), ("y", .y)] { if let v = a.num(k) { c.items[j].look.clearKeys(q); c.items[j].look[q] = v } }
+            try fill(&c.items[j], a, c, p)
         case "add_overlay", "add_sound":
             let m = try media(try a.need("media"), p), at = rate.snap(max(0, try a.needNum("time"))), from = min(max(a.num("from") ?? 0, 0), max(0, m.duration - 0.1)), sound = name == "add_sound"
             guard sound ? m.hasAudio : m.hasVideo else { throw ManiaicError("\(m.name) has no \(sound ? "sound" : "picture").") }
@@ -536,9 +562,8 @@ public actor Toolbox {
         // Whoever edits without seeing the picture should still know where the words ended up.
         for it in c.items where it.title != nil {
             if let was = old.items.first(where: { $0.id == it.id }), was.title == it.title, was.look == it.look { continue }
-            guard let r = Swatch.box(it.id, c, p, at: it.at + it.length / 2)?.rect else { continue }
-            let off = [(r.minX < -0.002, "left"), (r.maxX > 1.002, "right"), (r.minY < -0.002, "bottom"), (r.maxY > 1.002, "top")].filter(\.0).map(\.1)
-            said += " Title \(short(it.id)) fills \(f(r.minX)) to \(f(r.maxX)) across and \(f(r.minY)) to \(f(r.maxY)) up the frame (0, 0 is the bottom left)." + (off.isEmpty ? "" : " It runs off the \(off.joined(separator: " and ")) edge, so make it smaller, break the line or move it.")
+            guard let (words, off) = spot(it, c, p) else { continue }
+            said += " Title \(short(it.id)) \(words) (0, 0 is the bottom left), letter size \(String(format: "%.3f", it.title?.size ?? 0))." + (off.isEmpty ? "" : " It runs off the \(off.joined(separator: " and ")) edge, so make it smaller, break the line or move it.")
         }
         return .text(said + (touched ? " Locked tracks stayed as they were." : ""))
     }
@@ -664,7 +689,7 @@ public actor Toolbox {
         }
         if !c.items.isEmpty { o.append("Other items:") }
         for i in c.items.sorted(by: { $0.at < $1.at }) {
-            let what = i.title.map { "title “\($0.text)” (\($0.style.rawValue))" } ?? "\(i.kind.rawValue) \(i.source.flatMap(p.clip)?.name ?? "missing")"
+            let what = i.title.map { "title “\($0.text)” (\($0.style.rawValue), letter size \(String(format: "%.3f", $0.size))\(spot(i, c, p).map { ", " + $0.words } ?? ""))" } ?? "\(i.kind.rawValue) \(i.source.flatMap(p.clip)?.name ?? "missing")"
             o.append("- \(short(i.id)) \(f(i.at))-\(f(i.end)) \(i.isSound ? "sound" : "overlay") lane \(i.lane): \(what)\(i.source != nil && i.volumeDB != 0 ? " \(f(i.volumeDB)) dB" : "")\(i.duck ? " ducks" : "")\(i.off == true ? " off" : "")\(i.angle == true ? " (camera switch)" : "")\(look(i.look))")
         }
         if !c.markers.isEmpty { o.append("Markers: " + c.markers.map { "\(f($0.time)) \($0.text)\($0.note.map { " (\($0))" } ?? "")" }.joined(separator: "; ")) }
