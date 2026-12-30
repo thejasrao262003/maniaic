@@ -707,7 +707,7 @@ import ManiaicCore
     private var heard: SoundKey?
 
     /// One seek at a time, always ending on the latest position.
-    private func reseek() {
+    func reseek() {
         if seeking { wantSeek = true; return }
         seeking = true
         player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -730,8 +730,9 @@ import ManiaicCore
                 if Task.isCancelled { return }
                 built = play; heard = SoundKey(cut); await fileNests(cut)
                 player.replaceCurrentItem(with: play.item()); watchEnd()
-                await player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
+                let there = await player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
                 if Task.isCancelled { return }
+                if !there, !playing { reseek() }   // something else moved the player first, which would leave the cut's first frame showing
                 if self.cut != cut { refresh() }
                 if playing, pace >= 0 { player.rate = Float(pace == 0 ? 1 : pace) } else { player.pause() }   // it may have been paused or started meanwhile
             } catch { if !Task.isCancelled { player.replaceCurrentItem(with: nil); playing = false; problem = error.localizedDescription } }
