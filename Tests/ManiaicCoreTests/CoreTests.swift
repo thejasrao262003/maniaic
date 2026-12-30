@@ -236,6 +236,24 @@ struct ToolTests {
         #expect(try text(await b.call("get_timeline", ["project": f])).contains("title “Hello”"))
         _ = try await b.call("undo", ["project": f]); _ = try await b.call("undo", ["project": f]); #expect(try Project.load(URL(fileURLWithPath: f)) == p)
     }
+    @Test func titlesFillTheAreaDrawnForThem() async throws {
+        let (f, _) = try file(), b = Toolbox(), u = URL(fileURLWithPath: f); defer { try? FileManager.default.removeItem(atPath: f) }
+        _ = try await b.call("add_title", ["project": f, "text": "THE GATE", "time": 0, "seconds": 2, "y": 0.3])
+        func now() throws -> Item { try #require(Project.load(u).cuts.first { !$0.items.isEmpty }).items[0] }
+        /// Where the tools say the words are: left, right, bottom, top.
+        func spot(_ t: String) throws -> [Double] { try #require(t.firstMatch(of: #/fills (-?[\d.]+) to ([\d.]+) across and (-?[\d.]+) to ([\d.]+) up/#).map { [$0.1, $0.2, $0.3, $0.4].compactMap { Double($0) } }) }
+        let was = try now(), id = String(was.id.uuidString.prefix(8)).lowercased(), list = try text(await b.call("get_timeline", ["project": f])), old = try spot(list)
+        #expect(list.contains("letter size 0.110"))
+        for (l, r, d, t) in [(0.1, 0.9, 0.1, 0.5), (0.19, 0.81, 0.32, 0.6), (0.3, 0.7, 0.05, 0.12)] {
+            let at = try spot(text(await b.call("set_title", ["project": f, "id": id, "area": ["left": l, "right": r, "bottom": d, "top": t]])))
+            #expect(at[0] >= l - 0.011 && at[1] <= r + 0.011 && at[2] >= d - 0.011 && at[3] <= t + 0.011, "stays inside")
+            #expect(at[1] - at[0] > (r - l) * 0.9 || at[3] - at[2] > (t - d) * 0.9, "as big as it can be. Titles wrap at 86% of the frame, so a very wide area is never quite filled")
+            #expect(abs(at[0] + at[1] - l - r) < 0.025 && abs(at[2] + at[3] - d - t) < 0.025, "in the middle")
+            if t > 0.2 { #expect(try now().title!.size > was.title!.size && at[1] - at[0] > old[1] - old[0]) }
+        }
+        _ = try await b.call("set_title", ["project": f, "id": id, "x": 0.1, "y": -0.2]); #expect(try now().look[.x] == 0.1 && now().look[.y] == -0.2)
+        await #expect(throws: ManiaicError.self) { _ = try await b.call("set_title", ["project": f, "id": id, "area": ["left": 0.9, "right": 0.1, "bottom": 0.1, "top": 0.5]]) }
+    }
     @Test func undoLeavesEditsMadeElsewhereAlone() async throws {
         let (f, _) = try file(), b = Toolbox(), u = URL(fileURLWithPath: f); defer { try? FileManager.default.removeItem(atPath: f) }
         _ = try await b.call("add_title", ["project": f, "text": "Hello", "time": 0, "seconds": 2])
