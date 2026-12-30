@@ -22,7 +22,9 @@ import ManiaicCore
     private let dir: URL
     fileprivate let model: AppModel
     private var read = 0, cursor = CGPoint(x: 700, y: 450), menu: NSMenu?, film: Film?
-    private var win: NSWindow? { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil && !($0 is NSPanel) } }
+    /// "window 2" works in the second window that's open, such as Settings; "window 1" goes back.
+    private var nth = 0
+    private var win: NSWindow? { let w = NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil && !($0 is NSPanel) }; return w.indices.contains(nth) ? w[nth] : w.first }
 
     static func start(_ m: AppModel) -> Bool {
         let a = CommandLine.arguments
@@ -317,6 +319,8 @@ import ManiaicCore
                 "items": c.items.map { ["at": $0.at, "end": $0.end, "lane": $0.isSound ? -$0.lane : $0.lane, "name": $0.title?.text ?? name($0.source)] as [String: Any] }]
             self.say("info " + (((try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) }) ?? "{}"))
         }
+        case "window": act { self.nth = max(0, Int(n[0]) - 1); Film.alone = self.nth > 0 }
+        case "press": act { if let p = self.part(rest) { _ = p.node.perform(Selector(("accessibilityPerformPress"))) } else { self.say("FAIL no control \(rest)") } }   // for a window that isn't in front
         case "wins": act { for w in NSApp.windows { self.say("\(type(of: w)) \(w.windowNumber) visible \(w.isVisible) \(w.frame) sheet \(w.sheetParent != nil) alpha \(w.alphaValue)") }; self.say("export \(self.model.showExport) ordered \(NSApp.orderedWindows.map(\.windowNumber))") }
         case "keys": act { self.say("key app=\(NSApp.keyWindow?.title ?? "nil") undo=\(self.model.undoStack.count) \(self.win?.isKeyWindow as Any) main \(self.win?.isMainWindow as Any) active \(NSApp.isActive) movable \(self.win?.isMovableByWindowBackground as Any) front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { String(reflecting: type(of: $0)) } ?? "none")") }
         case "moves": act { self.model.showMoves = rest != "off" }
@@ -375,13 +379,14 @@ final class Film: @unchecked Sendable {
     @MainActor private static var output: (AVPlayerItem, AVPlayerItemVideoOutput)?
     @MainActor private static var shown: CVPixelBuffer?
 
+    @MainActor static var alone = false
     @MainActor static func gather(_ w: NSWindow, _ player: AVPlayer) -> Pieces {
         if let i = player.currentItem {
             if output?.0 !== i { let o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]); i.add(o); output = (i, o); if player.rate == 0 { Driver.live?.model.reseek() } }   // a paused frame already drawn isn't handed out again. The app's own seek, as a new item is still on its way to the playhead
             if let b = output?.1.copyPixelBuffer(forItemTime: i.currentTime(), itemTimeForDisplay: nil) { shown = b }
         } else { shown = nil }
         let hole = w.contentView.flatMap { DevTools.find(PlayerSurface.V.self, $0) }.flatMap { $0.window === w && !$0.isHiddenOrHasHiddenAncestor ? $0.convert($0.bounds, to: nil) : nil } ?? .zero
-        let wins = NSApp.orderedWindows.filter { $0.isVisible && $0 !== w && $0.frame.intersects(w.frame) }.reversed()
+        let wins = alone ? [] : NSApp.orderedWindows.prefix { $0 !== w }.filter { $0.isVisible && $0.frame.intersects(w.frame) }.reversed() as [NSWindow]
         return Pieces(layers: ([w] + wins).map { (UInt32($0.windowNumber), $0.frame) }, frame: w.frame, video: shown, hole: hole, dim: w.attachedSheet != nil, playing: player.rate != 0, at: player.currentTime().seconds)
     }
     static func draw(_ s: Pieces, _ c: CGPoint, _ since: Double, _ g: CGContext, _ size: CGSize) {
