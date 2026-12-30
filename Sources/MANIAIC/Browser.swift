@@ -247,13 +247,17 @@ struct CaptionLook: View {
         VStack(alignment: .leading, spacing: 14) {
             LazyVGrid(columns: pair, spacing: 12) {
                 ForEach(Captions.Style.allCases, id: \.self) { s in
-                    Tile(title: s.title, on: caps.on && caps.style == s) { set { $0.style = s; $0.on = true } } art: { sample(s) }
+                    let look: Captions = { var c = Captions(); c.style = s; c.color = caps.color; c.accent = caps.accent; c.font = caps.font; return c }()
+                    LiveTile(title: s.title, on: caps.on && caps.style == s, key: "c \(look.hashValue)", rest: 0.62, go: { set { $0.style = s; $0.on = true } }) { Swatch.caption(look, at: $0) }
                 }
             }
             if caps.on {
                 SliderRow(title: "Size", value: caps.size, range: 0.03...0.13, neutral: 0.055, text: { "\(Int($0 * 1000 / 5.5))%" }, set: { v in model.live("Caption size") { $0.captions.size = v } }, done: model.endLive)
                 SliderRow(title: "Height", value: caps.height, range: 0.05...0.95, neutral: 0.16, text: { "\(Int($0 * 100))%" }, set: { v in model.live("Caption height") { $0.captions.height = v } }, done: model.endLive)
-                HStack { Swatches(title: "Words", hex: caps.color) { h in set { $0.color = h } }; Spacer(); if caps.style == .highlight { Swatches(title: "Spoken word", hex: caps.accent) { h in set { $0.accent = h } } } }
+                SliderRow(title: "Timing", value: caps.shift ?? 0, range: -1...1, text: { abs($0) < 0.005 ? "With voice" : String(format: "%+.2f s", $0) }, set: { v in model.live("Caption timing") { $0.captions.shift = abs(v) < 0.005 ? nil : (v * 50).rounded() / 50 } }, done: model.endLive)
+                HStack { Text("Words at once").foregroundStyle(Theme.second.ui); Spacer(); Menu(caps.words.map(amount) ?? "\(amount(caps.style.words ?? 0)), as the style suggests") { Button("As the style suggests") { set { $0.words = nil } }; Divider(); ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { n in Button(amount(n)) { set { $0.words = n } } } }.menuStyle(.button).controlSize(.small).fixedSize() }.font(.system(size: 12))
+                HStack { Text("Typeface").foregroundStyle(Theme.second.ui); Spacer(); Menu(caps.font ?? "The style's own") { Button("The style's own") { set { $0.font = nil } }; Divider(); ForEach(TitleText.fonts, id: \.self) { f in Button(f) { set { $0.font = f } } } }.menuStyle(.button).controlSize(.small).fixedSize() }.font(.system(size: 12))
+                HStack { Swatches(title: "Words", hex: caps.color) { h in set { $0.color = h } }; Spacer(); if caps.style.accents { Swatches(title: "Spoken word", hex: caps.accent) { h in set { $0.accent = h } } } }
                 Toggle("All capitals", isOn: Binding(get: { caps.uppercase }, set: { v in set { $0.uppercase = v } })).toggleStyle(.checkbox).font(.system(size: 12))
             }
             if caps.on, !model.sentences.isEmpty {
@@ -264,17 +268,9 @@ struct CaptionLook: View {
                 let n = model.untranslated
                 if n > 0, let l = caps.language { Button("Translate \(n) new line\(n == 1 ? "" : "s")") { model.translate(to: l) }.buttonStyle(PillButton()).disabled(model.busy) }
             }
-            Text("Wrong word? Select it in the script, right-click and choose Correct spelling.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
         }
     }
-    @ViewBuilder private func sample(_ s: Captions.Style) -> some View {
-        switch s {
-        case .clean: Text("say it well").font(.custom("Avenir Next Demi Bold", size: 13))
-        case .bold: Text("SAY IT WELL").font(.custom("Avenir Next Heavy", size: 13))
-        case .highlight: (Text("say ") + Text("it").foregroundStyle(Color(nsColor: NSColor(hex: 0xFFD23F))) + Text(" well")).font(.custom("Avenir Next Heavy", size: 14))
-        case .box: Text("say it well").font(.custom("Avenir Next Demi Bold", size: 12)).padding(.horizontal, 7).padding(.vertical, 3).background(Theme.hover.ui, in: RoundedRectangle(cornerRadius: 4))
-        }
-    }
+    private func amount(_ n: Int) -> String { n == 0 ? "Whole lines" : n == 1 ? "One word" : "\(n) words" }
 }
 
 private struct EffectsTab: View {

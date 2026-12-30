@@ -425,7 +425,6 @@ struct Within<C: View>: View {
 private struct TitleEditor: View {
     @ObservedObject var model: AppModel
     let id: UUID, title: TitleText
-    private static let fonts = ["Avenir Next Heavy", "Avenir Next Bold", "Avenir Next Demi Bold", "Helvetica Neue", "Futura", "Georgia", "Didot", "American Typewriter", "Marker Felt", "Impact", "Menlo"]
     private func set(_ n: String, live: Bool = false, _ f: @escaping (inout TitleText) -> Void) {
         let change: (inout Cut) -> Void = { c in if let i = c.items.firstIndex(where: { $0.id == id }), var t = c.items[i].title { f(&t); c.items[i].title = t } }
         if live { model.live(n, change) } else { model.edit(n, change) }
@@ -435,7 +434,7 @@ private struct TitleEditor: View {
             TextEditor(text: Binding(get: { title.text }, set: { v in if v != title.text { set("Title text", live: true) { $0.text = String(v.prefix(500)) } } })).font(.system(size: 14)).scrollContentBackground(.hidden).padding(6).frame(height: 66).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 8)).accessibilityLabel("Title text")
                 .task(id: title.text) { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { model.endTyping() } }
             HStack(spacing: 6) {
-                Menu(title.font) { ForEach(Self.fonts, id: \.self) { f in Button(f) { set("Font") { $0.font = f } } } }.menuStyle(.button).controlSize(.small)
+                Menu(title.font) { ForEach(TitleText.fonts, id: \.self) { f in Button(f) { set("Font") { $0.font = f } } } }.menuStyle(.button).controlSize(.small)
                 Spacer(minLength: 0)
                 ForEach(TitleText.Align.allCases, id: \.self) { a in Button { set("Align") { $0.align = a } } label: { Image(systemName: "text.align\(a.rawValue)").foregroundStyle((title.align == a ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 22)).accessibilityLabel("Align \(a.rawValue)") }
             }

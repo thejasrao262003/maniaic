@@ -45,6 +45,7 @@ extension AppModel {
     func replaceWords(_ a: String, with b: String) -> Int {
         var p = project; let n = p.replace(a, with: b); editClips("Replace words") { $0 = p.clips }; return n
     }
+    func knowWord(_ w: String) { project.knownWords = (project.knownWords ?? []) + [w]; changed() }
     func setSpeaker(_ name: String?, _ clip: UUID, _ words: Range<Int>) { var p = project; p.setSpeaker(name, clip: clip, words: words); editClips("Name speaker") { $0 = p.clips } }
     func showNames() {
         let p = project; var n = 0
