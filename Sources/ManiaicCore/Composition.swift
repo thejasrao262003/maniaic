@@ -246,7 +246,7 @@ public enum Compositor {
             let s = p.segment
             guard let pic = layout.pictures[s.id] else { continue }
             let a = half(cut, p.index, rate), b = half(cut, p.index + 1, rate)
-            var l = Show.Layer(what: pic.what, begin: p.at - a, end: p.end + b, from: p.at, look: s.look, size: pic.size, transform: pic.transform, isMain: true, length: s.length)
+            var l = Show.Layer(what: pic.what, begin: p.at - a, end: p.end + b, from: p.at, look: s.look.awake, size: pic.size, transform: pic.transform, isMain: true, length: s.length)
             if let t = s.transition { l.arrive = p.index == 0 ? (t.kind == .black ? .dissolve : t.kind, 0, min(t.duration, s.length)) : a > 0 ? (t.kind, p.at - a, a * 2) : nil }
             l.faces = project.faces[s.source] ?? []
             l.footageTime = { s.source(at: $0) }; l.head = layout.heads[s.id]
@@ -256,7 +256,7 @@ public enum Compositor {
         for it in cut.items.filter({ !$0.isSound }).sorted(by: { ($0.lane, $0.at) < ($1.lane, $1.at) }) {
             let what: Show.Layer.What, sz: CGSize, tf: CGAffineTransform
             if it.kind == .adjust { what = .adjust; sz = .zero; tf = .identity } else if let t = it.title { what = .title(t); sz = .zero; tf = .identity } else if let pic = layout.pictures[it.id] { what = pic.what; sz = pic.size; tf = pic.transform } else { continue }
-            var l = Show.Layer(what: what, begin: it.at, end: it.end, from: it.at, look: it.look, size: sz, transform: tf, length: it.length)
+            var l = Show.Layer(what: what, begin: it.at, end: it.end, from: it.at, look: it.look.awake, size: sz, transform: tf, length: it.length)
             l.fadeIn = it.fadeIn; l.fadeOut = it.fadeOut; l.row = it.lane
             if let h = layout.heads[it.id] { l.head = h; let a = it.start, v = it.speed; l.footageTime = { a + $0 * v } }
             if let k = it.look.steady, let st = layout.steps[it.id] { let p = Steadier.path(st, amount: k), a = it.start, v = it.speed; l.steady = (p.zoom, { p.shift(a + $0 * v) }) }

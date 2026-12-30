@@ -102,6 +102,8 @@ public struct Look: Codable, Hashable, Sendable {
     public var pick: ColourPick?
     /// Light, surface and movement of a 3D model. Nil for everything else.
     public var model: ModelLook?
+    /// Parts switched off for now. Their settings stay, ready to come back.
+    public var resting: Set<Rest>?
     public init() {}
 
     public subscript(p: Param) -> Double {
@@ -145,6 +147,31 @@ public struct Look: Codable, Hashable, Sendable {
     public mutating func setEase(_ e: Ease, near t: Double, _ only: Param? = nil) {
         for p in Array(keys.keys) where only == nil || only == p { for i in keys[p]!.indices where abs(keys[p]![i].time - t) < 0.05 { keys[p]![i].ease = e == .smooth ? nil : e } }
     }
+    /// A part that can be switched off without losing what it's set to.
+    public enum Rest: String, Codable, CaseIterable, Sendable { case colour, effects, background, mask }
+    public func isOn(_ r: Rest) -> Bool { resting?.contains(r) != true }
+    public mutating func turn(_ r: Rest, on: Bool) { var s = resting ?? []; if on { s.remove(r) } else { s.insert(r) }; resting = s.isEmpty ? nil : s }
+    /// Whether a part has been changed from how it starts.
+    public func uses(_ r: Rest) -> Bool {
+        switch r {
+        case .colour: filter != .none || lut != nil || grade != nil || pick != nil || Part.colour.params.contains { values[$0] != nil || keys[$0] != nil }
+        case .effects: !effects.isEmpty
+        case .background: backdrop != nil
+        case .mask: mask != nil
+        }
+    }
+    /// Puts a part back to how it starts.
+    public mutating func clear(_ r: Rest) {
+        switch r {
+        case .colour: filter = .none; lut = nil; grade = nil; pick = nil; for p in Part.colour.params { values[p] = nil; keys[p] = nil }
+        case .effects: effects = [:]
+        case .background: backdrop = nil
+        case .mask: mask = nil
+        }
+        turn(r, on: true)
+    }
+    /// The look as it's drawn: without the parts that are switched off.
+    var awake: Look { guard let resting else { return self }; var l = self; for r in resting { l.clear(r) }; return l }
     public enum Part: String, CaseIterable, Sendable { case colour, position, effects
         public var title: String { switch self { case .colour: "Colour"; case .position: "Position and size"; case .effects: "Effects and masks" } }
         var params: [Param] { switch self { case .colour: [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows]; case .position: [.scale, .x, .y, .rotation, .tiltX, .tiltY, .tip, .turn, .opacity, .cropLeft, .cropRight, .cropTop, .cropBottom]; case .effects: [.sharpness, .blur] } }
@@ -153,9 +180,9 @@ public struct Look: Codable, Hashable, Sendable {
     public mutating func take(_ parts: Set<Part>, from o: Look) {
         for p in parts.flatMap(\.params) { values[p] = o.values[p]; keys[p] = o.keys[p] }
         if let m = o.model, let mine = model { var n = parts.contains(.colour) ? m : mine; if parts.contains(.position) { n.spin = m.spin; n.lens = m.lens } else { n.spin = mine.spin; n.lens = mine.lens }; n.from = mine.from; model = n }
-        if parts.contains(.colour) { filter = o.filter; lut = o.lut; grade = o.grade; pick = o.pick }
+        if parts.contains(.colour) { filter = o.filter; lut = o.lut; grade = o.grade; pick = o.pick; turn(.colour, on: o.isOn(.colour)) }
         if parts.contains(.position) { mirrored = o.mirrored; fit = o.fit }
-        if parts.contains(.effects) { effects = o.effects; mask = o.mask; blend = o.blend; backdrop = o.backdrop; steady = o.steady; denoise = o.denoise; clean = o.clean }
+        if parts.contains(.effects) { effects = o.effects; mask = o.mask; blend = o.blend; backdrop = o.backdrop; steady = o.steady; denoise = o.denoise; clean = o.clean; for r in [Rest.effects, .background, .mask] { turn(r, on: o.isOn(r)) } }
     }
     /// The same animation, seen from a piece that starts later (or earlier, when negative).
     public func shifted(by d: Double) -> Look {

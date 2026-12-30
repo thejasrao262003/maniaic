@@ -29,23 +29,27 @@ struct Inspector: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 0) {
                 if let cut = model.cut {
                     let t = model.targets
                     if let p = cut.placed.first(where: { t.contains($0.segment.id) }) { main(p, t.count) }
                     else if let i = cut.items.first(where: { t.contains($0.id) }) { item(i) }
-                    else { Text("Select a clip to adjust it.").foregroundStyle(Theme.faint.ui) }
+                    else { VStack(alignment: .leading, spacing: 6) { Text("Nothing selected").font(.system(size: 13, weight: .semibold)); Text("Click a clip, title or sound on the timeline to change it here.").foregroundStyle(Theme.second.ui).fixedSize(horizontal: false, vertical: true) }.padding(.horizontal, 16).padding(.bottom, 16) }
                     canvas(cut)
                 }
-            }.font(.system(size: 12)).padding(.horizontal, 16).padding(.vertical, 14)
+            }.font(.system(size: 12)).padding(.top, 2).padding(.bottom, 14)
         }.scrollIndicators(.never)
     }
+    /// What is being changed.
+    private func name(_ icon: String, _ t: String) -> some View { HStack(spacing: 8) { Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.second.ui); Text(t).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle) }.padding(.horizontal, 16).padding(.bottom, 10) }
 
     // MARK: Main track clips
 
     @ViewBuilder private func main(_ p: Cut.Placed, _ n: Int) -> some View {
         let s = p.segment
-        group(n > 1 ? "\(n) clips" : model.project.clip(s.source)?.name ?? "Clip") {
+        let clip = model.project.clip(s.source)
+        name(n > 1 ? "square.stack" : clip?.isModel == true ? "cube" : clip?.isImage == true ? "photo" : clip?.hasVideo == true ? "film" : "waveform", n > 1 ? "\(n) clips" : clip?.name ?? "Clip")
+        Fold(title: "Speed and sound", open: true, changed: s.speed != 1 || s.rampTo != nil || s.reversed || s.muted || s.off || s.volumeDB != 0 || s.lead != 0) {
             HStack(spacing: 8) {
                 Menu(s.rampTo.map { "Speed \(speed(s.speed)) to \(speed($0))" } ?? "Speed \(speed(s.speed))") { ForEach([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4, 8], id: \.self) { v in Button(speed(v)) { model.setSpeed(v) } }
                     Divider()
@@ -78,7 +82,9 @@ struct Inspector: View {
 
     @ViewBuilder private func item(_ i: Item) -> some View {
         if let t = i.title { TitleEditor(model: model, id: i.id, title: t) }
-        group(i.kind == .adjust ? "Adjustment layer" : i.title != nil ? "Timing" : i.source.flatMap(model.project.clip)?.name ?? "Clip") {
+        let clip = i.source.flatMap(model.project.clip)
+        if i.title == nil { name(i.kind == .adjust ? "circle.lefthalf.filled" : i.isSound ? "waveform" : clip?.isModel == true ? "cube" : clip?.isImage == true ? "photo" : "film", i.kind == .adjust ? "Adjustment layer" : clip?.name ?? "Clip") }
+        Fold(title: i.isSound ? "Sound" : "Timing", open: true, changed: i.fadeIn != 0 || i.fadeOut != 0 || i.volumeDB != 0 || i.speed != 1 || i.off == true) {
             if i.source.flatMap(model.project.clip)?.hasAudio == true {
                 volume(i.volumeDB, i.look, clock.time - i.at) { v in model.items("Volume", live: true) { $0.volumeDB = v } }
                 if i.isSound { Toggle("Quieter when someone speaks", isOn: Binding(get: { i.duck }, set: { v in model.items("Ducking") { $0.duck = v } })).toggleStyle(.checkbox) }
@@ -92,12 +98,12 @@ struct Inspector: View {
         }
         if !i.isSound {
             followRow(i)
-            if i.title == nil, i.kind != .adjust { group("Layout") { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) { ForEach(Placement.allCases, id: \.self) { p in Button { model.items("Layout") { $0.apply(p) } } label: { Text(p.title).frame(maxWidth: .infinity) }.controlSize(.small) } } } }
+            if i.title == nil, i.kind != .adjust { Fold(title: "Layout", open: false) { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) { ForEach(Placement.allCases, id: \.self) { p in Button { model.items("Layout") { $0.apply(p) } } label: { Text(p.title).frame(maxWidth: .infinity) }.controlSize(.small) } } } }
             looks(i.look, clock.time - i.at, title: i.title != nil, over: true, adjust: i.kind == .adjust, of: i.source.flatMap(model.project.clip))
         }
     }
     @ViewBuilder private func followRow(_ i: Item) -> some View {
-        group("Follow something") {
+        Fold(title: "Follow something", open: model.trackBox != nil) {
             if model.trackBox == nil {
                 HStack { Text("Moves with a face, a hand, a car…").foregroundStyle(Theme.faint.ui); Spacer(); Button("Choose what") { if model.playing { model.togglePlay() }; model.trackBox = CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.25) }.controlSize(.small).disabled(model.busy) }
             } else {
@@ -119,7 +125,7 @@ struct Inspector: View {
         return Group {
             if !l.keyTimes.isEmpty { keyframes(l, at) }
             if solid, let clip { shape(l.model ?? ModelLook(), l, at, clip) }
-            group("Position") {
+            Fold(title: "Position", open: true, changed: Look.Part.position.uses(l), reset: { model.look("Reset position") { $0.take([.position], from: clip?.firstLook ?? Look()) } }) {
                 ForEach([Param.scale, .x, .y, .rotation, .opacity], id: \.self) { row($0, l, at) }
                 if !adjust, !solid { ForEach([Param.tiltX, .tiltY], id: \.self) { row($0, l, at) } }
                 if !title, !adjust {
@@ -127,19 +133,35 @@ struct Inspector: View {
                     Toggle("Mirror", isOn: Binding(get: { l.mirrored }, set: { v in model.look("Mirror") { $0.mirrored = v } })).toggleStyle(.checkbox) }
             }
             if !title {
-                if !adjust { HStack(spacing: 6) { Button("Auto colour") { model.autoColour() }.help("Balances light, contrast and colour"); matchMenu; Spacer(minLength: 0) }.controlSize(.small).disabled(model.busy) }
-                fold("Colour", [.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows], l, at, open: true)
-                Fold(title: "One colour", open: l.pick != nil) { oneColour(l) }
-                Fold(title: "Colour look", open: l.lut != nil) { lut(l) }
-                Fold(title: "Colour wheels", open: l.grade.map { $0.shadows != .init() || $0.mids != .init() || $0.highlights != .init() } ?? false) { WheelsEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
-                Fold(title: "Curves", open: l.grade?.curves.isEmpty == false) { CurvesEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
-                Fold(title: "Scopes", open: false) { Scopes(model: model) }
-                if !adjust, !solid { Fold(title: "Background", open: l.backdrop != nil) { background(l) } }
-                fold("Crop", [.cropLeft, .cropRight, .cropTop, .cropBottom], l, at)
+                part(.colour, "Colour", l, open: true) {
+                    if !adjust { HStack(spacing: 6) { Button("Auto colour") { model.autoColour() }.help("Balances light, contrast and colour"); matchMenu; Spacer(minLength: 0) }.controlSize(.small).disabled(model.busy) }
+                    ForEach([Param.exposure, .contrast, .saturation, .warmth, .tint, .highlights, .shadows], id: \.self) { row($0, l, at) }
+                    HStack { Text("Filter").foregroundStyle((l.filter == .none ? Theme.second : Theme.text).ui).frame(width: 82, alignment: .leading); Menu(l.filter.name) { ForEach(Filter.allCases, id: \.self) { f in Button(f.name) { model.look("Filter") { $0.filter = f } } } }.menuStyle(.button).controlSize(.small).fixedSize(); Spacer() }
+                    Within(title: "One colour", changed: l.pick != nil) { oneColour(l) }
+                    Within(title: "Colour look (LUT)", changed: l.lut != nil) { lut(l) }
+                    Within(title: "Colour wheels", changed: l.grade.map { $0.shadows != .init() || $0.mids != .init() || $0.highlights != .init() } ?? false) { WheelsEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
+                    Within(title: "Curves", changed: l.grade?.curves.isEmpty == false) { CurvesEditor(grade: l.grade ?? Grade(), set: setGrade, done: model.endLive) }
+                    Within(title: "Scopes", changed: false) { Scopes(model: model) }
+                }
             }
-            Fold(title: "Mask", open: l.mask != nil) { mask(l) }
-            if over { Menu("Blend: \(l.blend?.title ?? "Normal")") { Button("Normal") { model.look("Blend") { $0.blend = nil } }; ForEach(Blend.allCases, id: \.self) { b in Button(b.title) { model.look("Blend") { $0.blend = b } } } }.menuStyle(.button).controlSize(.small).fixedSize() }
-            fold("Detail", [.sharpness, .blur], l, at)
+            part(.effects, "Effects", l, open: !l.effects.isEmpty) {
+                ForEach(l.effects.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { e in
+                    HStack(spacing: 6) {
+                        SliderRow(title: e.title, value: l[e], range: 0...1, text: percent, set: { v in model.look(e.title, live: true) { $0[e] = max(0.01, v) } }, done: model.endLive)
+                        Button { model.look("Remove \(e.title.lowercased())") { $0[e] = 0 } } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint.ui).frame(width: 16, height: 18).contentShape(Rectangle()) }.buttonStyle(.plain).help("Remove \(e.title.lowercased())").accessibilityLabel("Remove \(e.title)")
+                    }
+                }
+                Button(l.effects.isEmpty ? "Choose an effect" : "Add another") { model.browser = .effects }.buttonStyle(PillButton())
+            }
+            if !title {
+                if !adjust, !solid { part(.background, "Background", l, open: l.backdrop != nil) { background(l) } }
+                let crops: [Param] = [.cropLeft, .cropRight, .cropTop, .cropBottom]
+                Fold(title: "Crop", open: false, changed: uses(crops, l), reset: { model.look("Reset crop") { k in crops.forEach { k[$0] = 0; k.clearKeys($0) } } }) { ForEach(crops, id: \.self) { row($0, l, at) } }
+            }
+            part(.mask, "Mask", l, open: l.mask != nil) { mask(l) }
+            if over { Fold(title: "Blend", open: l.blend != nil, changed: l.blend != nil, reset: { model.look("Blend") { $0.blend = nil } }) { Menu(l.blend?.title ?? "Normal") { Button("Normal") { model.look("Blend") { $0.blend = nil } }; ForEach(Blend.allCases, id: \.self) { b in Button(b.title) { model.look("Blend") { $0.blend = b } } } }.menuStyle(.button).controlSize(.small).fixedSize() } }
+            Fold(title: "Detail", open: false, changed: uses([.sharpness, .blur], l) || l.clean != nil || l.denoise != nil, reset: { model.look("Reset detail") { k in for p in [Param.sharpness, .blur] { k[p] = 0; k.clearKeys(p) }; k.clean = nil; k.denoise = nil } }) {
+            row(.sharpness, l, at); row(.blur, l, at)
             if !title, !adjust, !solid {
                 HStack(spacing: 8) {
                     Text("Clean noise").foregroundStyle((l.clean == nil ? Theme.second : Theme.text).ui).frame(width: 82, alignment: .leading)
@@ -148,11 +170,15 @@ struct Inspector: View {
                 }.help("Compares each frame with the ones around it, so grain goes and detail stays. Takes a moment to prepare.")
                 SliderRow(title: "Noise", value: l.denoise ?? 0, range: 0...1, text: { $0 == 0 ? "Off" : percent($0) }, set: { v in model.look("Noise reduction", live: true) { $0.denoise = v == 0 ? nil : v } }, done: model.endLive)
             }
-            if !l.effects.isEmpty {
-                group("Effects") { ForEach(l.effects.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { e in SliderRow(title: e.title, value: l[e], range: 0...1, text: percent, set: { v in model.look(e.title, live: true) { $0[e] = max(0.01, v) } }, done: model.endLive) } }
             }
-            if solid ? l != clip?.firstLook : !l.isPlain { Button("Reset look") { model.look("Reset look") { $0 = clip?.firstLook ?? Look() } }.buttonStyle(PillButton()) }
+            if solid ? l != clip?.firstLook : !l.isPlain { Button("Reset look") { model.look("Reset look") { $0 = clip?.firstLook ?? Look() } }.buttonStyle(PillButton()).padding(16) }
         }
+    }
+    private func uses(_ p: [Param], _ l: Look) -> Bool { p.contains { l[$0] != $0.neutral || l.keys[$0] != nil } }
+    /// A section that can rest: switched off, it keeps its settings but isn't drawn.
+    private func part<C: View>(_ k: Look.Rest, _ t: String, _ l: Look, open: Bool, @ViewBuilder _ c: @escaping () -> C) -> some View {
+        let used = l.uses(k)
+        return Fold(title: t, open: open, changed: used, reset: { model.look("Reset \(t.lowercased())") { $0.clear(k) } }, on: used ? l.isOn(k) : nil, turn: { v in model.look("\(t) \(v ? "on" : "off")") { $0.turn(k, on: v) } }, content: c)
     }
     // MARK: 3D models
 
@@ -161,7 +187,7 @@ struct Inspector: View {
         func set(_ n: String, live: Bool = false, _ f: @escaping (inout ModelLook) -> Void) { model.look(n, live: live) { var k = $0.model ?? ModelLook(); f(&k); $0.model = k } }
         func slide(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ rest: Double, _ text: @escaping (Double) -> String, _ f: @escaping (inout ModelLook, Double) -> Void) -> some View { SliderRow(title: t, value: min(max(v, r.lowerBound), r.upperBound), range: r, neutral: rest, text: text, set: { x in set(t, live: true) { f(&$0, x) } }, done: model.endLive) }
         let worn = m.worn, over = model.cut?.items.contains { model.targets.contains($0.id) } == true
-        return group("3D model") {
+        return Fold(title: "3D model", open: true) {
             if over {
                 Text("Worn by someone").foregroundStyle(Theme.second.ui)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
@@ -200,7 +226,7 @@ struct Inspector: View {
 
     private func keyframes(_ l: Look, _ at: Double) -> some View {
         let half = model.project.rate.frame / 2, here = l.keys.values.flatMap { $0 }.first { abs($0.time - at) < 0.05 }
-        return group("Keyframes") {
+        return Fold(title: "Keyframes", open: true) {
             HStack(spacing: 6) {
                 Button { model.jumpKey(forward: false) } label: { Image(systemName: "chevron.left") }.disabled(!l.keyTimes.contains { $0 < at - half }).help("Previous keyframe (\(Shortcut.name(Shortcut.previousKey.key)))").accessibilityLabel("Previous keyframe")
                 Button { model.jumpKey(forward: true) } label: { Image(systemName: "chevron.right") }.disabled(!l.keyTimes.contains { $0 > at + half }).help("Next keyframe (\(Shortcut.name(Shortcut.nextKey.key)))").accessibilityLabel("Next keyframe")
@@ -290,15 +316,10 @@ struct Inspector: View {
         key: (here, !keys.isEmpty, { model.look(here ? "Remove keyframe" : "Keyframe") { if here { $0.removeKey(p, near: at); if $0.keys[p] == nil { $0[p] = v } } else { $0.setKey(p, at: at, v) } } }))
     }
 
-    private func fold(_ t: String, _ ps: [Param], _ l: Look, _ at: Double, open: Bool = false) -> some View {
-        Fold(title: t, open: open || ps.contains { l[$0] != $0.neutral || l.keys[$0] != nil }) { ForEach(ps, id: \.self) { row($0, l, at) } }
-    }
-    private func group<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View { VStack(alignment: .leading, spacing: 8) { Heading(t).lineLimit(1).truncationMode(.middle); c() } }
-
     // MARK: The frame
 
     private func canvas(_ cut: Cut) -> some View {
-        group("Frame shape") {
+        Fold(title: "Frame", open: false) {
             HStack(spacing: 6) {
                 ForEach(Frame.Shape.allCases, id: \.self) { s in
                     let on = cut.canvas.shape == s, r = s.ratio ?? 16.0 / 9
@@ -316,14 +337,44 @@ struct Inspector: View {
     }
 }
 
+extension Look.Part {
+    /// Anything moved, sized or turned.
+    func uses(_ l: Look) -> Bool { let p: [Param] = [.scale, .x, .y, .rotation, .tiltX, .tiltY, .tip, .turn, .opacity]; return self == .position && (l.mirrored || l.fit != .auto || p.contains { l[$0] != $0.neutral || l.keys[$0] != nil }) }
+}
+
+/// One section of the panel. A dot says something in it was changed, an arrow puts it back, and a switch rests it.
 struct Fold<C: View>: View {
-    let title: String
-    @ViewState var open: Bool
-    @ViewBuilder var content: C
+    let title: String, changed: Bool, reset: (() -> Void)?, on: Bool?, turn: (Bool) -> Void, content: () -> C
+    @AppStorage private var stored: Int
+    private let first: Bool
+    init(title: String, open: Bool, changed: Bool = false, reset: (() -> Void)? = nil, on: Bool? = nil, turn: @escaping (Bool) -> Void = { _ in }, @ViewBuilder content: @escaping () -> C) {
+        self.title = title; first = open; self.changed = changed; self.reset = reset; self.on = on; self.turn = turn; self.content = content
+        _stored = AppStorage(wrappedValue: 0, "fold.\(title)")
+    }
+    private var open: Bool { stored == 0 ? first : stored > 0 }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { open.toggle() } label: { HStack { Heading(title); Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint.ui).rotationEffect(.degrees(open ? 180 : 0)) }.contentShape(Rectangle()) }.buttonStyle(.plain)
-            if open { content }
+            HStack(spacing: 8) {
+                Button { stored = open ? -1 : 1 } label: { HStack(spacing: 7) { Text(title).font(.system(size: 13, weight: .semibold)); if changed { Circle().fill(Theme.accent.ui).frame(width: 6, height: 6).accessibilityLabel("Changed") }; Spacer(minLength: 0) }.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("\(title)\(changed ? ", changed" : "")")
+                if changed, let reset { Button(action: reset) { Image(systemName: "arrow.counterclockwise").font(.system(size: 11)).foregroundStyle(Theme.second.ui) }.buttonStyle(IconButton(size: 22)).help("Put \(title.lowercased()) back to how it was").accessibilityLabel("Reset \(title.lowercased())") }
+                if let on { Toggle("", isOn: Binding(get: { on }, set: turn)).toggleStyle(.switch).controlSize(.mini).labelsHidden().help(on ? "Switch off for now. The settings stay." : "Switch back on").accessibilityLabel("\(title) on") }
+                Button { stored = open ? -1 : 1 } label: { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint.ui).rotationEffect(.degrees(open ? 0 : -90)).frame(width: 14, height: 22).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHidden(true)
+            }.frame(height: 24)
+            if open { VStack(alignment: .leading, spacing: 8, content: content).opacity(on == false ? 0.45 : 1).padding(.bottom, 4) }
+        }.padding(.horizontal, 16).padding(.vertical, 8).overlay(alignment: .top) { Rectangle().fill(Theme.hairline.ui).frame(height: 1) }
+    }
+}
+
+/// A smaller fold inside a section.
+struct Within<C: View>: View {
+    let title: String, changed: Bool
+    @ViewBuilder var content: C
+    @ViewState private var open: Bool?
+    var body: some View {
+        let is_ = open ?? changed
+        VStack(alignment: .leading, spacing: 8) {
+            Button { open = !is_ } label: { HStack(spacing: 7) { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.faint.ui).rotationEffect(.degrees(is_ ? 90 : 0)).frame(width: 9); Text(title).foregroundStyle((changed ? Theme.text : Theme.second).ui); if changed { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5) }; Spacer(minLength: 0) }.frame(height: 20).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(title)
+            if is_ { content }
         }
     }
 }
@@ -337,8 +388,7 @@ private struct TitleEditor: View {
         if live { model.live(n, change) } else { model.edit(n, change) }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Heading("Title")
+        Fold(title: "Title", open: true) {
             TextEditor(text: Binding(get: { title.text }, set: { v in if v != title.text { set("Title text", live: true) { $0.text = String(v.prefix(500)) } } })).font(.system(size: 14)).scrollContentBackground(.hidden).padding(6).frame(height: 66).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 8)).accessibilityLabel("Title text")
                 .task(id: title.text) { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { model.endTyping() } }
             HStack(spacing: 6) {

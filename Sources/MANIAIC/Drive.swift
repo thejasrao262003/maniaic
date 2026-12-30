@@ -391,7 +391,10 @@ final class Film: @unchecked Sendable {
                 CVPixelBufferLockBaseAddress(v, .readOnly); defer { CVPixelBufferUnlockBaseAddress(v, .readOnly) }
                 let vw = CVPixelBufferGetWidth(v), vh = CVPixelBufferGetHeight(v)
                 if let x = CGContext(data: CVPixelBufferGetBaseAddress(v), width: vw, height: vh, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(v), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage() {
-                    g.draw(x, in: AVMakeRect(aspectRatio: CGSize(width: vw, height: vh), insideRect: place(s.hole.offsetBy(dx: s.frame.minX, dy: s.frame.minY))))
+                    let hole = place(s.hole.offsetBy(dx: s.frame.minX, dy: s.frame.minY))
+                    g.draw(x, in: AVMakeRect(aspectRatio: CGSize(width: vw, height: vh), insideRect: hole))
+                    // Whatever the app draws on top of the picture goes back over it.
+                    if let i = grab?(.null, 8, l.0, 1)?.takeRetainedValue() { g.saveGState(); g.clip(to: hole); g.setBlendMode(.lighten); g.draw(i, in: place(l.1)); g.restoreGState() }
                     if s.dim { g.setFillColor(CGColor(gray: 0.08, alpha: 0.5)); g.fill(place(s.hole.offsetBy(dx: s.frame.minX, dy: s.frame.minY))) }
                 }
             }
