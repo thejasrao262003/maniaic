@@ -323,7 +323,7 @@ extension Cut {
             if let c = project.clip(s.source), s.freeze == 0, !s.reversed, !s.muted, !s.off {
                 let play = soundSpan(i), heard = play == TimeSpan(0, s.length) ? s.span : TimeSpan(s.source(at: play.start), s.source(at: play.end))
                 for w in c.words where heard.contains(w.span.mid) {
-                    var x = Word(w.text, t + max(play.start, s.offset(of: w.start)), t + min(play.end, s.offset(of: w.end))); x.heard = w.heard; x.speaker = w.speaker
+                    var x = Word(w.text, t + max(play.start, s.offset(of: w.start)), t + min(play.end, s.offset(of: w.end))); x.heard = w.heard; x.speaker = w.speaker; x.sure = w.sure
                     out.append((x, i))
                 }
             }
@@ -336,7 +336,7 @@ extension Cut {
         for (i, c) in voices {
             let heard = TimeSpan(i.start, i.start + i.length * i.speed); var n = 0, k = 0
             for w in c.words where heard.contains(w.span.mid) {
-                var x = Word(w.text, max(i.at, i.at + (w.start - i.start) / i.speed), min(i.end, i.at + (w.end - i.start) / i.speed)); x.heard = w.heard; x.speaker = w.speaker
+                var x = Word(w.text, max(i.at, i.at + (w.start - i.start) / i.speed), min(i.end, i.at + (w.end - i.start) / i.speed)); x.heard = w.heard; x.speaker = w.speaker; x.sure = w.sure
                 while n < main.count, main[n].end <= x.start { n += 1 }
                 if n < main.count, main[n].start < x.end { continue }
                 while k + 1 < ends.count, ends[k] <= x.start { k += 1 }

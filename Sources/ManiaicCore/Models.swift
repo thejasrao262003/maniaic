@@ -38,6 +38,8 @@ public struct Word: Codable, Hashable, Sendable {
     public var heard: String?
     /// Who said it, once someone has named the speakers.
     public var speaker: String?
+    /// How sure speech recognition was, 0 to 1, when it wasn't very sure.
+    public var sure: Double?
     public init(_ text: String, _ start: Double, _ end: Double) { self.text = text; self.start = start; self.end = end }
     public var span: TimeSpan { TimeSpan(start, end) }
 
@@ -332,6 +334,8 @@ public struct Project: Codable, Hashable, Sendable {
     public var sights: [UUID: [Sight]] = [:]
     /// Recordings of the same moment, lined up so the picture can switch between them.
     public var cameras: [[Camera]] = []
+    /// Unusual words someone has said are right.
+    public var knownWords: [String]?
     public init(clips: [SourceClip] = [], cuts: [Cut] = []) { self.clips = clips; self.cuts = cuts }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -343,6 +347,7 @@ public struct Project: Codable, Hashable, Sendable {
         translations = try c.decodeIfPresent([String: [String: String]].self, forKey: .translations) ?? [:]
         sights = try c.decodeIfPresent([UUID: [Sight]].self, forKey: .sights) ?? [:]
         cameras = try c.decodeIfPresent([[Camera]].self, forKey: .cameras) ?? []
+        knownWords = try c.decodeIfPresent([String].self, forKey: .knownWords)
     }
     public func clip(_ id: UUID) -> SourceClip? { clips.first { $0.id == id } }
     public var rate: FrameRate { clips.first(where: { $0.hasVideo && !$0.isImage && !$0.extra })?.rate ?? clips.first(where: { $0.hasVideo && !$0.isImage })?.rate ?? FrameRate(num: 30, den: 1) }

@@ -179,7 +179,7 @@ public enum Analysis {
         guard let loc = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
             throw ManiaicError("This Mac can't transcribe \(locale.identifier) yet.")
         }
-        let t = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+        let t = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange, .transcriptionConfidence])
         if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
         let file = try AVAudioFile(forReading: audio)
         let total = max(0.1, Double(file.length) / file.processingFormat.sampleRate)
@@ -193,7 +193,8 @@ public enum Analysis {
                     if s.isEmpty { continue }
                     // Punctuation sometimes arrives on its own; attach it to the word before.
                     if !s.contains(where: { $0.isLetter || $0.isNumber }), !words.isEmpty { words[words.count - 1].text += s; continue }
-                    words.append(Word(s, x.start.seconds, x.end.seconds))
+                    var w = Word(s, x.start.seconds, x.end.seconds); if let c = run.transcriptionConfidence, c < 0.6 { w.sure = c }
+                    words.append(w)
                 }
                 progress?(min(1, (words.last?.end ?? 0) / total))
             }
