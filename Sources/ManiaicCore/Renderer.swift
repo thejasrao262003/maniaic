@@ -167,7 +167,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             if let b = l.look.blend { out = i.applyingFilter(b.filter, parameters: ["inputBackgroundImage": out]).cropped(to: full) } else { out = i.composited(over: out) }
         }
         if show.captions.on, let line = show.lines.last(where: { t >= $0.start - 1e-4 }), t < line.end {
-            let i = TextPainter.caption(line, active: line.words.lastIndex { $0.start <= t + 0.02 }, show.captions, canvas: size)
+            let i = show.captions.style.moves ? CaptionPainter.draw(line, at: t, show.captions, canvas: size) : TextPainter.caption(line, active: line.words.lastIndex { $0.start <= t + 0.02 }, show.captions, canvas: size)
             let y = min(max(size.height * show.captions.height - i.extent.height / 2, 4), size.height - i.extent.height - 4)
             out = i.transformed(by: CGAffineTransform(translationX: ((size.width - i.extent.width) / 2).rounded(), y: y.rounded())).composited(over: out)
         }
@@ -427,6 +427,14 @@ public enum Swatch {
         } else if e == .rounded { o = Renderer.rounded(o.cropped(to: r.insetBy(dx: r.width * 0.08, dy: r.height * 0.08)), 0.3) }
         else { o = Renderer.effects(o, l, at: 1 + t * 1.4) }
         return Renderer.ctx.createCGImage(o, from: r)
+    }
+    /// A few words in a caption style, some way through being said.
+    public static func caption(_ c: Captions, at t: Double, width: Int = 300, height: Int = 160) -> CGImage? {
+        let size = CGSize(width: width, height: height), r = CGRect(origin: .zero, size: size); var c = c; c.size = c.style == .stack ? 0.135 : 0.17; c.words = nil
+        let l = CaptionLine(words: [Word("say", 0.05, 0.35), Word("it", 0.35, 0.6), Word("well", 0.6, 1.1)], start: 0, end: 1.6), now = t * 1.35
+        let i = c.style.moves ? CaptionPainter.draw(l, at: now, c, canvas: size) : TextPainter.caption(l, active: l.words.lastIndex { $0.start <= now }, c, canvas: size)
+        let back = CIFilter(name: "CILinearGradient", parameters: ["inputPoint0": CIVector(x: 0, y: 0), "inputPoint1": CIVector(x: 0, y: size.height), "inputColor0": CIColor(red: 0.13, green: 0.14, blue: 0.17), "inputColor1": CIColor(red: 0.27, green: 0.29, blue: 0.34)])!.outputImage!.cropped(to: r)
+        return Renderer.ctx.createCGImage(i.transformed(by: CGAffineTransform(translationX: ((size.width - i.extent.width) / 2).rounded(), y: ((size.height - i.extent.height) / 2).rounded())).composited(over: back).cropped(to: r), from: r)
     }
     /// A transition between two stills, `k` of the way through.
     public static func transition(_ t: Transition, _ a: CGImage, _ b: CGImage, _ k: Double) -> CGImage? {

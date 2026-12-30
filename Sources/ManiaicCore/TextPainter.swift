@@ -123,7 +123,7 @@ enum TextPainter {
         let key = "c|\(l.start)|\(l.words.map(\.text).joined(separator: " "))|\(hot ?? -1)|\(c.hashValue)|\(canvas)" as NSString
         if let i = cache.object(forKey: key) { return i }
         let size = max(6, c.size * min(canvas.width, canvas.height)), st = NSMutableParagraphStyle(); st.alignment = .center
-        let f: NSFont = switch c.style { case .clean: font("Avenir Next Demi Bold", size); case .box: font("Avenir Next Demi Bold", size); case .bold, .highlight: font("Avenir Next Heavy", size) }
+        let f = CaptionPainter.font(c, size)
         let a = NSMutableAttributedString()
         for (n, w) in l.words.enumerated() {
             let s = (n > 0 ? " " : "") + (c.uppercase || c.style == .bold ? w.text.uppercased() : w.text)

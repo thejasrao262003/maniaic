@@ -269,13 +269,13 @@ public enum Exporter {
 
     public static func srt(_ cut: Cut, project: Project) -> String {
         func stamp(_ s: Double) -> String { let ms = Int((s * 1000).rounded()); return String(format: "%02d:%02d:%02d,%03d", ms / 3_600_000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000) }
-        return CaptionMaker.lines(cut, project: project, maxCharacters: 42).enumerated().map { i, l in
+        return CaptionMaker.shifted(CaptionMaker.lines(cut, project: project, maxCharacters: 42), cut.captions.shift).enumerated().map { i, l in
             "\(i + 1)\n\(stamp(l.start)) --> \(stamp(l.end))\n\(l.words.map(\.text).joined(separator: " "))\n"
         }.joined(separator: "\n")
     }
     /// The subtitle format browsers use.
     public static func vtt(_ cut: Cut, project: Project) -> String {
         func stamp(_ s: Double) -> String { let ms = Int((s * 1000).rounded()); return String(format: "%02d:%02d:%02d.%03d", ms / 3_600_000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000) }
-        return "WEBVTT\n\n" + CaptionMaker.lines(cut, project: project, maxCharacters: 42).map { "\(stamp($0.start)) --> \(stamp($0.end))\n\(CaptionMaker.join($0.words).replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;"))\n" }.joined(separator: "\n")
+        return "WEBVTT\n\n" + CaptionMaker.shifted(CaptionMaker.lines(cut, project: project, maxCharacters: 42), cut.captions.shift).map { "\(stamp($0.start)) --> \(stamp($0.end))\n\(CaptionMaker.join($0.words).replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;"))\n" }.joined(separator: "\n")
     }
 }

@@ -282,6 +282,8 @@ public struct Backdrop: Codable, Hashable, Sendable {
 }
 
 public struct TitleText: Codable, Hashable, Sendable {
+    /// Typefaces every Mac has that read well on video.
+    public static let fonts = ["Avenir Next Heavy", "Avenir Next Bold", "Avenir Next Demi Bold", "Helvetica Neue", "Futura", "Georgia", "Didot", "American Typewriter", "Marker Felt", "Impact", "Menlo"]
     public enum Style: String, Codable, CaseIterable, Sendable {
         case headline, lowerThird, boxed, plain
         public var title: String { switch self { case .headline: "Headline"; case .lowerThird: "Lower third"; case .boxed: "Boxed"; case .plain: "Plain" } }
@@ -406,7 +408,14 @@ public struct Subtitle: Codable, Identifiable, Hashable, Sendable {
 public struct Captions: Codable, Hashable, Sendable {
     public enum Style: String, Codable, CaseIterable, Sendable {
         case clean, bold, highlight, box
+        case pop, marker, karaoke, build, bounce, typewriter, neon, spotlight, stack, underline, film
         public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        /// Drawn word by word, with movement.
+        public var moves: Bool { ![.clean, .bold, .highlight, .box].contains(self) }
+        /// Uses the second colour.
+        public var accents: Bool { ![.clean, .bold, .box, .build, .spotlight, .film].contains(self) }
+        /// Words that suit it best at a time. Nil shows whole lines.
+        public var words: Int? { switch self { case .pop, .bounce: 4; case .stack: 3; default: nil } }
     }
     public var on = false
     public var style = Style.highlight
@@ -420,6 +429,13 @@ public struct Captions: Codable, Hashable, Sendable {
     public var language: String?
     /// Lines someone has edited or imported. Nil shows the words as spoken.
     public var lines: [Subtitle]?
+    // Added later, so optional: older projects open without them.
+    /// Words shown at once. Nil leaves it to the style, 0 shows whole lines.
+    public var words: Int?
+    /// Seconds later than the voice, or earlier when negative.
+    public var shift: Double?
+    /// A typeface other than the style's own.
+    public var font: String?
     public init() {}
 }
 
