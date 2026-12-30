@@ -214,7 +214,7 @@ struct Transport: View {
     @ViewState private var narrow = false
     var body: some View {
         ZStack {
-            HStack { TimeField(model: model, clock: clock); if let x = model.range { Text("\(String(format: "%.1f", x.length)) s marked").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.accent.ui).lineLimit(1) }; if model.playing, model.pace != 0, model.pace != 1 { Text("\(model.pace < 0 ? "◀ " : "")\(Int(abs(model.pace)))×").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent.ui) }; Spacer() }
+            HStack { TimeField(model: model, clock: clock, short: narrow); if let x = model.range { Text("\(String(format: "%.1f", x.length)) s marked").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.accent.ui).lineLimit(1) }; if model.playing, model.pace != 0, model.pace != 1 { Text("\(model.pace < 0 ? "◀ " : "")\(Int(abs(model.pace)))×").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent.ui) }; Spacer() }
             HStack(spacing: 6) {
                 Button { model.seek(0) } label: { Image(systemName: "backward.end.fill") }.help("Go to the start").accessibilityLabel("Go to the start")
                 Button { model.step(-1) } label: { Image(systemName: "backward.frame.fill") }.help("Back one frame (←)").accessibilityLabel("Back one frame")
@@ -241,10 +241,10 @@ struct Transport: View {
 
 struct TimelineTools: View {
     @ObservedObject var model: AppModel
-    @ViewState private var history = false
+    @ViewState private var narrow = false
     var body: some View {
         HStack(spacing: 4) {
-            Tabs(pick: $model.bottom).frame(width: 168).padding(.trailing, 8)
+            Tabs(pick: $model.bottom).frame(width: narrow ? 140 : 168).padding(.trailing, 8)
             tool("arrow.uturn.backward", "Undo", "⌘Z", off: model.undoStack.isEmpty) { model.undo() }
             tool("arrow.uturn.forward", "Redo", "⇧⌘Z", off: model.redoStack.isEmpty) { model.redo() }
             tool("clock.arrow.circlepath", "History and versions", "") { history.toggle() }.popover(isPresented: $history, arrowEdge: .top) { HistoryPopover(model: model) }
@@ -262,15 +262,15 @@ struct TimelineTools: View {
                 tool("captions.bubble", model.cut?.captions.on == true ? "Turn captions off" : "Turn captions on", "", lit: model.cut?.captions.on == true) { model.edit("Captions") { $0.captions.on.toggle() } }
                 tool("rectangle.lefthalf.inset.filled.arrow.left", "Snap to edges", "N", lit: model.snapping) { model.snapping.toggle() }
                 Menu { MoreEdits(model: model) } label: { Image(systemName: "ellipsis") }.menuStyle(.button).menuIndicator(.hidden).fixedSize().help("More edits").accessibilityLabel("More edits")
-                if !model.selection.isEmpty { VolumeControl(model: model).padding(.leading, 10) }
+                if !model.selection.isEmpty { VolumeControl(model: model, short: narrow).padding(.leading, narrow ? 4 : 10) }
             }
             Spacer()
             if model.bottom == .timeline {
                 Image(systemName: "minus.magnifyingglass").foregroundStyle(Theme.faint.ui)
-                Slider(value: Binding(get: { model.zoom <= 0 ? 0 : log(model.zoom / 5) / log(80) }, set: { model.zoom = $0 < 0.02 ? 0 : 5 * pow(80, $0) })).frame(width: 110).controlSize(.mini).tint(Theme.second.ui).accessibilityLabel("Timeline zoom")
+                Slider(value: Binding(get: { model.zoom <= 0 ? 0 : log(model.zoom / 5) / log(80) }, set: { model.zoom = $0 < 0.02 ? 0 : 5 * pow(80, $0) })).frame(width: narrow ? 70 : 110).controlSize(.mini).tint(Theme.second.ui).accessibilityLabel("Timeline zoom")
                 Image(systemName: "plus.magnifyingglass").foregroundStyle(Theme.faint.ui)
             }
-        }.buttonStyle(IconButton()).font(.system(size: 13)).padding(.leading, 10).padding(.trailing, 16).frame(height: 44)
+        }.buttonStyle(IconButton()).font(.system(size: 13)).padding(.leading, 10).padding(.trailing, 16).frame(height: 44).onGeometryChange(for: Bool.self) { $0.size.width < 1080 } action: { narrow = $0 }
     }
     private var line: some View { Rectangle().fill(Theme.hairline.ui).frame(width: 1, height: 16).padding(.horizontal, 6) }
     private func tool(_ icon: String, _ t: String, _ key: String, off: Bool = false, lit: Bool = false, _ go: @escaping () -> Void) -> some View {
@@ -282,10 +282,11 @@ struct VolumeControl: View {
     @ObservedObject var model: AppModel
     private var db: Double? { guard let c = model.cut else { return nil }; return c.segments.first { model.selection.contains($0.id) }?.volumeDB ?? c.items.first { model.selection.contains($0.id) && $0.source.flatMap(model.project.clip)?.hasAudio == true }?.volumeDB }
     var body: some View {
+    var short = false
         if let db {
             HStack(spacing: 8) {
                 Image(systemName: "speaker.wave.2").foregroundStyle(Theme.second.ui)
-                Slider(value: Binding(get: { max(-36, min(12, db)) }, set: { v in let ids = model.selection; model.live("Volume") { c in ids.forEach { c.setVolume($0, db: v <= -35.5 ? -60 : v.rounded()) } } }), in: -36...12, onEditingChanged: { if !$0 { model.endLive() } }).frame(width: 100).controlSize(.mini).tint(Theme.second.ui).accessibilityLabel("Volume of selected clips")
+                Slider(value: Binding(get: { max(-36, min(12, db)) }, set: { v in let ids = model.selection; model.live("Volume") { c in ids.forEach { c.setVolume($0, db: v <= -35.5 ? -60 : v.rounded()) } } }), in: -36...12, onEditingChanged: { if !$0 { model.endLive() } }).frame(width: short ? 64 : 100).controlSize(.mini).tint(Theme.second.ui).accessibilityLabel("Volume of selected clips")
                 Text(db <= -59.5 ? "Off" : String(format: "%+.0f dB", db)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.second.ui).fixedSize()
             }.help("Volume of the selected clips")
         }
@@ -305,11 +306,13 @@ struct ScriptPanel: View {
                 if model.openQuestions.count > 0 || showReview { details(cut) }
                 if finding { FindBar(model: model) }
                 Rectangle().fill(Theme.hairline.ui).frame(height: 1)
-                ScriptView(model: model)
-                HStack(spacing: 8) {
+                if model.sentences.isEmpty {
+                    VStack(spacing: 8) { Image(systemName: "text.quote").font(.system(size: 26)).foregroundStyle(Theme.faint.ui); Text("No speech in this footage").font(.system(size: 14, weight: .semibold)); Text("Cut it on the timeline, or ask Claude for what you'd like. When someone talks, their words show up here and you can edit the video by deleting them.").font(.system(size: 12)).foregroundStyle(Theme.second.ui).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true); Button("Look at the footage") { model.browser = .media }.buttonStyle(PillButton()).padding(.top, 6) }.padding(24).frame(maxHeight: .infinity)
+                } else { ScriptView(model: model) }
+                if model.side != .chat { HStack(spacing: 8) {
                     TextField("", text: $request, prompt: Text("Ask for a change to this cut").foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain).onSubmit(send).accessibilityLabel("Ask Claude for a change to this cut")
                     Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle((canSend ? Theme.base : Theme.faint).ui).frame(width: 26, height: 26).background((canSend ? Theme.text : Theme.hover).ui, in: Circle()) }.buttonStyle(.plain).disabled(!canSend).help("Send to Claude").accessibilityLabel("Send to Claude")
-                }.font(.system(size: 13)).padding(.leading, 14).padding(.trailing, 6).frame(height: 38).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 19)).padding(10)
+                }.font(.system(size: 13)).padding(.leading, 14).padding(.trailing, 6).frame(height: 38).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 19)).padding(10) }
             }
         }
     }

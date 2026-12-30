@@ -130,6 +130,7 @@ struct Guides: View {
 struct TimeField: View {
     @ObservedObject var model: AppModel
     @ObservedObject var clock: PlayClock
+    var short = false
     @ViewState private var typing = false
     @ViewState private var text = ""
     @FocusState private var focused: Bool
@@ -146,7 +147,7 @@ struct TimeField: View {
                 .onAppear { focused = true }.onSubmit { if let t = Self.read(text, from: clock.time) { model.seek(t) }; typing = false }.onExitCommand { typing = false }.onChange(of: focused) { if !focused { typing = false } }.accessibilityLabel("Go to time")
         } else {
             Button { text = ""; typing = true } label: {
-                (Text(MANIAIC.clock(clock.time, tenths: true)).font(.system(size: 17, weight: .medium).monospacedDigit()) + Text("  / \(MANIAIC.clock(model.cut?.fullDuration ?? 0, tenths: true))").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint.ui)).lineLimit(1).fixedSize().contentShape(Rectangle())
+                (Text(MANIAIC.clock(clock.time, tenths: true)).font(.system(size: 17, weight: .medium).monospacedDigit()) + Text(short ? "" : "  / \(MANIAIC.clock(model.cut?.fullDuration ?? 0, tenths: true))").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint.ui)).lineLimit(1).fixedSize().contentShape(Rectangle())
             }.buttonStyle(.plain).help("Click to type a time. +2 or -2 moves from here.").accessibilityLabel("Time. Click to type one.")
         }
     }
