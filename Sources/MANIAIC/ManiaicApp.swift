@@ -195,7 +195,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 await itemMouse(model, say)
             }
             model.seek(3); model.addTitle(.lowerThird); model.edit("Captions") { $0.captions.on = true }; model.selection = Set(model.cut!.items.last.map { [$0.id] } ?? []); await ready(); await shot("04-adjust")
-            model.selection = []; model.side = .script; model.browser = .effects; model.transition(.dissolve); await ready(); await shot("05-effects")
+            model.selection = []; model.browser = .script; model.browser = .effects; model.transition(.dissolve); await ready(); await shot("05-effects")
             model.browser = .text; model.bottom = .mixer; model.live("Mixer") { $0.mixer["voice"] = { var c = Channel(); c.compress = 0.3; c.high = 3; return c }() }; model.endLive(); await ready(); model.togglePlay(); await wait(2600); await shot("06-mixer"); model.togglePlay()
             if model.cut!.items.contains(where: { $0.kind == .video }) {
                 // The mixer panel is hidden so its own meters don't take these readings first.

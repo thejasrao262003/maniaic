@@ -33,7 +33,7 @@ extension DevTools {
         if part != "1" {
         // Words
         if let w = m.project.clips.first(where: { $0.words.count > 20 }) {
-            m.setSpeaker("Alex", w.id, 0..<12); say(m.project.speakers == ["Alex"], "naming a speaker"); m.side = .script; await wait(300)
+            m.setSpeaker("Alex", w.id, 0..<12); say(m.project.speakers == ["Alex"], "naming a speaker"); m.browser = .script; await wait(300)
             m.showNames(); say(m.cut!.items.contains { $0.title?.text == "Alex" }, "name tag on screen"); m.banner = nil; m.undo(); m.undo(); say(m.project.speakers.isEmpty, "undo takes the name away")
             let word = w.words.first { $0.text.count > 5 }!.text.filter(\.isLetter); let n = m.replaceWords(word, with: "Zebra"); say(n > 0 && !m.project.find("Zebra").isEmpty, "replaced “\(word)” \(n) times"); m.undo()
             m.reveal = m.project.find(word).first; await wait(300); await shot("23-script")

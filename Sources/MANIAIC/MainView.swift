@@ -27,25 +27,30 @@ struct MainView: View {
             TopBar(model: model)
             if model.atHome { Home(model: model).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
             else if let t = model.setup, model.cut == nil { Setup(model: model, template: t).card() }
-            else {
+            else { HStack(spacing: 0) {
+                if !model.bigPicture { Rail(model: model) }
+                VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    if !model.bigPicture { BrowserPanel(model: model, thumbs: model.thumbs).frame(width: 236).card() }
+                    if !model.bigPicture, model.showBrowser { BrowserPanel(model: model, thumbs: model.thumbs).frame(width: 320).card() }
                     VStack(spacing: 0) {
                         if model.watchingSource { SourcePanel(model: model, clock: model.sourceClock, thumbs: model.thumbs) } else {
                         ZStack(alignment: .bottom) {
-                            PlayerSurface(player: model.player, hdr: model.cut?.canvas.hdr == true)
-                            PassPicture(model: model)
-                            if model.guides, let c = model.cut { Guides(shape: Compositor.renderSize(c, model.project)) }
-                            PreviewHandles(model: model, clock: model.clock)
+                            Closer(model: model) {
+                                PlayerSurface(player: model.player, hdr: model.cut?.canvas.hdr == true)
+                                PassPicture(model: model)
+                                if model.guides, let c = model.cut { Guides(shape: Compositor.renderSize(c, model.project)) }
+                                PreviewHandles(model: model, clock: model.clock)
+                            }
                             if model.pickingColour { Text("Click the colour to change. Esc cancels.").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12).allowsHitTesting(false) }
                             if model.auditioning { Text("Original footage, not the cut").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12) }
                         }
                         .overlay(alignment: .topLeading) { ViewerSwitch(model: model).padding(10) }
+                        .overlay(alignment: .bottomTrailing) { if model.cut != nil { ZoomPill(model: model).padding(12) } }
                         if model.showCameras { CameraStrip(model: model, clock: model.clock) }
                         Transport(model: model, clock: model.clock)
                         }
                     }.card().frame(minWidth: 340)
-                    if model.cut != nil, !model.bigPicture { SidePanel(model: model).card().frame(minWidth: 310, idealWidth: 390, maxWidth: 410) }
+                    if model.cut != nil, !model.bigPicture { SidePanel(model: model).frame(width: 322).card() }
                 }
                 if model.cut != nil, !model.bigPicture {
                     // Drag the gap to give the timeline more room.
@@ -56,7 +61,8 @@ struct MainView: View {
                         if model.bottom == .timeline { TimelineView(model: model, thumbs: model.thumbs) } else { MixerView(model: model) }
                     }.frame(height: low).card()
                 }
-            }
+                }
+            }.padding(.leading, model.bigPicture ? 0 : -8) }
         }
         .padding([.horizontal, .bottom], 8)
         .background(Theme.base.ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui)
@@ -93,13 +99,15 @@ struct MainView: View {
 
 struct TopBar: View {
     @ObservedObject var model: AppModel
+    @ViewState private var narrow = false
     var body: some View {
         ZStack {
             HStack(spacing: 8) {
                 if model.atHome { Text("MANI\(Text("AI").foregroundStyle(Theme.accent.ui))C").font(.system(size: 14, weight: .bold)).fontWidth(.expanded).padding(.leading, 6) }
                 else {
                     Button { model.goHome() } label: { HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)); Text("Projects") }.font(.system(size: 13)).foregroundStyle(Theme.second.ui).padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle()) }.buttonStyle(.plain).help("Back to all projects")
-                    Text(model.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading).help(model.fileURL.map { $0.path + "\nSaves by itself" } ?? "")
+                    Text(model.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: narrow ? 110 : 200, alignment: .leading).fixedSize(horizontal: true, vertical: false).help(model.fileURL.map { $0.path + "\nSaves by itself" } ?? "")
+                    if model.fileURL != nil, model.cut != nil { HStack(spacing: 4) { Image(systemName: model.dirty ? "ellipsis" : "checkmark").font(.system(size: 9, weight: .bold)).frame(width: 11); if !narrow { Text(model.dirty ? "Saving" : "Saved") } }.font(.system(size: 12)).foregroundStyle(Theme.faint.ui).help("Every change saves by itself").accessibilityLabel(model.dirty ? "Saving" : "Saved") }
                 }
                 Spacer()
                 if model.atHome {
@@ -109,13 +117,14 @@ struct TopBar: View {
                     SettingsLink { Image(systemName: "gearshape").font(.system(size: 14)) }.buttonStyle(IconButton()).help("Settings").accessibilityLabel("Settings")
                 }
                 if model.cut != nil {
+                    if model.project.clips.contains(where: { $0.hasVideo }) { ShapePicker(model: model) }
                     Button { model.writePost() } label: { Image(systemName: "text.badge.star").font(.system(size: 14)) }.buttonStyle(IconButton()).disabled(model.sentences.isEmpty || (model.busy && model.kit == nil)).help("Titles, description and chapters for posting").accessibilityLabel("Titles, description and chapters")
-                    Button("Recut with Claude") { model.recut() }.buttonStyle(PillButton()).disabled(model.busy || model.sentences.isEmpty).help("Send the transcript to Claude for a more careful edit of all three cuts")
+                    Button(narrow ? "Recut" : "Recut with Claude") { model.recut() }.buttonStyle(PillButton()).disabled(model.busy || model.sentences.isEmpty).help("Send the transcript to Claude for a more careful edit of all three cuts")
                     Button("Export") { model.showExport = true }.buttonStyle(PillButton(main: true)).disabled(model.cut?.segments.isEmpty ?? true || model.exportProgress != nil)
                 }
             }.padding(.leading, model.fullScreen ? 8 : 82).padding(.trailing, 6)
             if model.cut != nil { CutPicker(model: model) }
-        }.frame(height: 52).background(WindowButtons(model: model)).contentShape(Rectangle()).gesture(WindowDragGesture())
+        }.frame(height: 52).background(WindowButtons(model: model)).contentShape(Rectangle()).gesture(WindowDragGesture()).onGeometryChange(for: Bool.self) { $0.size.width < 1280 } action: { narrow = $0 }
     }
 }
 
@@ -179,7 +188,7 @@ struct SidePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             Tabs(pick: $model.side).padding(10)
-            if model.side == .chat { ChatPanel(model: model, chat: model.chat) } else if model.side == .script { ScriptPanel(model: model) } else if model.side == .captions { CaptionsPanel(model: model, clock: model.clock) } else { Inspector(model: model, clock: model.clock) }
+            if model.side == .chat { ChatPanel(model: model, chat: model.chat) } else { Inspector(model: model, clock: model.clock) }
         }
     }
 }
@@ -219,17 +228,13 @@ struct Transport: View {
                     lit("grid", "Guides: thirds and safe areas", model.guides) { model.guides.toggle() }
                     lit(model.bigPicture ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", "Large preview (\(Shortcut.name(Shortcut.big.key)))", model.bigPicture) { model.bigPicture.toggle() }.padding(.trailing, 6)
                 }
-                if narrow, let c = model.cut {
+                if narrow, model.cut != nil {
                     Menu {
                         Toggle("Loop", isOn: $model.loop); Toggle("Guides", isOn: $model.guides); Toggle("Large preview", isOn: $model.bigPicture)
-                        if model.project.clips.contains(where: { $0.hasVideo }) { Divider(); Menu("Frame shape") { ForEach(Frame.Shape.allCases, id: \.self) { s in Button(s.title) { model.edit("Frame shape") { $0.canvas.shape = s } }.disabled(s == c.canvas.shape) } } }
-                    } label: { Image(systemName: "ellipsis") }.menuStyle(.button).buttonStyle(IconButton(size: 26)).menuIndicator(.hidden).fixedSize().help("Loop, guides, large preview and frame shape").accessibilityLabel("Preview options")
-                }
-                if !narrow, let c = model.cut, model.project.clips.contains(where: { $0.hasVideo }) {
-                    Menu(c.canvas.shape == .source ? "Original shape" : c.canvas.shape.rawValue) { ForEach(Frame.Shape.allCases, id: \.self) { s in Button(s.title) { model.edit("Frame shape") { $0.canvas.shape = s } } } }.menuStyle(.button).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.second.ui).fixedSize().help("Frame shape")
+                    } label: { Image(systemName: "ellipsis") }.menuStyle(.button).buttonStyle(IconButton(size: 26)).menuIndicator(.hidden).fixedSize().help("Loop, guides and large preview").accessibilityLabel("Preview options")
                 }
             }
-        }.padding(.horizontal, 16).frame(height: 48).onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { narrow = $0 }
+        }.padding(.horizontal, 16).frame(height: 50).onGeometryChange(for: Bool.self) { $0.size.width < 470 } action: { narrow = $0 }
     }
     private func lit(_ i: String, _ t: String, _ on: Bool, _ go: @escaping () -> Void) -> some View { Button(action: go) { Image(systemName: i).font(.system(size: 12)).foregroundStyle((on ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 26)).help(t).accessibilityLabel(t).accessibilityAddTraits(on ? .isSelected : []) }
 }
@@ -296,7 +301,7 @@ struct ScriptPanel: View {
     var body: some View {
         if let cut = model.cut {
             VStack(spacing: 0) {
-                HStack { reviewButton(cut); Spacer(); Button { finding.toggle() } label: { Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle((finding ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 26)).help("Find and replace words").accessibilityLabel("Find and replace words") }.padding(.leading, 16).padding(.trailing, 10).frame(height: 30)
+                PanelTitle("Script") { reviewButton(cut); Button { finding.toggle() } label: { Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle((finding ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 26)).help("Find and replace words").accessibilityLabel("Find and replace words") }
                 if model.openQuestions.count > 0 || showReview { details(cut) }
                 if finding { FindBar(model: model) }
                 Rectangle().fill(Theme.hairline.ui).frame(height: 1)

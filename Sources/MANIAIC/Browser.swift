@@ -20,14 +20,14 @@ struct Heading: View { let t: String; init(_ t: String) { self.t = t }; var body
 
 /// A card people click to apply something.
 struct Tile<C: View>: View {
-    let title: String; var on = false; var help = ""; let go: () -> Void
+    let title: String; var on = false; var help = ""; var tall = 76.0; let go: () -> Void
     @ViewBuilder var art: C
     @ViewState private var over = false
     var body: some View {
         Button(action: go) {
             VStack(spacing: 5) {
                 // As an overlay, so wide pictures can't stretch the panel.
-                Color.clear.frame(height: 52).overlay { art }.background(Theme.base.ui).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Color.clear.frame(height: tall).overlay { art }.background(Theme.base.ui).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder((on ? Theme.accent : over ? Theme.second : Theme.hairline).ui, lineWidth: on ? 2 : 1))
                 Text(title).font(.system(size: 11)).foregroundStyle((on ? Theme.text : Theme.second).ui).lineLimit(1)
             }.contentShape(Rectangle())
@@ -40,22 +40,51 @@ struct BrowserPanel: View {
     @ObservedObject var thumbs: ThumbStore
     var body: some View {
         VStack(spacing: 0) {
-            Tabs(pick: $model.browser).padding(10)
-            ScrollView {
-                Group {
-                    switch model.browser {
-                    case .media: MediaTab(model: model, thumbs: thumbs)
-                    case .text: TextTab(model: model)
-                    case .effects: EffectsTab(model: model, thumbs: thumbs, clock: model.clock)
-                    case .audio: AudioTab(model: model)
-                    }
-                }.frame(maxWidth: .infinity).padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 16)
-            }.scrollIndicators(.never)
+            switch model.browser {
+            case .script: ScriptPanel(model: model)
+            case .captions: CaptionsBrowser(model: model)
+            case .media: page("Media") { MediaTab(model: model, thumbs: thumbs) }
+            case .text: page("Text", find: "Find a title") { TextTab(model: model, query: query) }
+            case .effects: page("Effects", find: "Find an effect") { EffectsTab(model: model, thumbs: thumbs, clock: model.clock, query: query) }
+            case .transitions: page("Transitions", find: "Find a transition") { TransitionsTab(model: model, thumbs: thumbs, clock: model.clock, query: query) }
+            case .audio: page("Audio") { AudioTab(model: model) }
+            }
+        }.onChange(of: model.browser) { query = "" }
+    }
+    @ViewState private var query = ""
+    private func page<C: View>(_ t: String, find: String? = nil, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(spacing: 0) {
+            PanelTitle(t) { EmptyView() }
+            if let find { SearchField(text: $query, prompt: find).padding(.horizontal, 14).padding(.bottom, 10) }
+            ScrollView { c().frame(maxWidth: .infinity).padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 18) }.scrollIndicators(.never)
         }
     }
 }
 
-private let pair = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+let pair = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+/// The name at the top of a panel, with anything that belongs beside it.
+struct PanelTitle<C: View>: View {
+    let t: String, side: C
+    init(_ t: String, @ViewBuilder side: () -> C) { self.t = t; self.side = side() }
+    var body: some View { HStack(spacing: 8) { Text(t).font(.system(size: 14, weight: .semibold)); Spacer(); side }.padding(.leading, 16).padding(.trailing, 10).frame(height: 46) }
+}
+
+struct SearchField: View {
+    @Binding var text: String
+    let prompt: String; var go: () -> Void = {}
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint.ui)
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain).onSubmit(go).accessibilityLabel(prompt)
+            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint.ui) }.buttonStyle(.plain).accessibilityLabel("Clear search") }
+        }.font(.system(size: 12)).padding(.horizontal, 9).frame(height: 28).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+/// Whether a name is what someone is looking for. Other words for the same thing count too.
+func finds(_ q: String, _ names: String...) -> Bool { let q = q.trimmingCharacters(in: .whitespaces); return q.isEmpty || names.contains { $0.localizedCaseInsensitiveContains(q) } }
+func nothing(_ q: String) -> some View { Text("Nothing called “\(q)”.").font(.system(size: 12)).foregroundStyle(Theme.second.ui) }
 
 private struct MediaTab: View {
     @ObservedObject var model: AppModel
@@ -63,11 +92,7 @@ private struct MediaTab: View {
     @ViewState private var query = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint.ui)
-                TextField("", text: $query, prompt: Text("Search words and pictures").foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain).onSubmit { model.search(query) }.accessibilityLabel("Search words and pictures in your footage")
-                if model.hits != nil { Button { model.hits = nil; query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint.ui) }.buttonStyle(.plain).accessibilityLabel("Clear search") }
-            }.font(.system(size: 12)).padding(.horizontal, 9).frame(height: 28).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 7))
+            SearchField(text: $query, prompt: "Search words and pictures") { model.search(query) }.onChange(of: query) { if query.isEmpty { model.hits = nil } }
             if let h = model.hits { results(h) } else { library }
         }
     }
@@ -119,7 +144,7 @@ struct MediaCell: View {
     @ViewState private var over = false
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Color.black.frame(height: 70).overlay {
+            Color.black.frame(height: 80).overlay {
                 if let i = thumbs.image(c.id, at: c.duration * 0.3) { Image(decorative: i, scale: 1).resizable().aspectRatio(contentMode: c.width >= c.height && !c.isImage ? .fill : .fit) }
                 else if !c.hasVideo { Wave(levels: c.levels).padding(.horizontal, 6) }
             }
@@ -165,21 +190,23 @@ private struct TitleArt: View {
         let x: TitleText = { var x = t.title; brand?.style(&x); return x }()
         HStack(spacing: 0) {
             if let b = x.bar { Rectangle().fill(Color(rgba: b)).frame(width: 2.5) }
-            Text(x.text).font(.custom(x.font, size: min(18, max(7.5, x.size * 105)))).foregroundStyle(Color(rgba: x.color)).multilineTextAlignment(x.align == .left ? .leading : .center).lineLimit(2).minimumScaleFactor(0.5).padding(.horizontal, x.box == nil && x.bar == nil ? 0 : 5).padding(.vertical, x.box == nil ? 0 : 3).background(x.box.map { Color(rgba: $0) } ?? .clear)
+            Text(x.text).font(.custom(x.font, size: min(24, max(9, x.size * 140)))).foregroundStyle(Color(rgba: x.color)).multilineTextAlignment(x.align == .left ? .leading : .center).lineLimit(2).minimumScaleFactor(0.5).padding(.horizontal, x.box == nil && x.bar == nil ? 0 : 5).padding(.vertical, x.box == nil ? 0 : 3).background(x.box.map { Color(rgba: $0) } ?? .clear)
         }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
     }
 }
 
 private struct TextTab: View {
     @ObservedObject var model: AppModel
+    let query: String
     @ViewState private var name = ""
     private func keep() { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { model.saveTemplate(n); name = "" } }
-    private var caps: Captions { model.cut?.captions ?? Captions() }
-    private func set(_ f: @escaping (inout Captions) -> Void) { model.edit("Captions") { f(&$0.captions) } }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Heading("Designed titles")
-            LazyVGrid(columns: pair, spacing: 12) { ForEach(TitleTemplate.all) { t in Tile(title: t.name, help: "Add at the playhead") { model.add(t) } art: { TitleArt(t: t, brand: model.brand) } } }
+            let found = TitleTemplate.all.filter { finds(query, $0.name) }
+            if found.isEmpty { nothing(query) }
+            if query.isEmpty { Heading("Designed titles") }
+            LazyVGrid(columns: pair, spacing: 12) { ForEach(found) { t in Tile(title: t.name, help: "Add at the playhead") { model.add(t) } art: { TitleArt(t: t, brand: model.brand) } } }
+            if query.isEmpty {
             Heading("Plain titles").padding(.top, 6)
             LazyVGrid(columns: pair, spacing: 12) {
                 Tile(title: "Headline", help: "Add at the playhead") { model.addTitle(.headline) } art: { Text("Title").font(.custom("Avenir Next Heavy", size: 21)) }
@@ -189,8 +216,35 @@ private struct TextTab: View {
                 Tile(title: "Boxed", help: "Add at the playhead") { model.addTitle(.boxed) } art: { Text("Boxed").font(.custom("Avenir Next Bold", size: 14)).foregroundStyle(Theme.base.ui).padding(.horizontal, 8).padding(.vertical, 3).background(.white, in: RoundedRectangle(cornerRadius: 3)) }
                 Tile(title: "Plain", help: "Add at the playhead") { model.addTitle(.plain) } art: { Text("Plain text").font(.custom("Helvetica Neue", size: 14)) }
             }
+            if !model.project.speakers.isEmpty { Button("Add name tags for speakers") { model.showNames() }.buttonStyle(PillButton()) }
             Rectangle().fill(Theme.hairline.ui).frame(height: 1).padding(.vertical, 4)
-            HStack { Heading("Captions"); Toggle("", isOn: Binding(get: { caps.on }, set: { v in set { $0.on = v } })).toggleStyle(.switch).controlSize(.mini).labelsHidden().accessibilityLabel("Show captions") }
+            Heading("Your finish")
+            HStack { Button(model.brand == nil ? "Set up brand kit…" : "Apply brand kit") { model.applyBrand() }.buttonStyle(PillButton()); if model.brand != nil { Button { model.sheet = .brand } label: { Image(systemName: "pencil") }.buttonStyle(IconButton()).help("Edit brand kit").accessibilityLabel("Edit brand kit") } }
+            HStack(spacing: 6) { TextField("", text: $name, prompt: Text("Save this look as…").foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain).padding(.horizontal, 9).frame(height: 28).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 7)).onSubmit(keep).accessibilityLabel("Template name"); Button("Save", action: keep).buttonStyle(PillButton()).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.font(.system(size: 12))
+            ForEach(model.saved) { t in HStack { Text(t.name).lineLimit(1); Spacer(); Button("Use") { model.use(t) }.controlSize(.small) }.font(.system(size: 12)).contextMenu { Button("Delete template") { model.delete(t) } } }
+            }
+        }
+    }
+}
+
+struct Swatches: View {
+    let title: String, hex: String, set: (String) -> Void
+    var body: some View {
+        HStack(spacing: 7) {
+            ColorPicker("", selection: Binding(get: { let c = RGBA(hex); return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a) }, set: { c in
+                if let n = NSColor(c).usingColorSpace(.sRGB) { let h = RGBA.hex(n.redComponent, n.greenComponent, n.blueComponent, n.alphaComponent); if h != hex { set(h) } }
+            })).labelsHidden().accessibilityLabel(title)
+            Text(title).font(.system(size: 12)).foregroundStyle(Theme.second.ui)
+        }
+    }
+}
+
+struct CaptionLook: View {
+    @ObservedObject var model: AppModel
+    private var caps: Captions { model.cut?.captions ?? Captions() }
+    private func set(_ f: @escaping (inout Captions) -> Void) { model.edit("Captions") { f(&$0.captions) } }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
             LazyVGrid(columns: pair, spacing: 12) {
                 ForEach(Captions.Style.allCases, id: \.self) { s in
                     Tile(title: s.title, on: caps.on && caps.style == s) { set { $0.style = s; $0.on = true } } art: { sample(s) }
@@ -210,12 +264,6 @@ private struct TextTab: View {
                 let n = model.untranslated
                 if n > 0, let l = caps.language { Button("Translate \(n) new line\(n == 1 ? "" : "s")") { model.translate(to: l) }.buttonStyle(PillButton()).disabled(model.busy) }
             }
-            if !model.project.speakers.isEmpty { Button("Add name tags for speakers") { model.showNames() }.buttonStyle(PillButton()) }
-            Rectangle().fill(Theme.hairline.ui).frame(height: 1).padding(.vertical, 4)
-            Heading("Your finish")
-            HStack { Button(model.brand == nil ? "Set up brand kit…" : "Apply brand kit") { model.applyBrand() }.buttonStyle(PillButton()); if model.brand != nil { Button { model.sheet = .brand } label: { Image(systemName: "pencil") }.buttonStyle(IconButton()).help("Edit brand kit").accessibilityLabel("Edit brand kit") } }
-            HStack(spacing: 6) { TextField("", text: $name, prompt: Text("Save this look as…").foregroundStyle(Theme.faint.ui)).textFieldStyle(.plain).padding(.horizontal, 9).frame(height: 28).background(Theme.raised.ui, in: RoundedRectangle(cornerRadius: 7)).onSubmit(keep).accessibilityLabel("Template name"); Button("Save", action: keep).buttonStyle(PillButton()).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.font(.system(size: 12))
-            ForEach(model.saved) { t in HStack { Text(t.name).lineLimit(1); Spacer(); Button("Use") { model.use(t) }.controlSize(.small) }.font(.system(size: 12)).contextMenu { Button("Delete template") { model.delete(t) } } }
             Text("Wrong word? Select it in the script, right-click and choose Correct spelling.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -229,97 +277,87 @@ private struct TextTab: View {
     }
 }
 
-struct Swatches: View {
-    let title: String, hex: String, set: (String) -> Void
-    var body: some View {
-        HStack(spacing: 7) {
-            ColorPicker("", selection: Binding(get: { let c = RGBA(hex); return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a) }, set: { c in
-                if let n = NSColor(c).usingColorSpace(.sRGB) { let h = RGBA.hex(n.redComponent, n.greenComponent, n.blueComponent, n.alphaComponent); if h != hex { set(h) } }
-            })).labelsHidden().accessibilityLabel(title)
-            Text(title).font(.system(size: 12)).foregroundStyle(Theme.second.ui)
-        }
-    }
-}
-
 private struct EffectsTab: View {
     @ObservedObject var model: AppModel
     @ObservedObject var thumbs: ThumbStore
     /// Follows the playhead only while paused; repainting eight pictures during playback would waste power.
     @ObservedObject var clock: PlayClock
+    let query: String
     private var look: Look? { model.cut.flatMap { c in let t = model.targets; return c.segments.first { t.contains($0.id) }?.look ?? c.items.first { t.contains($0.id) && !$0.isSound }?.look } }
-    private var arrive: Transition? { model.cut.flatMap { c in let t = model.targets; return c.segments.first { t.contains($0.id) }?.transition } }
-    private var frame: CGImage? {
+    private var frame: (CGImage, String)? {
         guard let c = model.cut else { return nil }
         let t = model.targets
-        if let p = c.placed.first(where: { t.contains($0.segment.id) }) { return thumbs.image(p.segment.source, at: p.segment.span.mid) }
-        if let i = c.items.first(where: { t.contains($0.id) }), let s = i.source { return thumbs.image(s, at: i.start) }
+        if let p = c.placed.first(where: { t.contains($0.segment.id) }) { return thumbs.image(p.segment.source, at: p.segment.span.mid).map { ($0, "\(p.segment.source) \(Int(p.segment.span.mid * 10))") } }
+        if let i = c.items.first(where: { t.contains($0.id) }), let s = i.source { return thumbs.image(s, at: i.start).map { ($0, "\(s) \(Int(i.start * 10))") } }
         return nil
     }
     var body: some View {
-        let l = look, f = frame, a = arrive
+        let l = look, f = frame
+        let filters = Filter.allCases.filter { finds(query, $0.name, "filter") }, effects = Effect.allCases.filter { finds(query, $0.title) }
         VStack(alignment: .leading, spacing: 14) {
             Text(model.selection.isEmpty ? "Applies to the clip under the playhead." : "Applies to \(model.selection.count == 1 ? "the selected clip" : "\(model.selection.count) selected clips").").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
-            Heading("Filters")
-            LazyVGrid(columns: pair, spacing: 12) {
-                ForEach(Filter.allCases, id: \.self) { x in
-                    Tile(title: x == .none ? "None" : x.rawValue.capitalized, on: l != nil && l?.filter == x && x != .none) { model.look("Filter") { $0.filter = x } } art: { picture(f) { $0.filter = x } }
+            if filters.isEmpty, effects.isEmpty { nothing(query) }
+            if !filters.isEmpty {
+                Heading("Filters")
+                LazyVGrid(columns: pair, spacing: 12) {
+                    ForEach(filters, id: \.self) { x in
+                        LiveTile(title: x.name, on: l != nil && l?.filter == x && x != .none, key: "f \(x) \(f?.1 ?? "")", go: { model.look("Filter") { $0.filter = x } }) { _ in f.flatMap { var l = Look(); l.filter = x; return Swatch.image($0.0, l) } }
+                    }
                 }
             }
-            Heading("Effects").padding(.top, 6)
-            LazyVGrid(columns: pair, spacing: 12) {
-                ForEach(Effect.allCases, id: \.self) { e in
-                    let on = (l?[e] ?? 0) > 0
-                    Tile(title: e.title, on: on, help: on ? "Remove. Set its strength in Adjust." : "Add") { model.look(on ? "Remove \(e.title.lowercased())" : e.title) { $0[e] = on ? 0 : e == .rounded ? 0.15 : 0.6; if e == .blurredBackdrop, !on, $0[.scale] == 1 { $0[.scale] = 0.8 } }; if !on { model.side = .adjust } } art: { art(e, f) }
+            if !effects.isEmpty {
+                Heading("Effects").padding(.top, 6)
+                LazyVGrid(columns: pair, spacing: 12) {
+                    ForEach(effects, id: \.self) { e in
+                        let on = (l?[e] ?? 0) > 0
+                        LiveTile(title: e.title, on: on, help: on ? "Remove. Set its strength in Adjust." : "Add", key: "e \(e) \(f?.1 ?? "")", go: {
+                            model.look(on ? "Remove \(e.title.lowercased())" : e.title) { $0[e] = on ? 0 : e == .rounded ? 0.15 : 0.6; if e == .blurredBackdrop, !on, $0[.scale] == 1 { $0[.scale] = 0.8 } }; if !on { model.side = .adjust }
+                        }) { t in f.flatMap { Swatch.effect($0.0, e, at: t) } }
+                    }
                 }
             }
-            Heading("Transitions into this clip").padding(.top, 6)
-            LazyVGrid(columns: pair, spacing: 12) {
-                Tile(title: "None", on: false) { model.transition(nil) } art: { Image(systemName: "nosign").foregroundStyle(Theme.faint.ui) }
-                ForEach(Transition.Kind.allCases, id: \.self) { k in Tile(title: k.title, on: a?.kind == k) { model.transition(k, seconds: a?.duration ?? 0.5) } art: { TransitionArt(k: k) } }
-            }
-            if let a { SliderRow(title: "Length", value: a.duration, range: 0.1...2, neutral: 0.5, text: { String(format: "%.1f s", $0) }, set: { v in let ids = model.targets; model.live("Transition length") { c in for i in c.segments.indices where ids.contains(c.segments[i].id) { c.segments[i].transition?.duration = v } } }, done: model.endLive); Button("Use on every join") { model.transition(a.kind, seconds: a.duration, everywhere: true) }.buttonStyle(PillButton()) }
+            if query.isEmpty {
             Heading("Hide jump cuts").padding(.top, 6)
             HStack { Button("Add zooms") { model.punchIn(1.12) }.buttonStyle(PillButton()); Button("Remove") { model.punchIn(1) }.buttonStyle(PillButton()) }
             Text("Zooms in slightly on every other clip of the same shot.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-    @ViewBuilder private func picture(_ f: CGImage?, _ s: (inout Look) -> Void) -> some View {
-        if let f, let i = { var l = Look(); s(&l); return Swatch.image(f, l) }() { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(Theme.faint.ui) }
-    }
-    @ViewBuilder private func art(_ e: Effect, _ f: CGImage?) -> some View {
-        switch e {
-        case .greenScreen: ZStack { Color(nsColor: NSColor(hex: 0x2FA84F)); Image(systemName: "person.fill").font(.system(size: 26)).foregroundStyle(.white) }
-        case .rounded: RoundedRectangle(cornerRadius: 9).fill(Theme.clipTop.ui).padding(9)
-        case .blurredBackdrop: ZStack { picture(f) { $0[.blur] = 1 }; if let f { Image(decorative: f, scale: 1).resizable().scaledToFit().padding(9) } }
-        default: picture(f) { $0[e] = 0.6 }
+            }
         }
     }
 }
 
-private struct TransitionArt: View {
-    let k: Transition.Kind
+private struct TransitionsTab: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var thumbs: ThumbStore
+    @ObservedObject var clock: PlayClock
+    let query: String
+    private var arrive: Transition? { model.cut.flatMap { c in let t = model.targets; return c.segments.first { t.contains($0.id) }?.transition } }
+    /// The end of the clip before and the start of this one, which is what the person will see.
+    private var sides: (CGImage, CGImage, String)? {
+        guard let c = model.cut else { return nil }
+        let t = model.targets, all = c.placed, here = all.firstIndex { t.contains($0.segment.id) } ?? 0, i = max(here, min(1, all.count - 1))
+        guard all.indices.contains(i) else { return nil }
+        let b = all[i].segment, a = i > 0 ? all[i - 1].segment : b, u = i > 0 ? a.span.end - 0.15 : b.span.end, v = b.span.start + 0.15
+        guard let x = thumbs.image(a.source, at: u), let y = thumbs.image(b.source, at: v) else { return nil }
+        return (x, y, "\(a.source) \(Int(u * 10)) \(b.source) \(Int(v * 10))")
+    }
     var body: some View {
-        Canvas { g, s in
-            let r = CGRect(origin: .zero, size: s), a = GraphicsContext.Shading.color(Theme.clip.ui), b = GraphicsContext.Shading.color(Theme.wave.ui)
-            g.fill(Path(r), with: a)
-            switch k {
-            case .dissolve: g.fill(Path(r), with: .linearGradient(Gradient(colors: [Theme.clip.ui, Theme.wave.ui]), startPoint: .zero, endPoint: CGPoint(x: s.width, y: 0)))
-            case .black: g.fill(Path(r), with: .linearGradient(Gradient(colors: [Theme.clip.ui, .black, Theme.wave.ui]), startPoint: .zero, endPoint: CGPoint(x: s.width, y: 0)))
-            case .slide: g.fill(Path(CGRect(x: s.width * 0.55, y: 0, width: s.width, height: s.height)), with: b); arrow(g, s, 0.72)
-            case .push: g.fill(Path(CGRect(x: s.width * 0.5, y: 0, width: s.width, height: s.height)), with: b); arrow(g, s, 0.7); arrow(g, s, 0.2)
-            case .wipe: g.fill(Path(CGRect(x: 0, y: 0, width: s.width * 0.45, height: s.height)), with: b)
-            case .flip:
-                func leaf(_ x: Double, _ w: Double, _ d: Double) -> Path { Path { p in p.move(to: CGPoint(x: x, y: s.height * 0.12)); p.addLine(to: CGPoint(x: x + w, y: s.height * (0.12 + d))); p.addLine(to: CGPoint(x: x + w, y: s.height * (0.88 - d))); p.addLine(to: CGPoint(x: x, y: s.height * 0.88)); p.closeSubpath() } }
-                g.fill(Path(r), with: .color(.black)); g.fill(leaf(s.width * 0.34, s.width * 0.32, 0.14), with: b)
-            case .cube:
-                func side(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint) -> Path { Path { p in p.move(to: a); p.addLine(to: b); p.addLine(to: c); p.addLine(to: d); p.closeSubpath() } }
-                let w = s.width, h = s.height; g.fill(Path(r), with: .color(.black))
-                g.fill(side(CGPoint(x: w * 0.12, y: h * 0.24), CGPoint(x: w * 0.5, y: h * 0.08), CGPoint(x: w * 0.5, y: h * 0.92), CGPoint(x: w * 0.12, y: h * 0.76)), with: a); g.fill(side(CGPoint(x: w * 0.5, y: h * 0.08), CGPoint(x: w * 0.88, y: h * 0.24), CGPoint(x: w * 0.88, y: h * 0.76), CGPoint(x: w * 0.5, y: h * 0.92)), with: b)
-            case .zoom: g.fill(Path(roundedRect: r.insetBy(dx: s.width * 0.24, dy: s.height * 0.24), cornerRadius: 3), with: b)
+        let s = sides, a = arrive, found = Transition.Kind.allCases.filter { finds(query, $0.title) }
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Goes on the join before \(model.selection.isEmpty ? "the clip under the playhead" : "the selected clip"). Point at one to see it.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+            if let a {
+                VStack(alignment: .leading, spacing: 8) {
+                    SliderRow(title: "Length", value: a.duration, range: 0.1...2, neutral: 0.5, text: { String(format: "%.1f s", $0) }, set: { v in let ids = model.targets; model.live("Transition length") { c in for i in c.segments.indices where ids.contains(c.segments[i].id) { c.segments[i].transition?.duration = v } } }, done: model.endLive)
+                    HStack { Button("Use on every join") { model.transition(a.kind, seconds: a.duration, everywhere: true) }.buttonStyle(PillButton()); Button("Remove") { model.transition(nil) }.buttonStyle(PillButton()) }
+                }
+            }
+            if found.isEmpty { nothing(query) }
+            LazyVGrid(columns: pair, spacing: 12) {
+                ForEach(found, id: \.self) { k in
+                    LiveTile(title: k.title, on: a?.kind == k, key: "t \(k) \(s?.2 ?? "")", rest: [.black, .flip].contains(k) ? 0.28 : 0.5, go: { model.transition(k, seconds: a?.duration ?? 0.5) }) { t in s.flatMap { Swatch.transition(k, $0.0, $0.1, t) } }
+                }
             }
         }
     }
-    private func arrow(_ g: GraphicsContext, _ s: CGSize, _ x: Double) { g.stroke(Path { p in let c = CGPoint(x: s.width * x, y: s.height / 2); p.move(to: CGPoint(x: c.x + 5, y: c.y - 5)); p.addLine(to: c); p.addLine(to: CGPoint(x: c.x + 5, y: c.y + 5)) }, with: .color(Theme.base.ui), lineWidth: 2) }
 }
 
 private struct AudioTab: View {

@@ -72,7 +72,7 @@ extension DevTools {
         m.selection = Set(start.segments.map(\.id)); m.evenOut(); say(m.cut!.segments.contains { $0.volumeDB != 0 }, "even out level sets volumes"); await back()
 
         // Captions
-        m.selection = []; m.side = .captions; m.edit("Captions") { $0.captions.on = true }; await ready()
+        m.selection = []; m.browser = .captions; m.edit("Captions") { $0.captions.on = true }; await ready()
         let lines = m.captionLines; if lines.count > 2 {
             m.setCaption(lines[0].id, "Typed by hand"); say(m.captionLines.first?.text == "Typed by hand" && m.captionLines.count == lines.count, "a caption can be retyped"); m.seek(lines[0].start + 0.1); await ready(); await shot("17-captions")
             m.captions("Split") { $0.split(m.captionLines[1].id) }; say(m.captionLines.count == lines.count + (lines[1].text.contains(" ") ? 1 : 0), "split")
@@ -94,6 +94,6 @@ extension DevTools {
             say(abs(d - 2) < 0.1 && abs(r - 24) < 0.5 && size <= 1_000_000, String(format: "exports a range at 24 fps under 1 MB (%.2f s, %.1f fps, %d KB)", d, r, size / 1000))
         } catch { say(false, "export: \(error.localizedDescription)") }
         m.exportProgress = nil; try? FileManager.default.removeItem(at: out)
-        m.snapping = true; m.side = .script; m.selection = []; await back(); say(m.cut == start, "the cut is as it was")
+        m.snapping = true; m.browser = .script; m.selection = []; await back(); say(m.cut == start, "the cut is as it was")
     }
 }

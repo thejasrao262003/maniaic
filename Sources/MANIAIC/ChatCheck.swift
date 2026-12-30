@@ -59,7 +59,7 @@ extension DevTools {
         chat.send("does it work again?"); await answered(); say(chat.messages.last?.failed == false, "and the next message works")
         for _ in 0..<60 { if m.fileURL != nil { break }; await wait(100) }
         await wait(400); let said = chat.messages.map(\.text), u = m.fileURL; chat.open(u); say(u != nil && chat.messages.map(\.text) == said && said.count == 12, "the conversation is kept with the project (\(chat.messages.count) of \(said.count))")
-        m.side = .script; await wait(300); m.side = .chat; await wait(300); chat.insert.post(name: Chat.fill, object: "half a thought"); m.side = .script; await wait(300); m.side = .chat; await wait(400); say(box()?.string == "half a thought", "what's half written stays when the panel changes"); chat.insert.post(name: Chat.fill, object: "")
+        m.browser = .script; await wait(300); m.side = .chat; await wait(300); chat.insert.post(name: Chat.fill, object: "half a thought"); m.browser = .script; await wait(300); m.side = .chat; await wait(400); say(box()?.string == "half a thought", "what's half written stays when the panel changes"); chat.insert.post(name: Chat.fill, object: "")
         chat.startOver(); await wait(300); say(chat.messages.isEmpty, "a new chat is empty"); while m.undoStack.count > depth { m.undo() }; await ready()
     }
 }

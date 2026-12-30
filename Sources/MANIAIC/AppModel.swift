@@ -31,8 +31,13 @@ import ManiaicCore
     @Published var showRecorder = false
     @Published var correcting: Correction?
     @Published var changedOutside = false
-    @Published var browser = Browser.media
-    @Published var side = Side.script
+    @Published var browser = Browser.media { didSet { showBrowser = true } }
+    /// Off when the panel beside the icons is folded away.
+    @Published var showBrowser = true
+    @Published var side = Side.adjust
+    /// How much closer than the whole frame the preview is, and which way it's moved, in points.
+    @Published var viewZoom = 1.0 { didSet { if viewZoom <= 1 { viewShift = .zero } } }
+    @Published var viewShift = CGSize.zero
     @Published var bottom = Bottom.timeline
     @Published var snapping = true
     @Published var dirty = false
@@ -88,8 +93,11 @@ import ManiaicCore
     /// What undo brings back. Cuts, and clips for spelling fixes and voice cleanup.
     struct Snap { var cuts: [Cut]; var clips: [SourceClip] }
     struct Correction: Identifiable { let id = UUID(); let clip: UUID; let words: Range<Int>; var text: String }
-    enum Browser: String, CaseIterable { case media = "Media", text = "Text", effects = "Effects", audio = "Audio" }
-    enum Side: String, CaseIterable { case script = "Script", captions = "Captions", adjust = "Adjust", chat = "Chat" }
+    /// The strip down the left side.
+    enum Browser: String, CaseIterable { case script = "Script", media = "Media", captions = "Captions", text = "Text", effects = "Effects", transitions = "Transitions", audio = "Audio"
+        var icon: String { switch self { case .script: "text.quote"; case .media: "photo.on.rectangle"; case .captions: "captions.bubble"; case .text: "textformat"; case .effects: "sparkles"; case .transitions: "rectangle.righthalf.inset.filled.arrow.right"; case .audio: "music.note" } }
+    }
+    enum Side: String, CaseIterable { case adjust = "Adjust", chat = "Chat" }
     enum Bottom: String, CaseIterable { case timeline = "Timeline", mixer = "Mixer" }
     enum Template: String, CaseIterable, Identifiable {
         case talking, vertical, square, tutorial, interview, podcast, montage, blank
@@ -805,7 +813,8 @@ import ManiaicCore
         pass = nil; showCameras = false; trail = []; plugWindow?.close(); closeSource(); markIn = nil; markOut = nil; bigPicture = false; pickingColour = false; backTimer?.invalidate(); backTimer = nil; pace = 0
         project = p; fileURL = url; diskStamp = url.flatMap(stamp); untouched = p.clips.isEmpty; undoStack = []; redoStack = []; selection = []; plans = [:]; banner = nil; live = nil; changedOutside = false
         cutID = p.cuts.first { $0.kind == .story }?.id ?? p.cuts.first?.id
-        sentences = Script.sentences(p.clips); clock.time = 0; zoom = 0; rev += 1
+        sentences = Script.sentences(p.clips); clock.time = 0; zoom = 0; viewZoom = 1; rev += 1
+        browser = sentences.isEmpty ? .media : .script
         p.clips.filter { !isMissing($0) }.forEach(thumbs.load)
         dirty = false; chat.open(url); hits = nil; ideas = nil; kit = nil; trackBox = nil; preparing = false; proxyTask?.cancel(); proxyTask = nil; rebuild(); makeProxies()
     }
