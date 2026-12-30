@@ -16,6 +16,7 @@ Tell it what to change. Draw it. Or grab the timeline and drive.
 [![MCP tools](https://img.shields.io/badge/MCP-70_tools-8A63D2)](#-let-claude-drive-the-whole-app)
 
 [**Download**](https://github.com/thejasrao262003/maniaic/releases/latest) ·
+[**Website**](https://maniaic.vercel.app) ·
 [**Watch the trailer**](docs/trailer.mp4) ·
 [Features](docs/FEATURES.md) ·
 [Shortcuts](docs/SHORTCUTS.md) ·
