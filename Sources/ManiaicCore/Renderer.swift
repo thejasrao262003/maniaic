@@ -193,7 +193,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         o = colour(o) { look.value($0, at: t) }
         if let l = look.lut { o = Grading.lut(o, l) }
         if let g = look.grade { o = Grading.grade(o, g) }
-        o = filter(o, look.filter)
+        o = look.filter.on(o, look.filterAmount ?? 1)
         if let p = look.pick { o = Grading.pick(o, p) }
         return effects(o, look, at: t)
     }
@@ -325,42 +325,9 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorControls", parameters: ["inputContrast": contrast, "inputSaturation": saturation, "inputBrightness": brightness]).applyingFilter("CISRGBToneCurveToLinear")
     }
 
-    static func filter(_ i: CIImage, _ f: Filter) -> CIImage {
-        switch f {
-        case .none: i
-        case .mono: i.applyingFilter("CIPhotoEffectMono")
-        case .noir: i.applyingFilter("CIPhotoEffectNoir")
-        case .faded: i.applyingFilter("CIPhotoEffectFade")
-        case .warm: i.applyingFilter("CIPhotoEffectTransfer")
-        case .cool: i.applyingFilter("CIPhotoEffectProcess")
-        case .film: i.applyingFilter("CIPhotoEffectInstant")
-        case .vivid: basic(i.applyingFilter("CIVibrance", parameters: ["inputAmount": 0.7]), contrast: 1.08)
-        }
-    }
-
     static func effects(_ i: CIImage, _ l: Look, at t: Double) -> CIImage {
-        var o = i; let r = i.extent, h = r.height
-        for (e, a) in l.effects.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            switch e {
-            case .vignette: o = o.applyingFilter("CIVignetteEffect", parameters: ["inputCenter": CIVector(x: r.midX, y: r.midY), "inputRadius": h * (1.1 - 0.5 * a), "inputIntensity": a, "inputFalloff": 0.5])
-            case .glow: o = o.clampedToExtent().applyingFilter("CIBloom", parameters: ["inputRadius": h * 0.02, "inputIntensity": a])
-            case .grain:
-                let f = Double(Int(t * 24) % 97)
-                let n = CIFilter.randomGenerator().outputImage!.transformed(by: CGAffineTransform(scaleX: max(1, h / 720), y: max(1, h / 720))).transformed(by: CGAffineTransform(translationX: -f * 13, y: -f * 29)).cropped(to: r)
-                    .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 1, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 1, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 1, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0.22 * a)])
-                o = n.applyingFilter("CISoftLightBlendMode", parameters: ["inputBackgroundImage": o])
-            case .pixelate: o = o.clampedToExtent().applyingFilter("CIPixellate", parameters: ["inputScale": max(2, h * 0.05 * a), "inputCenter": CIVector(x: r.midX, y: r.midY)])
-            case .comic: o = mix(o, o.applyingFilter("CIComicEffect"), a)
-            case .halftone: o = mix(o, o.applyingFilter("CICMYKHalftone", parameters: ["inputWidth": max(3, h / 160), "inputCenter": CIVector(x: r.midX, y: r.midY)]), a)
-            case .greenScreen: o = keyed(o, a)
-            case .snow, .rain, .confetti, .sparks, .dust: o = Particles.over(o, e, a, at: t)
-            case .rounded, .blurredBackdrop: break
-            }
-            o = o.cropped(to: r)
-        }
-        return o
+        l.effects.sorted { $0.key.rawValue < $1.key.rawValue }.reduce(i) { Effects.draw($1.key, $0, $1.value, at: t).cropped(to: i.extent) }
     }
-    private static func mix(_ a: CIImage, _ b: CIImage, _ k: Double) -> CIImage { k > 0.99 ? b : opacity(b, k).composited(over: a) }
 
     static func rounded(_ i: CIImage, _ a: Double) -> CIImage {
         let r = i.extent, m = CIFilter.roundedRectangleGenerator()
@@ -453,7 +420,7 @@ public enum Swatch {
 
     /// An effect on a still, some way through a short run of it.
     public static func effect(_ i: CGImage, _ e: Effect, at t: Double) -> CGImage? {
-        let r = CGRect(x: 0, y: 0, width: i.width, height: i.height); var o = CIImage(cgImage: i), l = Look(); l[e] = e == .rounded ? 0.3 : 0.7
+        let r = CGRect(x: 0, y: 0, width: i.width, height: i.height); var o = CIImage(cgImage: i), l = Look(); l[e] = e == .rounded ? 0.3 : max(0.7, e.usual)
         if e == .blurredBackdrop {
             let small = o.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: 0.72, y: 0.72).translatedBy(x: -r.midX, y: -r.midY))
             o = small.composited(over: Renderer.basic(o.clampedToExtent().applyingGaussianBlur(sigma: r.height * 0.05).cropped(to: r), brightness: -0.1))

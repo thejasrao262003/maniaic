@@ -198,7 +198,7 @@ enum Crossing {
         return i.applyingFilter("CIColorMatrix", parameters: ["inputRVector": v, "inputGVector": v, "inputBVector": v, "inputBiasVector": CIVector(x: b, y: b, z: b, w: 0)]).applyingFilter("CIColorClamp").cropped(to: r)
     }
     /// Red and blue pulled apart.
-    private static func split(_ i: CIImage, _ s: Double, _ r: CGRect) -> CIImage {
+    static func split(_ i: CIImage, _ s: Double, _ r: CGRect) -> CIImage {
         func only(_ x: Double, _ y: Double, _ z: Double) -> CIImage { i.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: x, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: y, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: z, w: 0)]) }
         func at(_ j: CIImage, _ d: Double) -> CIImage { j.clampedToExtent().transformed(by: CGAffineTransform(translationX: d, y: 0)).cropped(to: r) }
         let g = only(0, 1, 0), red = at(only(1, 0, 0), s), blue = at(only(0, 0, 1), -s)
@@ -216,8 +216,7 @@ enum Crossing {
         case .circle: g.fillEllipse(in: CGRect(x: c.x - far * e, y: c.y - far * e, width: far * e * 2, height: far * e * 2))
         case .diamond: let s = (W + H) / 2 * e; g.move(to: CGPoint(x: c.x, y: c.y + s)); g.addLine(to: CGPoint(x: c.x + s, y: c.y)); g.addLine(to: CGPoint(x: c.x, y: c.y - s)); g.addLine(to: CGPoint(x: c.x - s, y: c.y)); g.fillPath()
         case .heart:
-            let s = far * 1.9 * e, p = CGMutablePath(); p.move(to: CGPoint(x: 0, y: -0.95)); p.addCurve(to: CGPoint(x: -1, y: 0.35), control1: CGPoint(x: -0.45, y: -0.55), control2: CGPoint(x: -1, y: -0.2)); p.addCurve(to: CGPoint(x: 0, y: 0.5), control1: CGPoint(x: -1, y: 1), control2: CGPoint(x: -0.2, y: 1))
-            p.addCurve(to: CGPoint(x: 1, y: 0.35), control1: CGPoint(x: 0.2, y: 1), control2: CGPoint(x: 1, y: 1)); p.addCurve(to: CGPoint(x: 0, y: -0.95), control1: CGPoint(x: 1, y: -0.2), control2: CGPoint(x: 0.45, y: -0.55)); g.translateBy(x: c.x, y: c.y); g.scaleBy(x: max(s, 0.01), y: max(s, 0.01)); g.addPath(p); g.fillPath()
+            let s = far * 1.9 * e; g.translateBy(x: c.x, y: c.y); g.scaleBy(x: max(s, 0.01), y: max(s, 0.01)); g.addPath(Particles.heart); g.fillPath()
         case .star:
             let s = far * 2.75 * e; for j in 0..<10 { let a = Double(j) * .pi / 5 + .pi / 2 + e * 0.7, q = j % 2 == 0 ? s : s * 0.42, p = CGPoint(x: c.x + cos(a) * q, y: c.y + sin(a) * q); if j == 0 { g.move(to: p) } else { g.addLine(to: p) } }; g.fillPath()
         case .clock: g.move(to: c); g.addArc(center: c, radius: far * 1.1, startAngle: .pi / 2, endAngle: .pi / 2 - e * 2 * .pi, clockwise: true); g.fillPath()
@@ -233,13 +232,16 @@ enum Crossing {
     private static let cloud: CIImage = {
         let w = 480, h = 480; var v = [UInt8](repeating: 0, count: w * h), f = [Double](repeating: 0, count: w * h), dice = Dice(9); var low = 9.0, high = -9.0
         for (cells, weight) in [(4, 1.0), (8, 0.55), (17, 0.26), (36, 0.1), (80, 0.035)] {
-            let g = (0...(cells + 1) * (cells + 1)).map { _ in dice.unit() }
+            let g = (0..<cells * cells).map { _ in dice.unit() }   // wraps round, so it can be tiled
             for y in 0..<h { let fy = Double(y) / Double(h) * Double(cells), iy = Int(fy), ty = fy - Double(iy), sy = ty * ty * (3 - 2 * ty)
-                for x in 0..<w { let fx = Double(x) / Double(w) * Double(cells), ix = Int(fx), tx = fx - Double(ix), sx = tx * tx * (3 - 2 * tx), q = iy * (cells + 1) + ix
-                    f[y * w + x] += weight * ((g[q] * (1 - sx) + g[q + 1] * sx) * (1 - sy) + (g[q + cells + 1] * (1 - sx) + g[q + cells + 2] * sx) * sy) } }
+                for x in 0..<w { let fx = Double(x) / Double(w) * Double(cells), ix = Int(fx), tx = fx - Double(ix), sx = tx * tx * (3 - 2 * tx), a = iy * cells, b = (iy + 1) % cells * cells, c = (ix + 1) % cells
+                    f[y * w + x] += weight * ((g[a + ix] * (1 - sx) + g[a + c] * sx) * (1 - sy) + (g[b + ix] * (1 - sx) + g[b + c] * sx) * sy) } }
         }
         for x in f { low = min(low, x); high = max(high, x) }; for i in f.indices { v[i] = UInt8(255 * (f[i] - low) / (high - low)) }
         let p = CGDataProvider(data: Data(v) as CFData)!; return CIImage(cgImage: CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: grey, bitmapInfo: CGBitmapInfo(rawValue: 0), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!, options: [.colorSpace: NSNull()])
     }()
-    private static func clouds(_ r: CGRect) -> CIImage { let s = max(r.width, r.height) / 480; return cloud.transformed(by: CGAffineTransform(scaleX: s, y: s)).transformed(by: CGAffineTransform(translationX: r.midX - 240 * s, y: r.midY - 240 * s)).cropped(to: r) }
+    private static let tiled = cloud.applyingFilter("CIAffineTile", parameters: ["inputTransform": NSAffineTransform()])
+    static func clouds(_ r: CGRect) -> CIImage { clouds(r, dx: 0, dy: 0) }
+    /// Clouds that have drifted, by shares of the picture's longer side.
+    static func clouds(_ r: CGRect, dx: Double, dy: Double, zoom: Double = 1) -> CIImage { let s = max(r.width, r.height) / 480 * zoom, side = 480 * s; return tiled.transformed(by: CGAffineTransform(translationX: r.midX - side / 2 + dx.truncatingRemainder(dividingBy: 1) * side, y: r.midY - side / 2 + dy.truncatingRemainder(dividingBy: 1) * side).scaledBy(x: s, y: s)).cropped(to: r) }
 }

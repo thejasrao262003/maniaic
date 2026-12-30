@@ -68,8 +68,27 @@ enum Particles {
         draw(e, a, t, Double(w), Double(h), g)
         guard let img = g.makeImage() else { return i }
         let layer = CIImage(cgImage: img).transformed(by: CGAffineTransform(scaleX: r.width / Double(w), y: r.height / Double(h))).transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
-        if e == .sparks || e == .dust { return layer.applyingFilter("CIScreenBlendMode", parameters: ["inputBackgroundImage": i]).cropped(to: r) }
+        if [.sparks, .dust, .fireflies, .stars].contains(e) { return layer.applyingFilter("CIScreenBlendMode", parameters: ["inputBackgroundImage": i]).cropped(to: r) }
         return layer.composited(over: i).cropped(to: r)
+    }
+
+    /// Two across, centred on nothing.
+    static let heart: CGPath = {
+        let p = CGMutablePath(); p.move(to: CGPoint(x: 0, y: -0.95)); p.addCurve(to: CGPoint(x: -1, y: 0.35), control1: CGPoint(x: -0.45, y: -0.55), control2: CGPoint(x: -1, y: -0.2)); p.addCurve(to: CGPoint(x: 0, y: 0.5), control1: CGPoint(x: -1, y: 1), control2: CGPoint(x: -0.2, y: 1))
+        p.addCurve(to: CGPoint(x: 1, y: 0.35), control1: CGPoint(x: 0.2, y: 1), control2: CGPoint(x: 1, y: 1)); p.addCurve(to: CGPoint(x: 0, y: -0.95), control1: CGPoint(x: 1, y: -0.2), control2: CGPoint(x: 0.45, y: -0.55)); return p
+    }()
+    private static func canvas(_ r: CGRect, _ w: Int, _ h: Int, _ paint: (CGContext) -> Void) -> CIImage {
+        guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .empty() }
+        paint(g); guard let i = g.makeImage() else { return .empty() }
+        return CIImage(cgImage: i).transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY).scaledBy(x: r.width / Double(w), y: r.height / Double(h)))
+    }
+    /// Lines and specks of worn film, different on every frame of it.
+    static func scratches(_ r: CGRect, _ a: Double, _ f: Int) -> CIImage {
+        let k = min(1, 720 / min(r.width, r.height)), w = Int(r.width * k), h = Int(r.height * k)
+        return canvas(r, w, h) { g in
+            for n in 0..<4 where random(n, f / 5) < 0.5 * a + 0.1 { let x = (random(n, f / 23 + 7) + 0.002 * random(n, f)) * Double(w), v = random(n, 3) < 0.6 ? 1.0 : 0; g.setFillColor(red: v, green: v, blue: v, alpha: 0.35 * a); g.fill(CGRect(x: x, y: 0, width: 1 + random(n, 9), height: Double(h))) }
+            for n in 0..<Int(16 * a) { let d = Double(h) * (0.002 + 0.012 * pow(random(n, f + 400), 4)), v = random(n, f + 500) < 0.6 ? 0.03 : 0.95; g.setFillColor(red: v, green: v, blue: v, alpha: 0.75); g.fillEllipse(in: CGRect(x: random(n, f + 600) * Double(w), y: random(n, f + 700) * Double(h), width: d, height: d * (0.6 + random(n, f + 800)))) }
+        }
     }
 
     private static func draw(_ e: Effect, _ a: Double, _ t: Double, _ w: Double, _ h: Double, _ g: CGContext) {
@@ -111,6 +130,35 @@ enum Particles {
                 let near = random(n, 1), x = part(random(n, 2) + t * 0.012 * (random(n, 3) - 0.5) + 0.02 * sin(t * 0.4 + 6 * random(n, 4))) * w, y = part(random(n, 5) + t * 0.01 * (random(n, 6) - 0.3)) * h
                 let d = s * (0.003 + 0.022 * near * near), o = (0.1 + 0.28 * (1 - near)) * (0.6 + 0.4 * sin(t * (0.6 + random(n, 7)) + 6 * random(n, 8)))
                 color(1, 0.95, 0.85, o * 0.35); dot(x, y, d * 1.7); color(1, 0.95, 0.85, o); dot(x, y, d)
+            }
+        case .bubbles:
+            for n in 0..<Int(60 * a * wide) {
+                let near = random(n, 1), rise = 0.05 + 0.09 * near, y = (part(random(n, 2) + t * rise) * 1.2 - 0.1) * h, x = (random(n, 3) + 0.025 * sin(t * (0.8 + random(n, 4)) + 6 * random(n, 5))) * w, d = s * (0.012 + 0.06 * near * near)
+                g.setStrokeColor(red: 0.9, green: 0.97, blue: 1, alpha: 0.5); g.setLineWidth(max(1, d * 0.035)); color(0.75, 0.9, 1, 0.09); dot(x, y, d); g.strokeEllipse(in: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d))
+                g.addArc(center: CGPoint(x: x, y: y), radius: d * 0.36, startAngle: 1.9, endAngle: 2.8, clockwise: false); g.setStrokeColor(red: 1, green: 1, blue: 1, alpha: 0.85); g.setLineWidth(max(1, d * 0.07)); g.strokePath()
+            }
+        case .hearts:
+            for n in 0..<Int(46 * a * wide) {
+                let near = random(n, 1), p = part(random(n, 2) + t * (0.09 + 0.1 * near)), y = (p * 1.2 - 0.1) * h, x = (random(n, 3) + 0.03 * sin(t * 1.4 + 6 * random(n, 4))) * w, d = s * (0.02 + 0.045 * near), red = 0.85 + 0.15 * random(n, 5)
+                g.saveGState(); g.translateBy(x: x, y: y); g.rotate(by: 0.3 * sin(t * 1.7 + 6 * random(n, 6))); g.scaleBy(x: d / 2, y: d / 2); g.addPath(heart); color(red, 0.16 + 0.3 * random(n, 7), 0.32 + 0.25 * random(n, 8), min(1, (1 - p) * 2.4) * 0.92); g.fillPath(); g.restoreGState()
+            }
+        case .stars:
+            for n in 0..<Int(90 * a * wide) {
+                let life = 1.1 + 1.6 * random(n, 1), p = part(random(n, 2) + t / life), round = Int(random(n, 2) + t / life), x = random(n, 3 + round % 60) * w, y = random(n, 70 + round % 60) * h, o = sin(p * .pi), d = s * (0.012 + 0.04 * pow(random(n, 5), 3)) * (0.5 + 0.5 * o)
+                g.saveGState(); g.translateBy(x: x, y: y); g.rotate(by: p * 0.6)
+                for k in 0..<8 { let a = Double(k) * .pi / 4, q = k % 2 == 0 ? d : d * 0.16, c = CGPoint(x: cos(a) * q, y: sin(a) * q); if k == 0 { g.move(to: c) } else { g.addLine(to: c) } }
+                color(1, 0.96, 0.82, o); g.fillPath(); color(1, 0.85, 0.5, o * 0.22); dot(0, 0, d * 1.1); g.restoreGState()
+            }
+        case .petals:
+            for n in 0..<Int(70 * a * wide) {
+                let near = random(n, 1), fall = 0.06 + 0.08 * near, gone = random(n, 2) + t * fall, y = (1.08 - part(gone) * 1.16) * h, x = (part(random(n, 3) + t * 0.03) * 1.1 - 0.05 + 0.05 * sin(t * (0.7 + random(n, 4)) + 6 * random(n, 5))) * w, d = s * (0.014 + 0.022 * near), face = 0.35 + 0.65 * abs(cos(t * (1 + random(n, 6)) + 6 * random(n, 7)))
+                g.saveGState(); g.translateBy(x: x, y: y); g.rotate(by: t * (0.5 + random(n, 8)) + 6 * random(n, 9)); g.scaleBy(x: d, y: d * face)
+                g.move(to: CGPoint(x: 0, y: -0.7)); g.addCurve(to: CGPoint(x: 0, y: 0.7), control1: CGPoint(x: 0.75, y: -0.35), control2: CGPoint(x: 0.6, y: 0.6)); g.addCurve(to: CGPoint(x: 0, y: -0.7), control1: CGPoint(x: -0.6, y: 0.6), control2: CGPoint(x: -0.75, y: -0.35)); color(1, 0.66 + 0.2 * random(n, 10), 0.76 + 0.14 * random(n, 11), 0.92); g.fillPath(); g.restoreGState()
+            }
+        case .fireflies:
+            for n in 0..<Int(60 * a * wide) {
+                let q = random(n, 1), x = (random(n, 2) + 0.06 * sin(t * (0.3 + 0.4 * random(n, 3)) + 6 * random(n, 4)) + 0.02 * sin(t * 1.3 + 6 * q)) * w, y = (random(n, 5) * 0.85 + 0.05 * sin(t * (0.4 + 0.3 * random(n, 6)) + 6 * random(n, 7))) * h, o = pow(max(0, sin(t * (0.8 + q) + 6 * random(n, 8))), 2), d = s * (0.006 + 0.008 * random(n, 9))
+                for (k, v) in [(9.0, 0.05), (5, 0.12), (2.4, 0.35)] { color(0.85, 1, 0.3, o * v); dot(x, y, d * k) }; color(1, 1, 0.75, o); dot(x, y, d)
             }
         default: break
         }

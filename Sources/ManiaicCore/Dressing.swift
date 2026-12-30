@@ -64,25 +64,14 @@ public enum Ease: String, Codable, CaseIterable, Sendable {
     func shape(_ f: Double) -> Double { switch self { case .smooth: f * f * (3 - 2 * f); case .linear: f; case .slowStart: f * f * f; case .slowEnd: 1 - pow(1 - f, 3); case .hold: 0 } }
 }
 
-public enum Filter: String, Codable, CaseIterable, Sendable { case none, mono, warm, cool, film, vivid, faded, noir
-    public var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-}
-/// Effects with one strength from 0 to 1.
-public enum Effect: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyRepresentable {
-    case vignette, glow, grain, pixelate, comic, halftone, greenScreen, rounded, blurredBackdrop
-    case snow, rain, confetti, sparks, dust
-    public static let particles: [Effect] = [.snow, .rain, .confetti, .sparks, .dust]
-    public var title: String {
-        switch self { case .greenScreen: "Green screen"; case .rounded: "Rounded corners"; case .blurredBackdrop: "Blurred backdrop"; case .pixelate: "Pixels"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-    }
-}
-
 public enum Fit: String, Codable, CaseIterable, Sendable { case auto, fit, fill }
 
 public struct Look: Codable, Hashable, Sendable {
     public private(set) var values: [Param: Double] = [:]
     public private(set) var keys: [Param: [Key]] = [:]
     public var filter = Filter.none
+    /// How much of the filter shows, 0 to 1. Nil is all of it.
+    public var filterAmount: Double?
     public private(set) var effects: [Effect: Double] = [:]
     public var mirrored = false
     public var fit = Fit.auto
@@ -163,7 +152,7 @@ public struct Look: Codable, Hashable, Sendable {
     /// Puts a part back to how it starts.
     public mutating func clear(_ r: Rest) {
         switch r {
-        case .colour: filter = .none; lut = nil; grade = nil; pick = nil; for p in Part.colour.params { values[p] = nil; keys[p] = nil }
+        case .colour: filter = .none; filterAmount = nil; lut = nil; grade = nil; pick = nil; for p in Part.colour.params { values[p] = nil; keys[p] = nil }
         case .effects: effects = [:]
         case .background: backdrop = nil
         case .mask: mask = nil
@@ -180,7 +169,7 @@ public struct Look: Codable, Hashable, Sendable {
     public mutating func take(_ parts: Set<Part>, from o: Look) {
         for p in parts.flatMap(\.params) { values[p] = o.values[p]; keys[p] = o.keys[p] }
         if let m = o.model, let mine = model { var n = parts.contains(.colour) ? m : mine; if parts.contains(.position) { n.spin = m.spin; n.lens = m.lens } else { n.spin = mine.spin; n.lens = mine.lens }; n.from = mine.from; model = n }
-        if parts.contains(.colour) { filter = o.filter; lut = o.lut; grade = o.grade; pick = o.pick; turn(.colour, on: o.isOn(.colour)) }
+        if parts.contains(.colour) { filter = o.filter; filterAmount = o.filterAmount; lut = o.lut; grade = o.grade; pick = o.pick; turn(.colour, on: o.isOn(.colour)) }
         if parts.contains(.position) { mirrored = o.mirrored; fit = o.fit }
         if parts.contains(.effects) { effects = o.effects; mask = o.mask; blend = o.blend; backdrop = o.backdrop; steady = o.steady; denoise = o.denoise; clean = o.clean; for r in [Rest.effects, .background, .mask] { turn(r, on: o.isOn(r)) } }
     }

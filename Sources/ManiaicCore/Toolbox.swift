@@ -31,7 +31,7 @@ public actor Toolbox {
         "light": s("Lighting", ModelLook.Light.allCases.map(\.rawValue)), "brightness": n("0 to 4, normally 1"), "light_turn": n("Moves the lights around it, degrees"),
         "finish": s("What it's made of; original keeps its own materials", ModelLook.Finish.allCases.map(\.rawValue)), "spin": n("Degrees it turns by itself every second, 0 to stop"), "shadow": b("Shadow on the ground"),
         "plays": b("Play its own animation, over and over"), "animation": s("Which of its animations, by name from get_project"), "pace": n("Animation speed, 1 is normal"), "lens": n("Perspective: 10 is nearly flat, 32 normal, 90 very strong")]).merging(["description": "3D models only. Turn and tip it with settings or keyframes."]) { a, _ in a }
-    private static let effects: [String: Any] = ["type": "object", "description": "Effects and strengths from 0 (off) to 1", "properties": Dictionary(uniqueKeysWithValues: Effect.allCases.map { ($0.rawValue, n($0.title)) }), "additionalProperties": false]
+    private static let effects: [String: Any] = ["type": "object", "description": "Effects and strengths from 0 (off) to 1", "properties": Dictionary(uniqueKeysWithValues: Effect.allCases.map { ($0.rawValue, n([$0.title, $0.words].filter { !$0.isEmpty }.joined(separator: ": "))) }), "additionalProperties": false]
     private static let keyframes = list(obj(["param": s("Setting to animate", Param.allCases.map(\.rawValue)), "time": n("Seconds from the start of the clip"), "value": n("Value at that time"), "ease": s("How it moves on to the next keyframe; smooth if left out", Ease.allCases.map(\.rawValue))], ["param", "time", "value"]), "Animate settings. Replaces earlier keyframes for the settings named.")
     private static let titleBits: [String: Any] = [
         "text": s("Words to show"), "style": s("Starting style", TitleText.Style.allCases.map(\.rawValue)), "font": s("Font name, such as Avenir Next Heavy"), "size": n("Letter size as a share of the frame's shorter side, e.g. 0.08"),
@@ -80,7 +80,7 @@ public actor Toolbox {
             t("duplicate", "Copy clips or items, placed right after the originals.", ["ids": list(["type": "string"], "Ids")], ["ids"]),
             t("set_clip", "Change how clips or items look, sound and move. Only what you give changes. Use ids [\"all\"] for every main clip.", finish.merging([
                 "ids": list(["type": "string"], "Ids"), "speed": n("1 is normal, 2 twice as fast"), "reversed": b("Play backwards (main clips)"), "volume_db": n("-60 to 24, 0 is unchanged"), "muted": b("Silence a main clip"),
-                "settings": settings, "effects": effects, "filter": s("Colour filter", Filter.allCases.map(\.rawValue)), "mirrored": b("Flip left to right"), "fit": s("How it fills the frame", Fit.allCases.map(\.rawValue)),
+                "settings": settings, "effects": effects, "filter": s("Colour filter", Filter.allCases.map(\.rawValue)), "filter_strength": n("How much of the filter shows, 0 to 1"), "mirrored": b("Flip left to right"), "fit": s("How it fills the frame", Fit.allCases.map(\.rawValue)),
                 "fade_in": n("Items: seconds"), "fade_out": n("Items: seconds"), "duck": b("Sound items: get quieter under speech"), "model": model, "keyframes": keyframes, "clear_keyframes": b("Remove all animation first")]) { a, _ in a }, ["ids"]),
             t("set_ramp", "Change a main clip's speed gradually. Give from and to, or middle to ease into a speed and back out.", ["id": s("Id"), "from": n("Speed at the start"), "to": n("Speed at the end"), "middle": n("Speed for the middle, 1 at both ends")], ["id"]),
             t("adjust_join", "Fine-tune a main clip without changing the cut's length. roll moves the join before it, slip shows another stretch of the same footage, slide moves it between its neighbours.", ["id": s("Id"), "how": s("Which", ["roll", "slip", "slide"]), "seconds": n("How far; positive is later")], ["id", "how", "seconds"]),
@@ -612,7 +612,7 @@ public actor Toolbox {
         func dress(_ l: inout Look) throws {
             for (k, v) in a.d["settings"] as? [String: Any] ?? [:] { guard let q = Param(rawValue: k), let x = (v as? NSNumber)?.doubleValue else { throw ManiaicError("There's no setting “\(k)”.") }; l.clearKeys(q); l[q] = x }
             for (k, v) in a.d["effects"] as? [String: Any] ?? [:] { guard let e = Effect(rawValue: k), let x = (v as? NSNumber)?.doubleValue else { throw ManiaicError("There's no effect “\(k)”.") }; l[e] = x }
-            if let v = try a.pick("filter", Filter.self) { l.filter = v }; if let v = try a.pick("fit", Fit.self) { l.fit = v }; if let v = a.flag("mirrored") { l.mirrored = v }
+            if let v = try a.pick("filter", Filter.self) { l.filter = v; l.filterAmount = nil }; if let v = a.num("filter_strength") { l.filterAmount = v > 0.995 ? nil : max(0, v) }; if let v = try a.pick("fit", Fit.self) { l.fit = v }; if let v = a.flag("mirrored") { l.mirrored = v }
             if let v = a.num("clean_noise") { l.clean = v <= 0 ? nil : min(max(v, 0.05), 1) }
             if let v = a.num("denoise") { l.denoise = v <= 0 ? nil : min(v, 1) }
             if let m = a.d["color_range"] as? [String: Any] {
@@ -701,7 +701,7 @@ public actor Toolbox {
     private func timeline(_ c: Cut, _ p: Project) -> String {
         func look(_ l: Look) -> String {
             var o = Param.allCases.filter { l[$0] != $0.neutral }.map { "\($0.rawValue) \(f(l[$0]))" }
-            if l.filter != .none { o.append("filter \(l.filter.rawValue)") }
+            if l.filter != .none { o.append("filter \(l.filter.rawValue)\(l.filterAmount.map { " at \(f($0))" } ?? "")") }
             o += l.effects.map { "\($0.key.rawValue) \(f($0.value))" }.sorted()
             o += l.keys.map { "\($0.key.rawValue) animated \($0.value.map { "\(f($0.time))s=\(f($0.value))" }.joined(separator: " "))" }.sorted()
             if l.mirrored { o.append("mirrored") }; if let v = l.lut { o.append("lut \(v.name) \(f(v.strength))") }; if l.grade != nil { o.append("graded") }; if let v = l.blend { o.append("blend \(v.rawValue)") }
