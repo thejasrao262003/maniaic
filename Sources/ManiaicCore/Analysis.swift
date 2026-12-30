@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Speech
 
@@ -102,7 +103,7 @@ public enum Analysis {
     }
 
     /// On-device speech to text with a time range for every word.
-    /// The recogniser that spells best is loose about time in unbroken speech, often by a tenth of a second or more. The one made for dictation is much closer, so its times are used where both heard the same word.
+    /// The recogniser that spells best is loose about time in unbroken speech, often by a tenth of a second or more. The one made for dictation is much closer, above all on slowed-down sound, so its times are used where both heard the same word.
     public static func transcribe(_ audio: URL, locale: Locale = Locale(identifier: "en_US"), exact: Bool = true, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [Word] {
         guard exact else { return try await spell(audio, locale: locale, progress: progress) }
         async let timed = try? time(audio, locale: locale)
@@ -115,14 +116,17 @@ public enum Analysis {
         guard let loc = await DictationTranscriber.supportedLocale(equivalentTo: locale) else { return [] }
         let t = DictationTranscriber(locale: loc, contentHints: [], transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
         if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
-        let file = try AVAudioFile(forReading: audio), analyzer = SpeechAnalyzer(modules: [t])
+        // At full speed it falls behind fast talkers, by up to a third of a second. At half speed it keeps up.
+        let slow = tempFile("wav"), k = 0.5; defer { try? FileManager.default.removeItem(at: slow) }
+        try slowed(audio, to: slow, by: k)
+        let file = try AVAudioFile(forReading: slow), analyzer = SpeechAnalyzer(modules: [t])
         let collect = Task {
             var words: [Word] = []
             for try await r in t.results {
                 for run in r.text.runs {
                     guard let x = run.audioTimeRange else { continue }
                     let s = String(r.text[run.range].characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if s.contains(where: { $0.isLetter || $0.isNumber }) { words.append(Word(s, x.start.seconds, x.end.seconds)) }
+                    if s.contains(where: { $0.isLetter || $0.isNumber }) { words.append(Word(s, x.start.seconds * k, x.end.seconds * k)) }
                 }
             }
             return words
@@ -132,6 +136,43 @@ public enum Analysis {
             else { await analyzer.cancelAndFinishNow() }
         } catch { collect.cancel(); throw error }
         return try await collect.value
+    }
+
+    /// Writes a slower copy of a mono 16 kHz file at the same pitch, by laying short overlapping pieces further apart, each moved a little so its waves line up with the one before.
+    /// The system's own slowing blurs where words start, enough to undo the point of it.
+    static func slowed(_ from: URL, to: URL, by k: Double) throws {
+        let file = try AVAudioFile(forReading: from, commonFormat: .pcmFormatFloat32, interleaved: false), format = file.processingFormat
+        let piece = 1024, half = piece / 2, reach = 256, edge = piece + reach, total = Int(file.length)
+        guard total > 0, let read = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(total)) else { throw ManiaicError("Could not read the sound.") }
+        try file.read(into: read)
+        var x = [Float](repeating: 0, count: edge); x += UnsafeBufferPointer(start: read.floatChannelData![0], count: Int(read.frameLength)); x += [Float](repeating: 0, count: edge * 2)
+        let out = try AVAudioFile(forWriting: to, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false], commonFormat: .pcmFormatFloat32, interleaved: false)
+        var window = [Float](repeating: 0, count: piece); for i in 0..<piece { window[i] = Float(0.5 - 0.5 * cos(2 * Double.pi * (Double(i) + 0.5) / Double(piece))) }
+        // Pieces are placed by their middles, so a sound's time in the copy is exactly its own time divided by k.
+        let shift = Double(half) * (1 - k), steps = Int(Double(total) / k) / half + 1, block = 2048
+        var tail = [Float](repeating: 0, count: half), at = 0, match = [Float](repeating: 0, count: reach * 2 + 1)
+        for first in stride(from: 0, to: steps, by: block) {
+            try Task.checkCancellation()
+            let n = min(block, steps - first); guard let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n * half)) else { return }
+            b.frameLength = AVAudioFrameCount(n * half); let o = b.floatChannelData![0]
+            for i in 0..<n {
+                let want = min(x.count - edge - reach, max(reach, edge + Int((Double((first + i) * half) * k - shift).rounded())))
+                if first + i == 0 { at = want } else {
+                    let next = min(at + half, x.count - half), low = want - reach
+                    x.withUnsafeBufferPointer { p in
+                        vDSP_conv(p.baseAddress! + low, 1, p.baseAddress! + next, 1, &match, 1, vDSP_Length(match.count), vDSP_Length(half))
+                        var e: Float = 0; vDSP_svesq(p.baseAddress! + low, 1, &e, vDSP_Length(half)); var best = -Float.infinity, pick = reach
+                        for j in match.indices {
+                            let v = match[j] / (max(e, 0) + 1e-6).squareRoot(); if v > best { best = v; pick = j }
+                            let gone = p[low + j], new = p[low + j + half]; e += new * new - gone * gone
+                        }
+                        at = low + pick
+                    }
+                }
+                for j in 0..<half { o[i * half + j] = tail[j] + window[j] * x[at + j]; tail[j] = window[half + j] * x[at + half + j] }
+            }
+            try out.write(from: b)
+        }
     }
 
     private static func spell(_ audio: URL, locale: Locale, progress: (@Sendable (Double) -> Void)?) async throws -> [Word] {
