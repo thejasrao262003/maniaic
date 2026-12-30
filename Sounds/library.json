@@ -1,0 +1,486 @@
+[
+ {
+  "title": "City Sunshine",
+  "by": "Kevin MacLeod",
+  "group": "Upbeat",
+  "words": "happy sunny travel vlog summer",
+  "file": "Music/City Sunshine.m4a",
+  "seconds": 182.27,
+  "source": "https://archive.org/download/freepd/upbeat/City%20Sunshine.mp3"
+ },
+ {
+  "title": "Funshine",
+  "by": "Kevin MacLeod",
+  "group": "Upbeat",
+  "words": "happy bright family fun",
+  "file": "Music/Funshine.m4a",
+  "seconds": 162.45,
+  "source": "https://archive.org/download/freepd/upbeat/Funshine.mp3"
+ },
+ {
+  "title": "Stereotype News",
+  "by": "Rafael Krux",
+  "group": "Upbeat",
+  "words": "news corporate intro business",
+  "file": "Music/Stereotype News.m4a",
+  "seconds": 63.4,
+  "source": "https://archive.org/download/freepd/upbeat/Stereotype%20News.mp3"
+ },
+ {
+  "title": "Inventing Flight",
+  "by": "Bryan Teoh",
+  "group": "Upbeat",
+  "words": "hopeful indie travel uplifting",
+  "file": "Music/Inventing Flight.m4a",
+  "seconds": 140.34,
+  "source": "https://archive.org/download/freepd/upbeat/Inventing%20Flight.mp3"
+ },
+ {
+  "title": "Energizing",
+  "by": "Kevin MacLeod",
+  "group": "Upbeat",
+  "words": "sport workout energy",
+  "file": "Music/Energizing.m4a",
+  "seconds": 128.08,
+  "source": "https://archive.org/download/freepd/misc/Energizing.mp3"
+ },
+ {
+  "title": "Celebration",
+  "by": "Alexander Nakarada",
+  "group": "Upbeat",
+  "words": "party folk joyful",
+  "file": "Music/Celebration.m4a",
+  "seconds": 141.66,
+  "source": "https://archive.org/download/freepd/misc/Celebration.mp3"
+ },
+ {
+  "title": "Study and Relax",
+  "by": "Kevin MacLeod",
+  "group": "Calm",
+  "words": "lofi chill study background talk",
+  "file": "Music/Study and Relax.m4a",
+  "seconds": 217.45,
+  "source": "https://archive.org/download/freepd/featured/Study%20and%20Relax.mp3"
+ },
+ {
+  "title": "Infinite Wonder",
+  "by": "Kevin MacLeod",
+  "group": "Calm",
+  "words": "ambient space slow documentary",
+  "file": "Music/Infinite Wonder.m4a",
+  "seconds": 187.6,
+  "source": "https://archive.org/download/freepd/misc/Infinite%20Wonder.mp3"
+ },
+ {
+  "title": "Be Chillin",
+  "by": "Alexander Nakarada",
+  "group": "Calm",
+  "words": "relaxed chill beach easy",
+  "file": "Music/Be Chillin.m4a",
+  "seconds": 199.04,
+  "source": "https://archive.org/download/freepd/upbeat/Be%20Chillin.mp3"
+ },
+ {
+  "title": "Slice of Life",
+  "by": "Bryan Teoh",
+  "group": "Calm",
+  "words": "daily gentle vlog home",
+  "file": "Music/Slice of Life.m4a",
+  "seconds": 139.67,
+  "source": "https://archive.org/download/freepd/scoring/Slice%20of%20Life.mp3"
+ },
+ {
+  "title": "Parhelion",
+  "by": "Alexander Nakarada",
+  "group": "Emotional",
+  "words": "piano touching sad beautiful",
+  "file": "Music/Parhelion.m4a",
+  "seconds": 160.39,
+  "source": "https://archive.org/download/freepd/romantic/Parhelion.mp3"
+ },
+ {
+  "title": "Isolation Waltz",
+  "by": "Bryan Teoh",
+  "group": "Emotional",
+  "words": "waltz lonely piano nostalgic",
+  "file": "Music/Isolation Waltz.m4a",
+  "seconds": 203.12,
+  "source": "https://archive.org/download/freepd/romantic/Isolation%20Waltz.mp3"
+ },
+ {
+  "title": "Champ de tournesol",
+  "by": "Komiku",
+  "group": "Emotional",
+  "words": "sunflowers tender memory",
+  "file": "Music/Champ de tournesol.m4a",
+  "seconds": 116.17,
+  "source": "https://archive.org/download/freepd/romantic/Champ%20de%20tournesol.mp3"
+ },
+ {
+  "title": "Emotional Blockbuster 2",
+  "by": "Rafael Krux",
+  "group": "Emotional",
+  "words": "cinematic strings film swell",
+  "file": "Music/Emotional Blockbuster 2.m4a",
+  "seconds": 129.38,
+  "source": "https://archive.org/download/freepd/epic/Emotional%20Blockbuster%202.mp3"
+ },
+ {
+  "title": "Epic Blockbuster 2",
+  "by": "Rafael Krux",
+  "group": "Epic",
+  "words": "trailer cinematic orchestra battle",
+  "file": "Music/Epic Blockbuster 2.m4a",
+  "seconds": 158.32,
+  "source": "https://archive.org/download/freepd/epic/Epic%20Blockbuster%202.mp3"
+ },
+ {
+  "title": "Adventure",
+  "by": "Rafael Krux",
+  "group": "Epic",
+  "words": "journey hero orchestra quest",
+  "file": "Music/Adventure.m4a",
+  "seconds": 84.72,
+  "source": "https://archive.org/download/freepd/epic/Adventure.mp3"
+ },
+ {
+  "title": "Strength of the Titans",
+  "by": "Kevin MacLeod",
+  "group": "Epic",
+  "words": "drums war power trailer",
+  "file": "Music/Strength of the Titans.m4a",
+  "seconds": 58.28,
+  "source": "https://archive.org/download/freepd/epic/Strength%20of%20the%20Titans.mp3"
+ },
+ {
+  "title": "Fanfare X",
+  "by": "Alexander Nakarada",
+  "group": "Epic",
+  "words": "brass intro opening award",
+  "file": "Music/Fanfare X.m4a",
+  "seconds": 38.76,
+  "source": "https://archive.org/download/freepd/epic/Fanfare%20X.mp3"
+ },
+ {
+  "title": "Final Step",
+  "by": "Rafael Krux",
+  "group": "Tense",
+  "words": "suspense thriller countdown",
+  "file": "Music/Final Step.m4a",
+  "seconds": 94.39,
+  "source": "https://archive.org/download/freepd/scoring/Final%20Step.mp3"
+ },
+ {
+  "title": "Driving Concern",
+  "by": "Kevin MacLeod",
+  "group": "Tense",
+  "words": "investigation crime documentary pulse",
+  "file": "Music/Driving Concern.m4a",
+  "seconds": 194.87,
+  "source": "https://archive.org/download/freepd/scoring/Driving%20Concern.mp3"
+ },
+ {
+  "title": "Patron Saint of Heists",
+  "by": "Bryan Teoh",
+  "group": "Tense",
+  "words": "heist sneaky spy plan",
+  "file": "Music/Patron Saint of Heists.m4a",
+  "seconds": 184.5,
+  "source": "https://archive.org/download/freepd/scoring/Patron%20Saint%20of%20Heists.mp3"
+ },
+ {
+  "title": "Hidden Truth",
+  "by": "Rafael Krux",
+  "group": "Tense",
+  "words": "mystery dark horror secret",
+  "file": "Music/Hidden Truth.m4a",
+  "seconds": 95.81,
+  "source": "https://archive.org/download/freepd/horror/Hidden%20Truth.mp3"
+ },
+ {
+  "title": "Chronos",
+  "by": "Alexander Nakarada",
+  "group": "Electronic",
+  "words": "synth tech gaming fast",
+  "file": "Music/Chronos.m4a",
+  "seconds": 127.8,
+  "source": "https://archive.org/download/freepd/electronic/Chronos.mp3"
+ },
+ {
+  "title": "Fireworks",
+  "by": "Alexander Nakarada",
+  "group": "Electronic",
+  "words": "dance edm party drop",
+  "file": "Music/Fireworks.m4a",
+  "seconds": 187.61,
+  "source": "https://archive.org/download/freepd/electronic/Fireworks.mp3"
+ },
+ {
+  "title": "Hippety Hop",
+  "by": "Alexander Nakarada",
+  "group": "Electronic",
+  "words": "hip hop beat street",
+  "file": "Music/Hippety Hop.m4a",
+  "seconds": 115.47,
+  "source": "https://archive.org/download/freepd/electronic/Hippety%20Hop.mp3"
+ },
+ {
+  "title": "Arpent",
+  "by": "Kevin MacLeod",
+  "group": "Electronic",
+  "words": "synth retro technology",
+  "file": "Music/Arpent.m4a",
+  "seconds": 162.06,
+  "source": "https://archive.org/download/freepd/electronic/Arpent.mp3"
+ },
+ {
+  "title": "Managing Mischief",
+  "by": "Bryan Teoh",
+  "group": "Playful",
+  "words": "funny sneaky cartoon comedy",
+  "file": "Music/Managing Mischief.m4a",
+  "seconds": 161.6,
+  "source": "https://archive.org/download/freepd/comedy/Managing%20Mischief.mp3"
+ },
+ {
+  "title": "Busybody",
+  "by": "Bryan Teoh",
+  "group": "Playful",
+  "words": "funny busy cooking quirky",
+  "file": "Music/Busybody.m4a",
+  "seconds": 86.4,
+  "source": "https://archive.org/download/freepd/comedy/Busybody.mp3"
+ },
+ {
+  "title": "Silly Intro",
+  "by": "Alexander Nakarada",
+  "group": "Playful",
+  "words": "funny short opening jingle",
+  "file": "Music/Silly Intro.m4a",
+  "seconds": 24.78,
+  "source": "https://archive.org/download/freepd/comedy/Silly%20Intro.mp3"
+ },
+ {
+  "title": "The Entertainer",
+  "by": "Kevin MacLeod",
+  "group": "Playful",
+  "words": "ragtime piano silent film old",
+  "file": "Music/The Entertainer.m4a",
+  "seconds": 190.2,
+  "source": "https://archive.org/download/freepd/comedy/The%20Entertainer.mp3"
+ },
+ {
+  "title": "Funkeriffic",
+  "by": "Kevin MacLeod",
+  "group": "Groove",
+  "words": "funk bass cool",
+  "file": "Music/Funkeriffic.m4a",
+  "seconds": 207.32,
+  "source": "https://archive.org/download/freepd/misc/Funkeriffic.mp3"
+ },
+ {
+  "title": "Downtown Boogie",
+  "by": "Bryan Teoh",
+  "group": "Groove",
+  "words": "boogie city drive funk",
+  "file": "Music/Downtown Boogie.m4a",
+  "seconds": 134.42,
+  "source": "https://archive.org/download/freepd/misc/Downtown%20Boogie.mp3"
+ },
+ {
+  "title": "Be Jammin",
+  "by": "Alexander Nakarada",
+  "group": "World",
+  "words": "reggae island beach",
+  "file": "Music/Be Jammin.m4a",
+  "seconds": 166.54,
+  "source": "https://archive.org/download/freepd/world/Be%20Jammin.mp3"
+ },
+ {
+  "title": "Bollywood Groove",
+  "by": "Kevin MacLeod",
+  "group": "World",
+  "words": "india dance festival",
+  "file": "Music/Bollywood Groove.m4a",
+  "seconds": 145.85,
+  "source": "https://archive.org/download/freepd/world/Bollywood%20Groove.mp3"
+ },
+ {
+  "title": "Le Baguette",
+  "by": "Alexander Nakarada",
+  "group": "World",
+  "words": "france paris cafe accordion",
+  "file": "Music/Le Baguette.m4a",
+  "seconds": 49.52,
+  "source": "https://archive.org/download/freepd/world/Le%20Baguette.mp3"
+ },
+ {
+  "title": "The Desert",
+  "by": "Alexander Nakarada",
+  "group": "World",
+  "words": "arabic middle east travel",
+  "file": "Music/The Desert.m4a",
+  "seconds": 129.01,
+  "source": "https://archive.org/download/freepd/world/The%20Desert.mp3"
+ },
+ {
+  "title": "Rain and far thunder",
+  "by": "kvgarlic",
+  "group": "Places",
+  "words": "real rain storm weather calm",
+  "file": "Recorded/Rain and far thunder.m4a",
+  "seconds": 26.0,
+  "source": "https://commons.wikimedia.org/wiki/File:Light_Rain_Distant_Thunder_July_5th_2016.wav",
+  "effect": true
+ },
+ {
+  "title": "Rolling thunder",
+  "by": "Mysid",
+  "group": "Places",
+  "words": "real thunder storm weather",
+  "file": "Recorded/Rolling thunder.m4a",
+  "seconds": 29.5,
+  "source": "https://commons.wikimedia.org/wiki/File:Tonitrus.ogg",
+  "effect": true
+ },
+ {
+  "title": "River up close",
+  "by": "jackthemurray",
+  "group": "Places",
+  "words": "real water stream nature calm",
+  "file": "Recorded/River up close.m4a",
+  "seconds": 24.0,
+  "source": "https://commons.wikimedia.org/wiki/File:433589_jackthemurray_stream-river-water-up-close.wav",
+  "effect": true
+ },
+ {
+  "title": "Forest in the evening",
+  "by": "Evillan",
+  "group": "Places",
+  "words": "real birds nature summer calm",
+  "file": "Recorded/Forest in the evening.m4a",
+  "seconds": 26.0,
+  "source": "https://commons.wikimedia.org/wiki/File:Waidachswald_Oberschefflenz_Abend_20250616_2005.ogg",
+  "effect": true
+ },
+ {
+  "title": "Busy place",
+  "by": "unfa",
+  "group": "Places",
+  "words": "real crowd people market street talking",
+  "file": "Recorded/Busy place.m4a",
+  "seconds": 24.0,
+  "source": "https://commons.wikimedia.org/wiki/File:211146_unfa_another-crowd.flac",
+  "effect": true
+ },
+ {
+  "title": "A thousand people",
+  "by": "eguobyte",
+  "group": "Places",
+  "words": "real crowd people hall talking event",
+  "file": "Recorded/A thousand people.m4a",
+  "seconds": 24.0,
+  "source": "https://commons.wikimedia.org/wiki/File:360703_eguobyte_large-crowd-medium-distance-stereo.wav",
+  "effect": true
+ },
+ {
+  "title": "People talking",
+  "by": "SoundSnap",
+  "group": "Places",
+  "words": "real crowd cafe restaurant party chatter",
+  "file": "Recorded/People talking.m4a",
+  "seconds": 24.0,
+  "source": "https://commons.wikimedia.org/wiki/File:442697-SBssa-Crowd_Talking_003.wav",
+  "effect": true
+ },
+ {
+  "title": "Concert hall applause",
+  "by": "Sandermotions",
+  "group": "Places",
+  "words": "real clap audience theatre",
+  "file": "Recorded/Concert hall applause.m4a",
+  "seconds": 6.2,
+  "source": "https://commons.wikimedia.org/wiki/File:277021_sandermotions_applause-2.wav",
+  "effect": true
+ },
+ {
+  "title": "Long applause",
+  "by": "Amada44",
+  "group": "Places",
+  "words": "real clap audience cheering concert",
+  "file": "Recorded/Long applause.m4a",
+  "seconds": 18.0,
+  "source": "https://commons.wikimedia.org/wiki/File:Sound_Effects_-_Applause_after_a_concert.ogg",
+  "effect": true
+ },
+ {
+  "title": "Film camera shutter",
+  "by": "Doitashimashite",
+  "group": "Camera and tape",
+  "words": "real photo click picture",
+  "file": "Recorded/Film camera shutter.m4a",
+  "seconds": 2.05,
+  "source": "https://commons.wikimedia.org/wiki/File:Holga_shuttersound.ogg",
+  "effect": true
+ },
+ {
+  "title": "Car horn",
+  "by": "15HPanska_Ruttner_Jan",
+  "group": "Everyday life",
+  "words": "real beep traffic honk",
+  "file": "Recorded/Car horn.m4a",
+  "seconds": 3.5,
+  "source": "https://commons.wikimedia.org/wiki/File:Car_Horn.wav",
+  "effect": true
+ },
+ {
+  "title": "Train leaving",
+  "by": "Bert76",
+  "group": "Everyday life",
+  "words": "real station railway travel",
+  "file": "Recorded/Train leaving.m4a",
+  "seconds": 18.0,
+  "source": "https://commons.wikimedia.org/wiki/File:DesiroTrainDeparting.ogg",
+  "effect": true
+ },
+ {
+  "title": "Helicopter overhead",
+  "by": "JoBrodie",
+  "group": "Everyday life",
+  "words": "real chopper flying army",
+  "file": "Recorded/Helicopter overhead.m4a",
+  "seconds": 28.0,
+  "source": "https://commons.wikimedia.org/wiki/File:Chinook_helicopter_flying_over_Greenwich_in_London.ogg",
+  "effect": true
+ },
+ {
+  "title": "Cat asking for food",
+  "by": "매일 누군가가 도둑맞을 때마다",
+  "group": "Everyday life",
+  "words": "real meow animal pet",
+  "file": "Recorded/Cat asking for food.m4a",
+  "seconds": 7.0,
+  "source": "https://commons.wikimedia.org/wiki/File:Black_cat_sound_begging_the_foods.flac",
+  "effect": true
+ },
+ {
+  "title": "Cat purring",
+  "by": "StalJosA",
+  "group": "Everyday life",
+  "words": "real animal pet calm",
+  "file": "Recorded/Cat purring.m4a",
+  "seconds": 4.86,
+  "source": "https://commons.wikimedia.org/wiki/File:Cat_Purring_(Dec._28,_2026).ogg",
+  "effect": true
+ },
+ {
+  "title": "Cat hissing",
+  "by": "Zabuhailo",
+  "group": "Everyday life",
+  "words": "real animal pet angry",
+  "file": "Recorded/Cat hissing.m4a",
+  "seconds": 2.3,
+  "source": "https://commons.wikimedia.org/wiki/File:Cat_hissing_-_Zabuhailo.wav",
+  "effect": true
+ }
+]
