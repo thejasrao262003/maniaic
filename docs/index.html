@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MANIAIC: you film, it cuts</title>
+<meta name="description" content="The free, open-source AI video editor for Mac. Talk to it, draw on the frame, or take the timeline yourself.">
+<meta name="theme-color" content="#0c0b0e">
+<meta property="og:type" content="website">
+<meta property="og:title" content="MANIAIC: you film, it cuts">
+<meta property="og:description" content="The free, open-source AI video editor for Mac. Talk to it, draw on the frame, or take the timeline yourself.">
+<meta property="og:url" content="https://thejasrao262003.github.io/maniaic/">
+<meta property="og:image" content="https://thejasrao262003.github.io/maniaic/site/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/media/icon.png">
+<link rel="preload" href="site/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+<a class="skip" href="#cut">Skip to the page</a>
+
+<header class="top">
+  <a class="brand" href="#hero"><img src="site/media/icon.png" width="34" height="34" alt=""><span>MANIAIC</span></a>
+  <nav aria-label="Main">
+    <a class="lite" href="https://github.com/thejasrao262003/maniaic">GitHub</a>
+    <a class="btn small" href="#get">Get the app</a>
+  </nav>
+</header>
+
+<main>
+<section id="hero" class="hero" data-clip="Intro" data-c="#8b5a2b">
+  <video class="under" src="site/media/hero.mp4" poster="site/media/hero.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
+  <h1 class="sheet"><span class="ln">You film.</span> <span class="ln">It cuts.</span></h1>
+  <div class="pieces" aria-hidden="true"></div>
+  <div class="blade" aria-hidden="true"></div>
+  <div class="foot">
+    <p class="lede"><span>MANIAIC is a free, open-source AI video editor for Mac. Talk to it, draw on the frame, or take the timeline yourself.</span></p>
+    <div class="acts">
+      <a class="btn" href="https://github.com/thejasrao262003/maniaic/releases/latest/download/MANIAIC.zip">Download for Mac</a>
+      <button class="btn ghost" data-trailer>Watch the trailer</button>
+    </div>
+    <div class="tools">
+      <p class="hint" role="status"><b>This page is footage.</b> Drag across it to cut it open.</p>
+      <button class="mini" id="slice">Cut it for me</button>
+      <button class="mini" id="tape" hidden>Tape it back</button>
+    </div>
+  </div>
+</section>
+
+<section id="cut" class="take" data-clip="Cut it" data-c="#e8e6e3">
+  <div class="wrap">
+    <h2 class="flex">Cut it.</h2>
+    <div class="split">
+      <div class="side">
+        <p class="big">Nobody nails it in one take. This section didn’t either.</p>
+        <form class="ask" id="cutform">
+          <label class="vh" for="cutsay">Ask for a change</label>
+          <input id="cutsay" value="Cut every bad take" readonly>
+          <button aria-label="Send">↑</button>
+        </form>
+        <p class="clock"><output id="clock">0:42</output> <span id="clocknote">raw recording</span></p>
+        <div class="bar" id="bar" aria-hidden="true"></div>
+        <div class="tabs" role="group" aria-label="Which cut" id="cuts" hidden>
+          <button data-cut="tight">Tight</button><button data-cut="story" aria-pressed="true">Story</button><button data-cut="natural">Natural</button>
+        </div>
+        <label class="check" id="whybox" hidden><input type="checkbox" id="why"> Show what it cut, and why</label>
+        <p class="note">In the app, you get these three cuts before you’ve touched anything. Every line it takes out says why, with a button to put it back.</p>
+      </div>
+      <ol class="script" id="script"></ol>
+    </div>
+  </div>
+</section>
+
+<section id="say" class="say" data-clip="Say it" data-c="#2f6d92">
+  <div class="wrap">
+    <h2 class="flex">Say it.</h2>
+    <p class="big">Type what you want changed. It makes the edit, lists what it did, and gives every answer its own undo.</p>
+    <div class="desk">
+      <div class="stage"><div class="frame" id="frame"><canvas id="shot" role="img" aria-label="A hooded traveller walking towards a stone ring at sunset"></canvas><div class="title" id="ftitle"></div></div></div>
+      <div class="chat">
+        <div class="log" id="log" role="log" aria-live="polite"></div>
+        <div class="chips" id="chips"></div>
+        <form class="ask" id="chatform">
+          <label class="vh" for="chatsay">Ask for a change to this shot</label>
+          <input id="chatsay" autocomplete="off" placeholder="Ask for a change to this shot" maxlength="140">
+          <button aria-label="Send">↑</button>
+        </form>
+        <p class="note">This page knows about ten tricks. The app hands your words to Claude, along with 70 editing tools.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="draw" class="draw" data-clip="Draw it" data-c="#c8692f">
+  <div class="pad" id="pad">
+    <img src="site/media/gate.jpg" alt="" draggable="false">
+    <canvas id="ink"></canvas>
+    <h2 id="mover"><span>Draw it.</span></h2>
+    <div class="bubble" id="bubble" role="status">Can’t put it into words? Draw a box anywhere on this picture.</div>
+  </div>
+  <div class="wrap row">
+    <p class="big">Snapshot the preview, scribble on it, and type “move the title here”. It goes there.</p>
+    <p class="note">In the app it’s <kbd>⇧</kbd><kbd>⌘</kbd><kbd>K</kbd>. No keyboard or mouse handy? <button class="link" id="drawone">Draw a box for me</button></p>
+  </div>
+</section>
+
+<section id="drive" class="drive" data-clip="Drive it" data-c="#24465a">
+  <div class="wrap">
+    <h2 class="flex">Drive it.</h2>
+    <p class="big">There’s a whole editor under the chat. Claude works on the same timeline you do, so you can take the wheel at any point.</p>
+  </div>
+  <div class="tilt"><video id="app" src="site/media/app.mp4" poster="site/media/app.jpg" muted loop playsinline preload="none" aria-label="The MANIAIC window: footage on the left, a 3D ship flying over a desert in the preview, controls on the right and a timeline below"></video></div>
+  <div class="wrap">
+    <h3>Here’s a small one. Go on, touch it.</h3>
+    <div class="nle" id="nle">
+      <div class="view"><canvas id="mon" role="img" aria-label="Preview of the small timeline below"></canvas></div>
+      <div class="grade">
+        <p id="gradename">Colour</p>
+        <div class="wheel" id="wheel" role="slider" tabindex="0" aria-label="Tint. Arrow keys move it, Escape clears it" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <label for="light">Light</label><input type="range" id="light" min="-100" max="100" value="0">
+        <label for="colour">Colour</label><input type="range" id="colour" min="-100" max="100" value="0">
+      </div>
+      <div class="keys">
+        <button id="play" aria-label="Play">▶</button><output id="tc">0:00.0</output>
+        <button id="splitb">Split <kbd>S</kbd></button><button id="del">Delete <kbd>⌫</kbd></button><button id="undo">Undo <kbd>Z</kbd></button>
+      </div>
+      <div class="lane" id="lane"><div class="clips" id="clips"></div><div class="head" id="head"></div></div>
+      <p class="note">Drag a clip to move it, or its edges to trim. Click the timeline to move the playhead. Pick a clip, then push the wheel.</p>
+    </div>
+  </div>
+</section>
+
+<section id="wear" class="wear" data-clip="Wear it" data-c="#416b57">
+  <div class="wipe" id="wipe">
+    <canvas id="face" role="img" aria-label="An explorer in the desert. On one side of the blade they’re bareheaded, on the other they wear a leather hat and brass goggles that follow their head"></canvas>
+    <h2>Wear it.</h2>
+    <p class="cap"><span>What was filmed</span><span>What MANIAIC added</span></p>
+  </div>
+  <div class="wrap props">
+    <div>
+      <p class="big">Make a hat in Blender. Drop it on someone. It follows their head, goes behind it, and throws a shadow on their face.</p>
+      <p>Change it in Blender, hit save, and your video updates. Hats, glasses, masks, helmets and whole characters all work. So does anything that isn’t worn, like a ship crossing the sky.</p>
+      <div class="tabs" role="group" aria-label="Which model" id="models"><button data-m="hat" aria-pressed="true">Hat</button><button data-m="goggles">Goggles</button><button data-m="ship">Ship</button></div>
+      <div class="tabs" role="group" aria-label="What it’s made of" id="mats"><button data-k="own" aria-pressed="true">Its own</button><button data-k="clay">Clay</button><button data-k="chrome">Chrome</button><button data-k="gold">Gold</button><button data-k="glass">Glass</button></div>
+      <p class="note">These are the real models from the trailer. The desert and the explorer are AI-generated.</p>
+    </div>
+    <div class="turn"><canvas id="prop" role="img" aria-label="The 3D model. Drag to turn it"></canvas><p class="spin">Drag to turn</p></div>
+  </div>
+</section>
+
+<section id="keep" class="keep" data-clip="Keep it" data-c="#4a4672">
+  <div class="wrap">
+    <h2 class="flex">Keep it.</h2>
+    <p class="big">Your footage is yours. No account, no tracking, no watermark.</p>
+    <div class="cols">
+      <div><h3>Stays on your Mac</h3><ul><li>Your video files</li><li>Transcribing, cutting and exporting</li><li>Following heads for 3D</li><li>Your chat history</li></ul></div>
+      <div><h3>Goes to Claude, if you use the chat</h3><ul><li>Your message</li><li>The transcript and the cut’s details</li><li>Pictures you attach</li><li>Other frames, only if you switch that on</li></ul></div>
+      <div><h3>Goes to TypeSafe, if you add a Jev key</h3><ul><li>Transcripts and file names</li><li>Names of things seen in your footage</li><li>Never video, pictures or sound</li></ul></div>
+    </div>
+    <div class="mcp">
+      <div><h3>Or let Claude Code drive the whole app</h3><p>MANIAIC has an MCP server inside, with 70 tools. Connect it, then ask for a whole video:</p>
+      <p class="quote">Make a project from ~/Movies/talk.mov, take out the part about pricing, add captions, and export a vertical short.</p></div>
+      <div class="code"><pre><code>claude mcp add maniaic -- /Applications/MANIAIC.app/Contents/MacOS/maniaic-mcp</code></pre><button class="mini" data-copy>Copy</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="bloopers" class="bloop" data-clip="Bloopers" data-c="#e8e6e3">
+  <div class="wrap">
+    <h2 class="flex">Bloopers.</h2>
+    <p class="big">It’s version 0.3. Here’s what still goes wrong.</p>
+    <ul class="outs">
+      <li>The automatic cut has been tried mostly on English. In other languages it finds fewer filler words.</li>
+      <li>It can’t judge style or expression. Watch the cut before you publish it.</li>
+      <li>Wearing 3D models has been tried on only a few faces. Fast turns may slip.</li>
+      <li>.blend and .fbx files need Blender on your Mac.</li>
+      <li>Recording is new and has had little testing.</li>
+      <li>There’s no dubbing, camera RAW or node-based colour.</li>
+    </ul>
+    <p>Any of these would make a great first contribution. <a href="https://github.com/thejasrao262003/maniaic/issues">Tell us what broke</a>, or <a href="https://github.com/thejasrao262003/maniaic/blob/main/CONTRIBUTING.md">fix it</a>.</p>
+  </div>
+</section>
+
+<section id="get" class="get" data-clip="Get it" data-c="#ff9a2e">
+  <div class="wrap">
+    <h2 class="flex">Get it.</h2>
+    <div class="split">
+      <div>
+        <p class="big">Free. MIT licence. All of the code is on GitHub.</p>
+        <div class="acts"><a class="btn dark" href="https://github.com/thejasrao262003/maniaic/releases/latest/download/MANIAIC.zip">Download for Mac</a><a class="btn line" href="https://github.com/thejasrao262003/maniaic">Star it on GitHub</a></div>
+        <p>Version 0.3.0, 6.5 MB. You need macOS 26 or later on Apple silicon. The chat also needs <a href="https://claude.com/claude-code">Claude Code</a>; everything else works without it.</p>
+      </div>
+      <div>
+        <h3>macOS will block it the first time</h3>
+        <p>The app isn’t signed with a paid Apple Developer ID yet.</p>
+        <ol><li>Unzip it and drag MANIAIC to Applications.</li><li>Try to open it once.</li><li>In System Settings, go to Privacy &amp; Security and click Open Anyway.</li></ol>
+        <h3>Or build it yourself</h3>
+        <div class="code"><pre><code>git clone https://github.com/thejasrao262003/maniaic.git
+cd maniaic
+./scripts/build-app.sh
+open dist/MANIAIC.app</code></pre><button class="mini" data-copy>Copy</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer id="credits" class="credits" data-clip="Credits" data-c="#2a2830">
+  <dl>
+    <dt>Written, filmed and mumbled by</dt><dd>You</dd>
+    <dt>Bad takes removed by</dt><dd>MANIAIC</dd>
+    <dt>Cutting</dt><dd>Ripple, roll, slip and slide<br>Speed ramps, nested clips<br>Nine-camera multicam</dd>
+    <dt>Colour</dt><dd>Wheels, curves, scopes, LUTs<br>Masks and shot matching<br>10-bit HDR</dd>
+    <dt>Titles</dt><dd>Word-by-word captions<br>Translation<br>Solid 3D letters</dd>
+    <dt>Sound</dt><dd>Mixer, EQ, compression<br>Voice cleanup and ducking<br>Audio Unit plug-ins</dd>
+    <dt>Shapes</dt><dd>Vertical shorts from long videos<br>The speaker stays in frame</dd>
+    <dt>Prints</dt><dd>H.264, HEVC and ProRes up to 4K<br>Timelines for Final Cut Pro, Resolve and Premiere</dd>
+    <dt>Head and landmark models</dt><dd>Google GNM, Apache 2.0</dd>
+    <dt>This page</dt><dd>No cookies, no trackers<br>three.js, Anybody, Instrument Sans, Martian Mono</dd>
+  </dl>
+  <p class="end">You film. It cuts.</p>
+  <p class="links"><a href="https://github.com/thejasrao262003/maniaic">GitHub</a><a href="https://github.com/thejasrao262003/maniaic/blob/main/docs/FEATURES.md">Every feature</a><a href="https://github.com/thejasrao262003/maniaic/blob/main/docs/SHORTCUTS.md">Shortcuts</a><a href="https://github.com/thejasrao262003/maniaic/blob/main/LICENSE">MIT licence</a></p>
+</footer>
+
+<nav class="dock" id="dock" aria-label="Page timeline"><div class="dclips"></div><div class="dhead"><output></output></div></nav>
+
+<dialog id="cinema" aria-label="Trailer"><video controls playsinline preload="none" poster="site/media/trailer.jpg" src="site/media/trailer.mp4"></video><button class="mini" data-close>Close</button></dialog>
+<script src="site/main.js" type="module"></script>
+</body>
+</html>
