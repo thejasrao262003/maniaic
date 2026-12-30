@@ -28,6 +28,7 @@ struct Inspector: View {
     @ObservedObject var clock: PlayClock
 
     var body: some View {
+        ScrollViewReader { reader in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let cut = model.cut {
@@ -39,6 +40,12 @@ struct Inspector: View {
                 }
             }.font(.system(size: 12)).padding(.top, 2).padding(.bottom, 14)
         }.scrollIndicators(.never)
+        .onChange(of: model.showPart) {
+            guard let p = model.showPart else { return }; model.showPart = nil
+            UserDefaults.standard.set(1, forKey: "fold.\(p)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { withAnimation(.easeOut(duration: 0.25)) { reader.scrollTo(p, anchor: .top) } }
+        }
+        }
     }
     /// What is being changed.
     private func name(_ icon: String, _ t: String) -> some View { HStack(spacing: 8) { Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.second.ui); Text(t).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle) }.padding(.horizontal, 16).padding(.bottom, 10) }
@@ -361,7 +368,7 @@ struct Fold<C: View>: View {
                 Button { stored = open ? -1 : 1 } label: { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint.ui).rotationEffect(.degrees(open ? 0 : -90)).frame(width: 14, height: 22).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHidden(true)
             }.frame(height: 24)
             if open { VStack(alignment: .leading, spacing: 8, content: content).opacity(on == false ? 0.45 : 1).padding(.bottom, 4) }
-        }.padding(.horizontal, 16).padding(.vertical, 8).overlay(alignment: .top) { Rectangle().fill(Theme.hairline.ui).frame(height: 1) }
+        }.padding(.horizontal, 16).padding(.vertical, 8).overlay(alignment: .top) { Rectangle().fill(Theme.hairline.ui).frame(height: 1) }.id(title)
     }
 }
 

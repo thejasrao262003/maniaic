@@ -8,7 +8,19 @@ import ManiaicCore
 
 @MainActor final class AppModel: ObservableObject {
     struct Import: Identifiable { let id = UUID(); let url: URL; var extra = false; var drop: Double?; var corner: Double?; var stage = "Waiting"; var fraction = 0.0; var error: String? }
-    struct Banner: Identifiable { let id = UUID(); var text: String; var action: String?; var run: (() -> Void)?; var share: URL? }
+    struct Banner: Identifiable { let id = UUID(); var text: String; var action: String?; var run: (() -> Void)?; var share: URL?; var icon: String?; var more: String?; var runMore: (() -> Void)? }
+    /// How changes made by Claude and by other programs start in the history.
+    nonisolated static let byClaude = "Claude: ", byOthers = "From outside: "
+    /// The section of Adjust to bring into view.
+    @Published var showPart: String?
+    /// The first-run card with a few keys to know.
+    @Published var showMoves = false
+    /// Which change was made: one line, without the name of the cut it was made in.
+    func summary(_ changes: String?) -> String {
+        let l = (changes ?? "").components(separatedBy: "\n").filter { !$0.isEmpty }, own = cut.map { "\($0.title): " } ?? ""
+        guard let f = l.first(where: { !own.isEmpty && $0.hasPrefix(own) }) ?? l.first else { return "small changes" }
+        return (f.hasPrefix(own) ? String(f.dropFirst(own.count)) : f) + (l.count > 1 ? ", and more in \(l.count - 1) other cut\(l.count > 2 ? "s" : "")" : "")
+    }
 
     @Published var project = Project()
     @Published var cutID: UUID?

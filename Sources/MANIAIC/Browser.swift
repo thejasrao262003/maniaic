@@ -311,6 +311,7 @@ private struct EffectsTab: View {
                     ForEach(effects, id: \.self) { e in
                         let on = (l?[e] ?? 0) > 0
                         LiveTile(title: e.title, on: on, help: on ? "Remove. Set its strength in Adjust." : "Add", key: "e \(e) \(f?.1 ?? "")", go: {
+                            if !on { model.showPart = "Effects" }
                             model.look(on ? "Remove \(e.title.lowercased())" : e.title) { $0[e] = on ? 0 : e == .rounded ? 0.15 : 0.6; if e == .blurredBackdrop, !on, $0[.scale] == 1 { $0[.scale] = 0.8 } }; if !on { model.side = .adjust }
                         }) { t in f.flatMap { Swatch.effect($0.0, e, at: t) } }
                     }
