@@ -35,6 +35,8 @@ if args.count == 3, args[0] == "--finish" {
     do { print(args[1]); let u = URL(fileURLWithPath: args[2]); exit(try await (Later.parts.contains(args[1]) ? Later.run(args[1], u) : Finish.run(args[1], u)) == 0 ? 0 : 1) } catch { print("  FAIL \(args[1]): \(error.localizedDescription)"); exit(1) }
 }
 if args.count == 4, args[0] == "--transitions" { exit(Sheets.transitions(args[1], args[2], URL(fileURLWithPath: args[3])) ? 0 : 1) }
+if args.count == 3, args[0] == "--looks" { exit(Sheets.looks(args[1], URL(fileURLWithPath: args[2])) ? 0 : 1) }
+if args.count == 2, args[0] == "--speed" { exit(Sheets.speed(args[1]) ? 0 : 1) }
 if args.first == "--sounds" {
     var bad = 0; for (t, ok) in SoundCheck.effects() + (await SoundCheck.refits()) { if !ok { bad += 1 }; print(ok ? "ok  " : "FAIL", t) }
     print(bad == 0 ? "All sounds are fine." : "\(bad) problems."); exit(bad == 0 ? 0 : 1)

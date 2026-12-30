@@ -21,4 +21,19 @@ enum Sheets {
         guard let a = picture(a), let b = picture(b) else { print("Can't read the pictures."); return false }
         return sheet(Transition.Kind.allCases.map { k in ("\(k.group.rawValue): \(k.title)", [0.25, 0.5, 0.75].map { Swatch.transition(Transition(k), a, b, $0) }) }, columns: 3, width: 256, height: 144, to: out)
     }
+    /// Every filter, then every effect at two moments.
+    static func looks(_ a: String, _ out: URL) -> Bool {
+        guard let a = picture(a) else { print("Can't read the picture."); return false }
+        let f = Filter.allCases.map { x in ("\(x.group.rawValue): \(x.name)", [Swatch.image(a, { var l = Look(); l.filter = x; return l }())]) }
+        return sheet(f, columns: 7, width: 330, height: 186, to: out.appending(path: "filters.png")) && sheet(Effect.allCases.map { e in ("\(e.group.rawValue): \(e.title)", [0.15, 0.75].map { Swatch.effect(a, e, at: $0) }) }, columns: 4, width: 290, height: 163, to: out.appending(path: "effects.png"))
+    }
+    /// How long each effect and transition takes on a 1080p picture, slowest first.
+    static func speed(_ a: String) -> Bool {
+        guard let a = picture(a), a.width == 1920 else { print("Give it a picture 1920 wide."); return false }
+        func time(_ f: (Double) -> CGImage?) -> Double { _ = f(0.4); let c = ContinuousClock(), d = c.measure { for k in 1...6 { _ = f(Double(k) / 7) } }; return Double(d.components.attoseconds) / 1e15 / 6 + Double(d.components.seconds) * 1000 / 6 }
+        let plain = time { _ in Swatch.image(a, Look()) }
+        let all = Effect.allCases.map { e in (e.title, time { Swatch.effect(a, e, at: $0) } - plain) } + Transition.Kind.allCases.map { k in ("\(k.title) (transition)", time { Swatch.transition(Transition(k), a, a, $0) } - plain) }
+        for (n, t) in all.sorted(by: { $0.1 > $1.1 }).prefix(14) { print(String(format: "%5.1f ms  %@", t, n)) }
+        return true
+    }
 }
