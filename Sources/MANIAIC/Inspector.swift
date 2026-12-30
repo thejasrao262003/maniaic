@@ -99,7 +99,7 @@ struct Inspector: View {
             if i.kind == .adjust { Text("Changes everything underneath it, for as long as it lasts. Add a mask to change only part of the picture.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
             SliderRow(title: "Fade in", value: i.fadeIn, range: 0...5, text: secs, set: { v in model.items("Fade in", live: true) { $0.fadeIn = v } }, done: model.endLive)
             SliderRow(title: "Fade out", value: i.fadeOut, range: 0...5, text: secs, set: { v in model.items("Fade out", live: true) { $0.fadeOut = v } }, done: model.endLive)
-            HStack { offToggle(i.off == true); if i.source.flatMap(model.project.clip)?.hasAudio == true { Button("Even out level") { model.evenOut() } } }.controlSize(.small)
+            HStack { offToggle(i.off == true); if i.source.flatMap(model.project.clip)?.hasAudio == true { Button("Even out level") { model.evenOut() } }; if i.isSound, (clip?.duration ?? 0) > 20 { Button("End with the video") { model.refitMusic(i.id) }.disabled(model.adding != nil).help("Shortens or extends the music where it won't be noticed, so its own ending lands on the end of the video") } }.controlSize(.small)
             if i.kind == .video || i.kind == .audio { Menu("Speed \(speed(i.speed))") { ForEach([0.5, 0.75, 1, 1.25, 1.5, 2, 4], id: \.self) { v in Button(speed(v)) { model.setSpeed(v) } } }.menuStyle(.button).controlSize(.small).fixedSize() }
             Toggle("Stay at this time when the cut changes", isOn: Binding(get: { i.pinned }, set: { v in model.items("Pin") { $0.pinned = v } })).toggleStyle(.checkbox)
         }

@@ -53,6 +53,11 @@ import ManiaicCore
     @Published var bottom = Bottom.timeline
     @Published var snapping = true
     @Published var showHistory = false
+    @Published var audioPage = AudioPanel.Page.effects
+    /// The library sound being added right now.
+    @Published var adding: String?
+    /// Whether library music is made to end when the video does.
+    @Published var fitMusic = UserDefaults.standard.object(forKey: "fitMusic") as? Bool ?? true { didSet { UserDefaults.standard.set(fitMusic, forKey: "fitMusic") } }
     /// The caption picked on the timeline.
     @Published var captionPick: UUID?
     @Published var dirty = false
@@ -532,11 +537,11 @@ import ManiaicCore
     }
     func segments(_ name: String, _ f: @escaping (inout Segment) -> Void) { let ids = targets; edit(name) { c in for i in c.segments.indices where ids.contains(c.segments[i].id) { f(&c.segments[i]) } } }
 
-    func place(_ c: SourceClip, at t: Double? = nil, layout: Placement = .full, lane: Int = 1) {
+    func place(_ c: SourceClip, at t: Double? = nil, layout: Placement = .full, lane: Int = 1, ends: Bool = false) {
         guard let cut else { return }
         let rate = project.rate, at = rate.snap(max(0, t ?? clock.time)), music = !c.hasVideo && c.duration > 20
         var it = Item(kind: c.isImage ? .image : c.hasVideo ? .video : .audio, source: c.id, at: at, length: rate.snap(c.isImage ? c.held : music ? min(c.duration, max(2, cut.duration - at)) : c.duration), lane: lane)
-        if music { it.volumeDB = -12; it.duck = true; it.pinned = true; it.fadeOut = 1.5 }
+        if music { it.volumeDB = -12; it.duck = true; it.pinned = true; it.fadeOut = ends ? 0 : 1.5 }
         if it.kind == .video { it.volumeDB = -60 }
         it.dress(c); if !it.isSound { it.apply(layout) }
         edit("Add \(c.name)") { $0.place(it) }

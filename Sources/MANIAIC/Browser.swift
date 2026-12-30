@@ -47,7 +47,7 @@ struct BrowserPanel: View {
             case .text: page("Text", find: "Find a title") { TextTab(model: model, query: query) }
             case .effects: page("Effects", find: "Find an effect") { EffectsTab(model: model, thumbs: thumbs, clock: model.clock, query: query) }
             case .transitions: page("Transitions", find: "Find a transition") { TransitionsTab(model: model, thumbs: thumbs, clock: model.clock, query: query) }
-            case .audio: page("Audio") { AudioTab(model: model) }
+            case .audio: AudioPanel(model: model)
             }
         }.onChange(of: model.browser) { query = "" }
     }
@@ -361,7 +361,7 @@ private struct TransitionsTab: View {
     }
 }
 
-private struct AudioTab: View {
+struct AudioTab: View {
     @ObservedObject var model: AppModel
     private var voice: VoiceCleanup { model.project.clips.first { !$0.extra && $0.hasAudio }?.voice ?? .off }
     var body: some View {
