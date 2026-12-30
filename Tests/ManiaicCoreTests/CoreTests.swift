@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import Testing
 @testable import ManiaicCore
 
@@ -67,6 +68,19 @@ struct ScriptTests {
         #expect(Word.retimed(heard, by: []) == heard)
         // A repeat of the same word far away isn't the same moment.
         #expect(Word.retimed([Word("no", 1, 1.2)], by: [Word("no", 9, 9.2)]) == [Word("no", 1, 1.2)])
+    }
+    /// Word times come from a slowed copy, so a sound has to sit at exactly twice its time in it.
+    @Test func slowedSoundKeepsItsPlace() throws {
+        let f = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!, a = Analysis.tempFile("wav"), b = Analysis.tempFile("wav"); defer { for u in [a, b] { try? FileManager.default.removeItem(at: u) } }
+        let n = 48000, x = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 48000)!; x.frameLength = 48000
+        for i in 0..<n { let t = Double(i) / 16000; x.floatChannelData![0][i] = (0.5..<0.8).contains(t) || (2.0..<2.3).contains(t) ? Float(sin(2 * .pi * 180 * t)) * 0.5 : 0 }
+        try { let o = try AVAudioFile(forWriting: a, settings: f.settings); try o.write(from: x) }()
+        try Analysis.slowed(a, to: b, by: 0.5)
+        let r = try AVAudioFile(forReading: b), y = AVAudioPCMBuffer(pcmFormat: r.processingFormat, frameCapacity: AVAudioFrameCount(r.length))!; try r.read(into: y)
+        #expect(abs(Double(r.length) - 96000) < 1100)
+        let on = (0..<Int(y.frameLength)).filter { abs(y.floatChannelData![0][$0]) > 0.25 }.map { Double($0) / 16000 }, second = on.filter { $0 > 3 }
+        // Pieces blur an edge by up to half their length, so this allows 25 ms of the recording: 50 in the copy.
+        #expect(abs(on.first! - 1.0) < 0.05 && abs(second.first! - 4.0) < 0.05 && abs(second.last! - 4.6) < 0.05)
     }
     @Test func noSliverOfADeletedWordStays() {
         var c = clip("You never finish your videos."); let r = FrameRate(num: 30, den: 1)
