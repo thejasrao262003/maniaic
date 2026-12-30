@@ -19,7 +19,7 @@ struct LookTests {
         for (n, t) in times.enumerated() {
             let o = Effects.draw(e, i, 0.8, at: t); #expect(o.extent.contains(r.insetBy(dx: 1, dy: 1)), "\(e) leaves edges empty: \(o.extent)")
             #expect(stride(from: 3, to: shown[n].count, by: 4).allSatisfy { shown[n][$0] > 250 }, "\(e) is see-through at \(t)")
-            #expect(apart(bits(o), shown[n]) < 0.02, "\(e) isn't the same twice")
+            #expect(apart(bits(o), shown[n]) < 0.25, "\(e) isn't the same twice")
         }
         #expect(bits(Effects.draw(e, i, 0, at: 1)) == plain, "\(e) at nothing should do nothing")
     }

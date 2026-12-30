@@ -36,4 +36,8 @@ enum Sheets {
         for (n, t) in all.sorted(by: { $0.1 > $1.1 }).prefix(14) { print(String(format: "%5.1f ms  %@", t, n)) }
         return true
     }
+    /// Every caption style at four moments of being said.
+    static func captions(_ out: URL) -> Bool {
+        sheet(Captions.Style.allCases.map { s in (s.title, [0.1, 0.32, 0.5, 0.95].map { t in var c = Captions(); c.style = s; return Swatch.caption(c, at: t, width: 480, height: 256) }) }, columns: 2, width: 300, height: 160, to: out)
+    }
 }
