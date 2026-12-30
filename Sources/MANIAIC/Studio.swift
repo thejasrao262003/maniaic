@@ -134,7 +134,19 @@ extension AppModel {
         guard let c = cut else { return }
         var it = t.item(at: project.rate.snap(clock.time), captions: c.captions); it.length = project.rate.snap(it.length)
         if let brand, var x = it.title { brand.style(&x); it.title = x }
-        edit("Add title") { $0.place(it) }; selection = [it.id]; side = .adjust
+        edit("Add title") { $0.place(it) }; selection = [it.id]; side = .adjust; reveal(it)
+    }
+    /// Moves past a new title's entrance, so it can be seen straight away.
+    private func reveal(_ it: Item) { if !playing { seek(it.at + min(1, it.length / 2)) } }
+    /// Changes what the selected titles' letters are made of, or adds a title made of it.
+    func letters(_ f: LetterStyle?) {
+        let ids = selection.filter { id in cut?.items.contains { $0.id == id && $0.title != nil } == true }
+        if ids.isEmpty {
+            guard let f, let c = cut else { return }
+            var it = TitleTemplate.letters(f).item(at: project.rate.snap(clock.time), captions: c.captions); it.length = project.rate.snap(it.length)
+            edit("Add title") { $0.place(it) }; selection = [it.id]; side = .adjust; reveal(it); return
+        }
+        edit("Letters") { c in for i in c.items.indices where ids.contains(c.items[i].id) { c.items[i].title?.finish = f; if let f, f.tinted, c.items[i].title?.color == "#FFFFFF" { c.items[i].title?.color = f.colour } } }
     }
     func addAdjustment() {
         guard let c = cut else { return }

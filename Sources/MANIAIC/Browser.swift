@@ -195,18 +195,41 @@ private struct TitleArt: View {
     }
 }
 
+/// A word in a lettering style, drawn once.
+private struct LettersArt: View {
+    let f: LetterStyle, font: String?
+    @ViewState private var image: CGImage?
+    var body: some View {
+        ZStack { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } }.task(id: font) { let f = f, font = font; image = await Task.detached(priority: .userInitiated) { var t = TitleText("Magic"); if let font { t.font = font }; t.size = 0.36; t.finish = f; t.color = f.colour; return Swatch.title(t, width: 320, height: 172) }.value }
+    }
+}
+
 private struct TextTab: View {
     @ObservedObject var model: AppModel
     let query: String
+    enum Page: String, CaseIterable { case titles = "Titles", letters = "Letters" }
+    @ViewState private var page = Page.titles
+    private var chosen: TitleText? { model.cut?.items.first { model.selection.contains($0.id) && $0.title != nil }?.title }
     @ViewState private var name = ""
     private func keep() { let n = name.trimmingCharacters(in: .whitespaces); if !n.isEmpty { model.saveTemplate(n); name = "" } }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            let found = TitleTemplate.all.filter { finds(query, $0.name) }
-            if found.isEmpty { nothing(query) }
+            if query.isEmpty { Tabs(pick: $page) }
+            let found = page == .titles || !query.isEmpty ? TitleTemplate.all.filter { finds(query, $0.name) } : [], letters = page == .letters || !query.isEmpty ? LetterStyle.allCases.filter { finds(query, $0.title, $0.words) } : []
+            if found.isEmpty, letters.isEmpty { nothing(query) }
+            if !letters.isEmpty {
+                let on = chosen
+                Text(on == nil ? "Adds a title at the playhead. Select a title first to change its letters." : "Changes the letters of the selected title.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: pair, spacing: 12) {
+                    ForEach(letters, id: \.self) { f in Tile(title: f.title, on: on?.finish == f, help: on == nil ? "Add at the playhead" : "Use on this title") { model.letters(f) } art: { LettersArt(f: f, font: on?.font) } }
+                }
+                if on?.finish != nil { Button("Plain letters") { model.letters(nil) }.buttonStyle(PillButton()) }
+            }
+            if !found.isEmpty {
             if query.isEmpty { Heading("Designed titles") }
             LazyVGrid(columns: pair, spacing: 12) { ForEach(found) { t in Tile(title: t.name, help: "Add at the playhead") { model.add(t) } art: { TitleArt(t: t, brand: model.brand) } } }
-            if query.isEmpty {
+            }
+            if query.isEmpty, page == .titles {
             Heading("Plain titles").padding(.top, 6)
             LazyVGrid(columns: pair, spacing: 12) {
                 Tile(title: "Headline", help: "Add at the playhead") { model.addTitle(.headline) } art: { Text("Title").font(.custom("Avenir Next Heavy", size: 21)) }

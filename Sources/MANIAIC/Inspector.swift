@@ -438,9 +438,13 @@ private struct TitleEditor: View {
                 Spacer(minLength: 0)
                 ForEach(TitleText.Align.allCases, id: \.self) { a in Button { set("Align") { $0.align = a } } label: { Image(systemName: "text.align\(a.rawValue)").foregroundStyle((title.align == a ? Theme.accent : Theme.second).ui) }.buttonStyle(IconButton(size: 22)).accessibilityLabel("Align \(a.rawValue)") }
             }
+            HStack {
+                Menu("Letters: \(title.finish?.title ?? "Plain")") { Button("Plain") { set("Letters") { $0.finish = nil } }; Divider(); ForEach(LetterStyle.allCases, id: \.self) { f in Button(f.title) { set("Letters") { $0.finish = f; if f.tinted, $0.color == "#FFFFFF" { $0.color = f.colour } } } } }.menuStyle(.button).controlSize(.small).fixedSize()
+                Spacer(minLength: 0)
+            }
             SliderRow(title: "Text size", value: title.size, range: 0.02...0.35, neutral: 0.08, text: { "\(Int(($0 * 1000).rounded()))" }, set: { v in set("Text size", live: true) { $0.size = v } }, done: model.endLive)
             SliderRow(title: "Thickness", value: title.depth ?? 0, range: 0...1, text: { "\(Int(($0 * 100).rounded()))%" }, set: { v in set("Thickness", live: true) { $0.depth = v == 0 ? nil : v } }, done: model.endLive).help("Gives the letters depth. Lean or turn them in Position to see it.")
-            SliderRow(title: "Outline", value: title.outline, range: 0...1, text: { "\(Int(($0 * 100).rounded()))%" }, set: { v in set("Outline", live: true) { $0.outline = v } }, done: model.endLive)
+            if title.finish == nil { SliderRow(title: "Outline", value: title.outline, range: 0...1, text: { "\(Int(($0 * 100).rounded()))%" }, set: { v in set("Outline", live: true) { $0.outline = v } }, done: model.endLive) }
             HStack {
                 Menu("Movement: \(title.motion?.title ?? "None")") { Button("None") { set("Title movement") { $0.motion = nil } }; ForEach(TextMotion.allCases, id: \.self) { m in Button(m.title) { set("Title movement") { $0.motion = m } } } }.menuStyle(.button).controlSize(.small).fixedSize()
                 Spacer()
@@ -448,7 +452,7 @@ private struct TitleEditor: View {
                 if let b = title.bar { Swatches(title: "", hex: b) { h in set("Bar colour") { $0.bar = h } } }
             }
             HStack(spacing: 16) {
-                Swatches(title: "Letters", hex: title.color) { h in set("Colour") { $0.color = h } }
+                if title.finish?.tinted ?? true { Swatches(title: "Letters", hex: title.color) { h in set("Colour") { $0.color = h } } }
                 Toggle("Shadow", isOn: Binding(get: { title.shadow }, set: { v in set("Shadow") { $0.shadow = v } })).toggleStyle(.checkbox)
                 Toggle("Box", isOn: Binding(get: { title.box != nil }, set: { v in set("Box") { $0.box = v ? "#111113CC" : nil } })).toggleStyle(.checkbox)
                 if let b = title.box { Swatches(title: "", hex: b) { h in set("Box colour") { $0.box = h } } }

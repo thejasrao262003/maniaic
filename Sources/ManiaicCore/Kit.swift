@@ -52,6 +52,8 @@ public struct TitleTemplate: Identifiable, Sendable {
         if tilt.sway != 0 { i.look.setKey(.tiltY, at: 0, tilt.y - tilt.sway); i.look.setKey(.tiltY, at: seconds, tilt.y + tilt.sway) }
         return i
     }
+    /// A big word made of gold, glass, neon and so on.
+    public static func letters(_ f: LetterStyle) -> TitleTemplate { make("letters-" + f.rawValue, f.title, "TITLE", .headline, .pop) { $0.size = 0.2; $0.finish = f; $0.color = f.colour } }
     private static func make(_ id: String, _ name: String, _ text: String, _ style: TitleText.Style, _ m: TextMotion, x: Double = 0, y: Double = 0, seconds: Double = 3, _ f: (inout TitleText) -> Void = { _ in }) -> TitleTemplate {
         var t = TitleText(text, style: style); t.motion = m; f(&t); return TitleTemplate(id: id, name: name, title: t, x: x, y: y, seconds: seconds)
     }
