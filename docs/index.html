@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MANIAIC: the AI video editor that leaves you a real timeline</title>
+<meta name="description" content="Free, open-source AI video editor for Mac. It makes the rough cut, takes your notes in plain words, and leaves you a real timeline to finish on.">
+<meta name="theme-color" content="#111113">
+<meta property="og:type" content="website">
+<meta property="og:title" content="MANIAIC: you film, it cuts">
+<meta property="og:description" content="Free, open-source AI video editor for Mac. It makes the rough cut, takes your notes in plain words, and leaves you a real timeline to finish on.">
+<meta property="og:url" content="https://thejasrao262003.github.io/maniaic/">
+<meta property="og:image" content="https://thejasrao262003.github.io/maniaic/site/media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/media/icon.png">
+<link rel="preload" href="site/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+<a class="skip" href="#cut">Skip to the page</a>
+
+<header class="top">
+  <a class="brand" href="#hero"><img src="site/media/icon.png" width="32" height="32" alt=""><span>MANIAIC</span></a>
+  <nav aria-label="Main">
+    <a class="lite" href="https://github.com/thejasrao262003/maniaic">GitHub</a>
+    <a class="btn small" href="#get">Download</a>
+  </nav>
+</header>
+
+<main>
+<section id="hero" class="hero">
+  <video class="under" src="site/media/hero.mp4" poster="site/media/hero.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
+  <h1 class="sheet"><span class="ln">You film.</span> <span class="ln">It cuts.</span></h1>
+  <div class="pieces" aria-hidden="true"></div>
+  <div class="blade" aria-hidden="true"></div>
+  <div class="foot">
+    <p class="lede"><span>The free AI video editor for Mac. It makes the rough cut, takes your notes in plain words, and leaves you a real timeline to finish on.</span></p>
+    <div class="acts">
+      <a class="btn" href="https://github.com/thejasrao262003/maniaic/releases/latest/download/MANIAIC.zip">Download for Mac</a>
+      <button class="btn quiet" data-trailer>Watch the trailer</button>
+    </div>
+    <p class="hint"><span role="status">Drag across the page to cut it.</span> <button id="tape" hidden>Put it back</button></p>
+  </div>
+</section>
+
+<section id="cut" class="wrap">
+  <h2>Your first cut is done before you sit down.</h2>
+  <p class="big">Drop in the recording. MANIAIC transcribes it on your Mac, takes out false starts, repeated takes, filler words and dead air, then gives you three cuts to pick from.</p>
+
+  <div class="strip">
+    <div class="bar">
+      <div class="tabs" role="group" aria-label="Which version" id="cuts">
+        <button data-cut="raw" aria-pressed="true">Raw take <b>0:59</b></button><button data-cut="natural" aria-pressed="false">Natural <b>0:45</b></button><button data-cut="story" aria-pressed="false">Story <b>0:40</b></button><button data-cut="tight" aria-pressed="false">Tight <b>0:36</b></button>
+      </div>
+      <p class="key"><i class="out"></i> Taken out</p>
+    </div>
+    <canvas id="wave" role="img" aria-label="The recording’s waveform. Parts MANIAIC takes out are marked, then close up when you pick a cut"></canvas>
+  </div>
+
+  <div class="pair">
+    <ol class="script" id="script"></ol>
+    <div class="facts">
+      <div><h3>It shows its reasons</h3><p>Every line it takes out says why, with buttons to play it, put it back, or use that take instead.</p></div>
+      <div><h3>It knows when to ask</h3><p>Twelve days or fourteen? When dropping a line might change what you meant, it flags it for you to check.</p></div>
+      <div><h3>It checks its own joins</h3><p>It listens to the finished cut for clipped words, and looks at the frames around each join for blinks, blur and bad framing.</p></div>
+      <div><h3>It’s quick</h3><p>A test recording of 10 minutes 51 seconds became three cuts in 6.4 seconds on an M5.</p></div>
+    </div>
+  </div>
+  <p class="note">This is MANIAIC’s real result on a test recording: AI-made footage and a computer voice, with mistakes on purpose.</p>
+</section>
+
+<section id="notes" class="wrap wide">
+  <div class="duo">
+    <h2>Then give it notes.</h2>
+    <p class="big">Talk to it the way a director talks to you. It works on your open timeline, says what it changed and asks when it isn’t sure. Every answer has its own undo.</p>
+  </div>
+  <figure class="film">
+    <video id="film" muted playsinline preload="none" aria-label="MANIAIC’s window. Three notes are typed in the chat, and the cut, title, music and captions change on the timeline"></video>
+  </figure>
+  <ol class="cues" id="cues">
+    <li><button data-at="0"><i></i><b>Type it</b><q>Lose the bits where I talk to the crew. Title the last shot THE GATE, warm it up a little, and turn on captions</q><span>Four clips out, one title in, captions on. It points out two stumbles it left alone.</span></button></li>
+    <li><button data-at="11.6"><i></i><b>Answer it</b><q>Yes, cut both. And trim the music to fit</q><span>Both gone. The music now ends with the picture.</span></button></li>
+    <li><button data-at="18.9"><i></i><b>Draw it</b><q>It covers the ring. Put it here</q><span>Draw on the frame when words won’t do. The title moves into the red box.</span></button></li>
+  </ol>
+  <div class="under-film"><button id="hold" aria-label="Pause the film">Pause</button><p class="note">Filmed in the app, with typing and waiting sped up. Each answer took 5 to 10 seconds. The chat uses Claude, through your own Claude Code sign-in.</p></div>
+</section>
+
+<section id="more" class="wrap">
+  <h2>Hand over the boring parts.</h2>
+  <div class="chores">
+    <dl>
+      <div><dt>Making shorts</dt><dd>Finds the moments that stand alone, cuts them vertical, keeps the subject in frame and adds captions.</dd></div>
+      <div><dt>Hunting for a shot</dt><dd>Search all your footage by what’s said or what’s in the picture.</dd></div>
+      <div><dt>Placing B-roll</dt><dd>Suggests which of your clips fit, and where.</dd></div>
+      <div><dt>Syncing cameras</dt><dd>Lines up as many as nine by their sound. Switch angles with the number keys while the cut plays.</dd></div>
+      <div><dt>Captions</dt><dd>Lit up word by word, translated if you like, and yours to retype. Imports and exports SRT and VTT.</dd></div>
+      <div><dt>Fixing sound</dt><dd>Cleans up voices, dips music under speech and matches loudness for YouTube, podcasts or broadcast.</dd></div>
+      <div><dt>Cutting to music</dt><dd>Finds the beat and cuts to it.</dd></div>
+      <div><dt>Matching shots</dt><dd>Balances colour by itself, or matches one shot to another.</dd></div>
+      <div><dt>Keeping your style</dt><dd>Measures the pace of a video you like and cuts yours the same way. Remembers your fonts, colours and logo.</dd></div>
+      <div><dt>Writing the post</dt><dd>Claude drafts titles, a description and chapters.</dd></div>
+    </dl>
+    <figure><video id="short" src="site/media/short.mp4" poster="site/media/short.jpg" muted loop playsinline preload="none" aria-label="A vertical short with captions, reframed from the wide recording"></video><figcaption>A vertical short from the same recording</figcaption></figure>
+  </div>
+</section>
+
+<section id="timeline" class="wrap wide">
+  <div class="duo">
+    <h2>There’s a real editor underneath.</h2>
+    <p class="big">Ripple, roll, slip and slide by hand, or let Claude work beside you on the same timeline. Take over whenever you like.</p>
+  </div>
+  <div class="tabs views" role="tablist" aria-label="Parts of the editor" id="views">
+    <button role="tab" id="t0" aria-controls="view" aria-selected="true" data-v="script">Script</button><button role="tab" id="t1" aria-controls="view" aria-selected="false" tabindex="-1" data-v="colour">Colour</button><button role="tab" id="t2" aria-controls="view" aria-selected="false" tabindex="-1" data-v="mixer">Sound</button><button role="tab" id="t3" aria-controls="view" aria-selected="false" tabindex="-1" data-v="capt">Captions</button>
+  </div>
+  <figure class="view" id="view" role="tabpanel" aria-labelledby="t0"><img src="site/media/app-script.webp" width="2160" height="1290" loading="lazy" alt=""><figcaption></figcaption></figure>
+  <div class="spec">
+    <div><h3>Cutting</h3><p>Many tracks, source marks, insert and overwrite, J and L cuts, speed ramps, keyframes, nested clips, markers, multicam</p></div>
+    <div><h3>Colour</h3><p>Wheels, curves, scopes, .cube LUTs, masks, one-colour changes, noise reduction, 10-bit HDR</p></div>
+    <div><h3>Sound</h3><p>EQ, compressor, gate, de-esser, pan, mute and solo, Audio Unit plug-ins, loudness targets</p></div>
+    <div><h3>Picture</h3><p>Titles that track, green screen, blend modes, adjustment layers, stabilising, blurred or replaced backgrounds</p></div>
+    <div><h3>Delivery</h3><p>H.264, HEVC and ProRes up to 4K, plus timelines for Final Cut Pro, Resolve and Premiere</p></div>
+  </div>
+  <p class="after"><a href="https://github.com/thejasrao262003/maniaic/blob/main/docs/FEATURES.md">See every feature</a><a href="https://github.com/thejasrao262003/maniaic/blob/main/docs/SHORTCUTS.md">See the shortcuts</a></p>
+</section>
+
+<section id="wear" class="wear">
+  <div class="wipe" id="wipe">
+    <canvas id="face" role="img" aria-label="An explorer in the desert. On one side of the line they’re bareheaded, on the other they wear a leather hat and brass goggles that follow their head"></canvas>
+    <p class="cap"><span>What was filmed</span><span>What MANIAIC added</span></p>
+  </div>
+  <div class="wrap duo">
+    <h2>Drop a Blender model on someone’s head.</h2>
+    <p class="big">It stays on as they turn, goes behind them, takes its light from the shot and throws a shadow on their face. Save it again in Blender and your video updates.</p>
+  </div>
+</section>
+
+<section id="ask" class="wrap faq">
+  <h2>What editors ask first.</h2>
+  <div>
+    <details open><summary>Can I finish in Resolve, Premiere or Final Cut?</summary><p>Yes. Export the timeline for any of the three, or as OpenTimelineIO, and carry on there. Your cuts come across, but not every effect does. The files have been checked with independent readers so far, not inside those apps.</p></details>
+    <details><summary>Does it change my original files?</summary><p>No. A project is a list of edits that points at your footage. MANIAIC reads the originals and never writes to them.</p></details>
+    <details><summary>What leaves my Mac?</summary><p>Nothing, unless you turn on an AI service. Transcribing, cutting, search, colour and export all run on your Mac. There’s no account, no tracking and no watermark.</p><p>If you use the chat, Claude gets your message, the transcript, the cut’s details and any pictures you attach. It sees other frames only if you switch that on. Your video and sound are never sent.</p></details>
+    <details><summary>What does it cost?</summary><p>The app is free, under the MIT licence. The chat counts towards your own Claude plan. The automatic cut, timeline, captions, colour, sound and export work without one.</p></details>
+    <details><summary>Can it tell when I’m talking to the crew?</summary><p>Not by itself, which is why the first note in the film above asks for it. Add your own key for Jev, a small judgment model from TypeSafe, and the first cut takes those remarks out too. Jev gets transcripts, file names and the names of things seen in your footage, never video, pictures or sound.</p></details>
+    <details><summary>Can I run it from Claude Code?</summary><p>Yes. MANIAIC has an MCP server with 70 editing tools. Connect it, then ask for a whole video: “Make a project from ~/Movies/talk.mov, take out the part about pricing, add captions, and export a vertical short.”</p><div class="code"><pre><code>claude mcp add maniaic -- /Applications/MANIAIC.app/Contents/MacOS/maniaic-mcp</code></pre><button data-copy>Copy</button></div></details>
+    <details><summary>What can’t it do yet?</summary><p>This is version 0.3. There’s no camera RAW, dubbing or node-based colour, and VST plug-ins don’t work. The automatic cut has been tried mostly on English, and it can’t judge a performance, so watch the cut before you publish it. Blender’s own files need Blender on your Mac.</p></details>
+  </div>
+</section>
+
+<section id="get" class="get">
+  <div class="shot"><video id="last" src="site/media/gate.mp4" poster="site/media/gate.jpg" muted loop playsinline preload="none" aria-hidden="true"></video></div>
+  <div class="wrap">
+    <h2>Give it your worst take.</h2>
+    <div class="acts"><a class="btn" href="https://github.com/thejasrao262003/maniaic/releases/latest/download/MANIAIC.zip">Download for Mac</a><a class="btn quiet" href="https://github.com/thejasrao262003/maniaic">Get the code on GitHub</a></div>
+    <p>Free. Version 0.3.0, 6.5 MB. Needs macOS 26 or later on Apple silicon.</p>
+    <details><summary>macOS will block it the first time. Here’s why.</summary><p>It isn’t signed with a paid Apple Developer ID yet. Move MANIAIC to Applications and try to open it once. Then go to System Settings, Privacy &amp; Security, and click Open Anyway. If you’d rather not, <a href="https://github.com/thejasrao262003/maniaic#-get-it">build it yourself</a> with four commands.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>MANIAIC is open source under the <a href="https://github.com/thejasrao262003/maniaic/blob/main/LICENSE">MIT licence</a>. The people and places on this page are AI-made. The edits, titles and 3D were done in MANIAIC.</p>
+  <p class="links"><a href="https://github.com/thejasrao262003/maniaic">GitHub</a><a href="https://github.com/thejasrao262003/maniaic/issues">Report a problem</a><a href="https://github.com/thejasrao262003/maniaic/blob/main/CONTRIBUTING.md">Contribute</a></p>
+</footer>
+
+<dialog id="cinema" aria-label="Trailer"><video controls playsinline preload="none" poster="site/media/trailer.jpg" src="site/media/trailer.mp4"></video><button data-close>Close</button></dialog>
+<script src="site/main.js" type="module"></script>
+</body>
+</html>
