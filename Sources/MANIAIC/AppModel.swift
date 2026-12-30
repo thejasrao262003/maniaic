@@ -12,7 +12,7 @@ import ManiaicCore
 
     @Published var project = Project()
     @Published var cutID: UUID?
-    @Published var selection: Set<UUID> = []
+    @Published var selection: Set<UUID> = [] { didSet { if !selection.isEmpty, captionPick != nil { captionPick = nil } } }
     @Published var imports: [Import] = []
     /// What MANIAIC is busy with, in words. Nil when idle.
     @Published var working: String?
@@ -40,6 +40,8 @@ import ManiaicCore
     @Published var viewShift = CGSize.zero
     @Published var bottom = Bottom.timeline
     @Published var snapping = true
+    /// The caption picked on the timeline.
+    @Published var captionPick: UUID?
     @Published var dirty = false
     @Published var prefs = Preferences.load(AppModel.prefsURL)
     @Published var zoom = 0.0   // points per second; 0 means fit
@@ -620,6 +622,7 @@ import ManiaicCore
         edit("Split") { c in if on.isEmpty { c.split(at: t, rate: r) } else { for i in on { c.split(item: i, at: t, rate: r) } } }
     }
     func deleteSelection() {
+        if selection.isEmpty, let k = captionPick { captionPick = nil; captions("Delete caption") { $0.removeAll { $0.id == k } }; return }
         if selection.isEmpty, range != nil { deleteRange(); return }
         guard !selection.isEmpty, let cut else { return }
         let ids = selection

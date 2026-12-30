@@ -16,7 +16,7 @@ final class TimelineNSView: NSView {
     private var cut: Cut?
     private var drag: Drag?
     private var ticks: AnyCancellable?
-    private let head = CALayer(), knob = CALayer()
+    private let head = CALayer(), knob = CALayer(), hover = CALayer(), tip = CATextLayer()
     private var lastCut: UUID?
     private var guide: Double?
     private var dropAt: (time: Double, lane: Int, sound: Bool)?
@@ -32,18 +32,31 @@ final class TimelineNSView: NSView {
         case mark(start: Bool)
         case key(UUID, from: Cut, was: Double)
         case marker(UUID, from: Cut, grab: Double)
+        /// A caption being moved, or one of its ends.
+        case caption(UUID, Cut.Edge?, was: Subtitle, room: ClosedRange<Double>, grab: Double)
     }
 
     /// Edits that leave the cut the same length.
     private enum Fine: String { case roll = "Move the join", slip = "Slip", slide = "Slide" }
     /// Track names, eyes and locks, down the left side.
-    static let side = 74.0
-    private let ruler = 24.0, pad = TimelineNSView.side + 10, gap = 2.0, up = 28.0, down = 34.0
+    static let side = 88.0
+    private let ruler = 24.0, pad = TimelineNSView.side + 10, gap = 2.0, up = 30.0, down = 36.0
+    /// Captions sit above everything, as they do in the picture.
+    private var subs: Double { cut?.captions.on == true ? 28 : 0 }
+    private var lines: [Subtitle] = []
+    private var linesOf: (Cut, Int)?
+    /// Says where music goes, until there is some.
+    private var invites: Bool { under == 0 && cut?.segments.isEmpty == false }
     private var over: Int { max(cut?.items.filter { !$0.isSound }.map(\.lane).max() ?? 0, dropAt.map { $0.sound ? 0 : $0.lane } ?? 0) }
     private var under: Int { max(cut?.items.filter(\.isSound).map(\.lane).max() ?? 0, dropAt.map { $0.sound ? $0.lane : 0 } ?? 0) }
-    private var rowHeight: Double { max(74, bounds.height - ruler - 22 - Double(over) * up - Double(under) * down) }
-    private var content: Double { ruler + 22 + Double(over) * up + rowHeight + Double(under) * down }
-    private var row: CGRect { CGRect(x: 0, y: ruler + 8 + Double(over) * up - lift, width: bounds.width, height: rowHeight) }
+    private var rowHeight: Double { max(74, bounds.height - ruler - 22 - subs - (invites ? 24 : 0) - Double(over) * up - Double(under) * down) }
+    private var content: Double { ruler + 22 + subs + (invites ? 24 : 0) + Double(over) * up + rowHeight + Double(under) * down }
+    private var row: CGRect { CGRect(x: 0, y: ruler + 8 + subs + Double(over) * up - lift, width: bounds.width, height: rowHeight) }
+    private var subRow: CGRect { CGRect(x: 0, y: ruler + 8 - lift, width: bounds.width, height: 24) }
+    private var inviteRow: CGRect { CGRect(x: 0, y: row.maxY + 4, width: bounds.width, height: 22) }
+    private func rect(_ s: Subtitle) -> CGRect { CGRect(x: x(s.start), y: subRow.minY, width: max(3, (s.end - s.start) * scale), height: subRow.height) }
+    /// How much of the main track shows sound.
+    private var waveHeight: Double { min(44, row.height * 0.3) }
     private func lane(_ i: Item) -> CGRect { laneRect(i.lane, i.isSound) }
     private func laneRect(_ n: Int, _ sound: Bool) -> CGRect {
         sound ? CGRect(x: 0, y: row.maxY + 4 + Double(n - 1) * down, width: bounds.width, height: down - 4) : CGRect(x: 0, y: row.minY - Double(n) * up, width: bounds.width, height: up - 4)
@@ -57,6 +70,9 @@ final class TimelineNSView: NSView {
         knob.backgroundColor = Theme.accent.cgColor; knob.cornerRadius = 3; head.addSublayer(knob)
         head.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]; knob.actions = head.actions
         layer?.addSublayer(head)
+        hover.backgroundColor = Theme.text.withAlphaComponent(0.28).cgColor; hover.zPosition = 9; hover.isHidden = true
+        tip.backgroundColor = Theme.hover.cgColor; tip.cornerRadius = 4; tip.fontSize = 10; tip.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium); tip.foregroundColor = Theme.text.cgColor; tip.alignmentMode = .center; tip.zPosition = 11; tip.isHidden = true
+        for l in [hover, tip] { l.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "contents": NSNull()]; layer?.addSublayer(l) }
         ticks = model.clock.$time.sink { [weak self] t in MainActor.assumeIsolated { self?.placeHead(t, follow: true) } }
         registerForDraggedTypes([.string, .fileURL])
         setAccessibilityRole(.group); setAccessibilityLabel("Timeline")
@@ -79,9 +95,13 @@ final class TimelineNSView: NSView {
     /// Where a time is on a track: 0 is the main one, above it 1, 2…, sound -1, -2…; nil is the ruler.
     func spot(_ t: Double, _ track: Int?) -> NSPoint { NSPoint(x: x(t), y: track.map { $0 == 0 ? row.midY : laneRect(abs($0), $0 < 0).midY } ?? ruler / 2) }
 
-    private var midDrag: Bool { switch drag { case .trim, .item, .fine, .key, .marker: true; default: false } }
+    private var midDrag: Bool { switch drag { case .trim, .item, .fine, .key, .marker, .caption: true; default: false } }
     func refresh() {
-        if !midDrag { cut = model.cut }
+        if !midDrag {
+            cut = model.cut
+            // Finding the lines reads every word, so only when something that shapes them has changed.
+            if let cut, cut.captions.on { if linesOf.map({ $0.0.captions == cut.captions && $0.0.plays(like: cut) && $0.0.id == cut.id && $0.1 == model.project.speakerKey }) != true { lines = model.captionLines; linesOf = (cut, model.project.speakerKey) } } else { lines = []; linesOf = nil }
+        }
         if lastCut != model.cutID { lastCut = model.cutID; offset = 0; lift = 0 }
         clampOffset(); needsDisplay = true
         placeHead(model.clock.time, follow: false)
@@ -90,11 +110,14 @@ final class TimelineNSView: NSView {
         func kid(_ label: String, _ r: CGRect) { let e = NSAccessibilityElement(); e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityLabel(label); e.setAccessibilityFrameInParentSpace(NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)); kids.append(e) }
         for p in cut?.placed ?? [] { kid("Clip \(p.index + 1), \(clock(p.segment.length, tenths: true)) long. \(words(p.segment).prefix(80))", rect(p)) }
         for i in cut?.items ?? [] { kid("\(name(i)), at \(clock(i.at, tenths: true)), \(clock(i.length, tenths: true)) long", rect(i)) }
+        for l in lines { kid("Caption, \(clock(l.start, tenths: true)). \(l.text)", rect(l)) }
         setAccessibilityChildren(kids)
     }
     override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); refresh() }
 
     private func rect(_ p: Cut.Placed) -> CGRect { CGRect(x: x(p.at), y: row.minY, width: p.segment.length * scale, height: row.height) }
+    /// The part of a main clip that shows its picture.
+    private func picture(_ p: Cut.Placed) -> CGRect { var r = rect(p); if mainSound, mainPicture { r.size.height -= waveHeight + 3 }; return r }
     private func rect(_ i: Item) -> CGRect { let l = lane(i); return CGRect(x: x(i.at), y: l.minY, width: max(3, i.length * scale), height: l.height) }
 
     private func clampOffset() { offset = min(max(0, offset), max(0, span * scale + pad + 16 - bounds.width)); lift = min(max(0, lift), max(0, content - bounds.height)) }
@@ -135,6 +158,8 @@ final class TimelineNSView: NSView {
         }
         for p in cut.placed where cut.lead(p.index) != 0 { early(cut.lead(p.index), x(p.at), g) }
         for p in cut.placed { if let tr = p.segment.transition, p.index > 0 || tr.kind != .black { transition(tr, x(p.at), g) } }
+        for l in lines { let r = rect(l); if r.maxX > -2, r.minX < bounds.width + 2 { drawCaption(l, in: r.insetBy(dx: min(1, r.width / 4), dy: 0), g) } }
+        if invites { NSAttributedString(string: "Drop music or a sound here, or choose one in Audio", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: Theme.faint]).draw(at: NSPoint(x: pad + 2, y: inviteRow.minY + 4)) }
         for i in cut.items { let r = rect(i); if r.maxX > -2, r.minX < bounds.width + 2 { drawItem(i, in: r.insetBy(dx: min(1, r.width / 4), dy: 0), g) } }
         if let a = cut.tracks["main"], a.hidden || a.locked { shade(CGRect(x: 0, y: row.minY, width: bounds.width, height: row.height), a, g) }
         for (n, sound) in lanes { if let a = cut.tracks[name(n, sound)] { shade(laneRect(n, sound), a, g) } }
@@ -161,12 +186,16 @@ final class TimelineNSView: NSView {
     /// The eye or speaker, and the lock, of one track.
     private func buttons(_ n: Int, _ sound: Bool) -> (show: CGRect, lock: CGRect) {
         let r = n == 0 ? row : laneRect(n, sound), y = n == 0 ? r.minY + 14 : r.midY
-        return (CGRect(x: 34, y: y - 9, width: 18, height: 18), CGRect(x: 53, y: y - 9, width: 18, height: 18))
+        return (CGRect(x: 40, y: y - 9, width: 20, height: 18), CGRect(x: 62, y: y - 9, width: 20, height: 18))
     }
+    /// The speaker beside the main track's own sound.
+    private var voiceButton: CGRect { CGRect(x: 40, y: row.maxY - waveHeight / 2 - 9, width: 20, height: 18) }
+    private var mainSound: Bool { cut?.segments.contains { model.project.clip($0.source)?.hasAudio == true } == true }
+    private var mainPicture: Bool { cut?.segments.contains { model.project.clip($0.source)?.hasVideo == true } == true }
     /// For tests.
     func button(_ track: Int, lock: Bool) -> NSPoint { let b = buttons(abs(track), track < 0), r = lock ? b.lock : b.show; return NSPoint(x: r.midX, y: r.midY) }
     /// Where a keyframe's diamond is, for tests.
-    func key(_ id: UUID, _ t: Double) -> NSPoint? { let r = cut?.placed.first { $0.segment.id == id }.map(rect) ?? cut?.items.first { $0.id == id }.map(rect); return r.map { NSPoint(x: $0.minX + t * scale, y: $0.maxY - 6) } }
+    func key(_ id: UUID, _ t: Double) -> NSPoint? { let r = cut?.placed.first { $0.segment.id == id }.map(picture) ?? cut?.items.first { $0.id == id }.map(rect); return r.map { NSPoint(x: $0.minX + t * scale, y: $0.maxY - 6) } }
     private func shade(_ r: CGRect, _ a: Track, _ g: CGContext) {
         if a.hidden { g.setFillColor(Theme.card.withAlphaComponent(0.65).cgColor); g.fill(r) }
         guard a.locked else { return }
@@ -179,10 +208,28 @@ final class TimelineNSView: NSView {
         g.setFillColor(Theme.hairline.cgColor); g.fill(CGRect(x: Self.side - 1, y: 0, width: 1, height: bounds.height))
         for (n, sound) in [(0, false)] + lanes {
             let b = buttons(n, sound), a = cut.tracks[name(n, sound)] ?? Track(); guard b.show.minY > ruler - 2 else { continue }
-            NSAttributedString(string: n == 0 ? "Main" : sound ? "S\(n)" : "V\(n)", attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: Theme.second]).draw(at: NSPoint(x: 7, y: b.show.midY - 7))
+            let r = n == 0 ? CGRect(x: 0, y: row.minY, width: 0, height: row.height - (mainSound && mainPicture ? waveHeight + 3 : 0)) : laneRect(n, sound)
+            bar(r, n == 0 ? Theme.wave : sound ? Theme.soundWave : Theme.accent, g)
+            if n == 0 { icon(mainPicture ? "film" : "waveform", CGRect(x: 12, y: b.show.minY, width: 20, height: 18), Theme.second) }
+            else { NSAttributedString(string: sound ? "S\(n)" : "V\(n)", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Theme.second]).draw(at: NSPoint(x: 14, y: b.show.midY - 7)) }
             icon(sound ? (a.hidden ? "speaker.slash.fill" : "speaker.wave.2") : (a.hidden ? "eye.slash.fill" : "eye"), b.show, a.hidden ? Theme.accent : Theme.faint)
             icon(a.locked ? "lock.fill" : "lock.open", b.lock, a.locked ? Theme.accent : Theme.faint)
         }
+        if mainSound, mainPicture {
+            let v = voiceButton, off = cut.mixer["voice"]?.mute == true
+            bar(CGRect(x: 0, y: row.maxY - waveHeight, width: 0, height: waveHeight), Theme.soundWave, g)
+            icon("waveform", CGRect(x: 12, y: v.minY, width: 20, height: 18), Theme.second); icon(off ? "speaker.slash.fill" : "speaker.wave.2", v, off ? Theme.accent : Theme.faint)
+        }
+        if subs > 0, subRow.minY > ruler - 4 { bar(subRow, NSColor(hex: 0x9D86DE), g); icon("captions.bubble", CGRect(x: 12, y: subRow.midY - 9, width: 20, height: 18), Theme.second); icon("eye", CGRect(x: 40, y: subRow.midY - 9, width: 20, height: 18), Theme.faint) }
+        if invites { icon("music.note", CGRect(x: 12, y: inviteRow.midY - 9, width: 20, height: 18), Theme.faint) }
+        g.setFillColor(Theme.card.cgColor); g.fill(CGRect(x: 0, y: 0, width: Self.side - 1, height: ruler + 2))
+    }
+    /// The colour of a track, down its left edge.
+    private func bar(_ r: CGRect, _ c: NSColor, _ g: CGContext) { g.setFillColor(c.cgColor); g.addPath(CGPath(roundedRect: CGRect(x: 4, y: r.minY + 1, width: 3, height: max(4, r.height - 2)), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)); g.fillPath() }
+    private func drawCaption(_ l: Subtitle, in r: CGRect, _ g: CGContext) {
+        g.saveGState(); g.addPath(CGPath(roundedRect: r, cornerWidth: min(5, r.width / 2), cornerHeight: min(5, r.height / 2), transform: nil)); g.clip()
+        g.setFillColor(Theme.caption.cgColor); g.fill(r); if r.width > 20 { text(l.text, in: r, y: r.minY + 5) }; g.restoreGState()
+        if model.captionPick == l.id { outline(r, 4, g) }
     }
     private func icon(_ n: String, _ r: CGRect, _ c: NSColor) {
         guard let i = NSImage(systemSymbolName: n, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .medium).applying(.init(paletteColors: [c]))) else { return }
@@ -200,7 +247,7 @@ final class TimelineNSView: NSView {
         guard let cut else { return nil }
         func near(_ l: Look, _ r: CGRect) -> Double? { abs(p.y - (r.maxY - 6)) > 7 || !r.insetBy(dx: -5, dy: 0).contains(p) ? nil : l.keyTimes.filter { abs(r.minX + $0 * scale - p.x) < 6 }.min { abs(r.minX + $0 * scale - p.x) < abs(r.minX + $1 * scale - p.x) } }
         for i in cut.items.reversed() { if let t = near(i.look, rect(i)), !cut.isLocked(i.track) { return (i.id, t) } }
-        if !cut.isLocked("main") { for c in cut.placed { if let t = near(c.segment.look, rect(c)) { return (c.segment.id, t) } } }
+        if !cut.isLocked("main") { for c in cut.placed { if let t = near(c.segment.look, picture(c)) { return (c.segment.id, t) } } }
         return nil
     }
 
@@ -242,7 +289,7 @@ final class TimelineNSView: NSView {
     /// Loudness of the footage under each point. `time` turns points from the left edge into seconds of footage.
     private func wave(_ clip: SourceClip, _ area: CGRect, gain: Double, _ g: CGContext, _ time: (Double) -> Double) {
         guard !clip.levels.isEmpty else { return }
-        g.setFillColor(Theme.wave.cgColor)
+        g.setFillColor(Theme.soundWave.cgColor)
         var px = max(area.minX, 0)
         while px < min(area.maxX, bounds.width) {
             let u = time(px - area.minX) * 100, w = time(px + 1 - area.minX) * 100, a = Int(min(u, w)), b = max(a + 1, Int(max(u, w)))
@@ -258,13 +305,20 @@ final class TimelineNSView: NSView {
     private func drawClip(_ s: Segment, in r: CGRect, ghost: Bool, _ g: CGContext) {
         g.saveGState(); defer { g.restoreGState() }
         if ghost || s.off { g.setAlpha(0.35) }
-        let shape = CGPath(roundedRect: r, cornerWidth: min(7, r.width / 2), cornerHeight: min(7, r.height / 2), transform: nil)
-        g.saveGState(); g.addPath(shape); g.clip()
-        g.setFillColor(Theme.clip.cgColor); g.fill(r)
-        g.setFillColor(Theme.clipTop.cgColor); g.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: 20))
-        let clip = model.project.clip(s.source)
-        let label = 20.0, waveH = clip?.hasAudio == true && !s.muted && s.freeze == 0 ? min(36.0, r.height * 0.32) : 0
-        let film = CGRect(x: r.minX, y: r.minY + label, width: r.width, height: max(0, r.height - label - waveH))
+        let clip = model.project.clip(s.source), seen = clip?.hasVideo == true, heard = clip?.hasAudio == true && !s.muted && s.freeze == 0
+        func shape(_ r: CGRect) -> CGPath { CGPath(roundedRect: r, cornerWidth: min(6, r.width / 2), cornerHeight: min(6, r.height / 2), transform: nil) }
+        // Picture above, its sound below, each in its own block.
+        let waveH = heard && seen ? waveHeight : 0, top = CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - (seen && mainSound ? waveHeight + 3 : 0)), low = CGRect(x: r.minX, y: r.maxY - waveHeight, width: r.width, height: waveHeight)
+        g.saveGState()
+        if waveH > 0, let clip {
+            g.saveGState(); g.addPath(shape(low)); g.clip(); g.setFillColor(Theme.sound.cgColor); g.fill(low)
+            g.setAlpha(cut?.mixer["voice"]?.mute == true ? 0.3 : 1); wave(clip, low, gain: s.volumeDB, g) { s.source(at: $0 / scale) }; g.restoreGState()
+        } else if seen, mainSound { g.saveGState(); g.addPath(shape(low)); g.clip(); stripe(low, g); g.restoreGState() }
+        g.addPath(shape(top)); g.clip()
+        g.setFillColor((seen || !heard ? Theme.clip : Theme.sound).cgColor); g.fill(top)
+        g.setFillColor((seen || !heard ? Theme.clipTop : NSColor(hex: 0x2C6357)).cgColor); g.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: 20))
+        let label = 20.0
+        let film = CGRect(x: r.minX, y: r.minY + label, width: r.width, height: max(0, top.height - label))
         if let clip, clip.hasVideo, film.height > 12, r.width > 3 {
             let w = film.height * Double(max(1, clip.width)) / Double(max(1, clip.height))
             var fx = film.minX + (max(0, ((-film.minX) / w).rounded(.down)) * w)
@@ -275,7 +329,7 @@ final class TimelineNSView: NSView {
                 fx += w
             }
         }
-        if let clip, waveH > 0 { wave(clip, CGRect(x: r.minX, y: r.maxY - waveH, width: r.width, height: waveH), gain: s.volumeDB, g) { s.source(at: $0 / scale) } }
+        if let clip, heard, !seen { wave(clip, film, gain: s.volumeDB, g) { s.source(at: $0 / scale) } }
         // First words, so a clip is recognisable without playing it
         if r.width > 26 {
             var tags: [String] = s.off ? ["Off"] : []
@@ -284,8 +338,8 @@ final class TimelineNSView: NSView {
             text((tags.isEmpty ? "" : tags.joined(separator: " ") + "  ") + words(s), in: r, y: r.minY + 3)
         }
         g.restoreGState()
-        if model.selection.contains(s.id) { outline(r, 6, g) }
-        keys(s.look, r, g)
+        if model.selection.contains(s.id) { outline(top, 6, g); if waveH > 0 { outline(low, 6, g) } }
+        keys(s.look, top, g)
     }
     private func text(_ s: String, in r: CGRect, y: Double) {
         let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
@@ -307,7 +361,7 @@ final class TimelineNSView: NSView {
         g.saveGState(); if i.off == true { g.setAlpha(0.35) }
         g.addPath(CGPath(roundedRect: r, cornerWidth: min(5, r.width / 2), cornerHeight: min(5, r.height / 2), transform: nil)); g.clip()
         g.setFillColor((i.kind == .adjust ? Theme.adjust : i.kind == .title ? Theme.title : i.isSound ? Theme.sound : Theme.overlay).cgColor); g.fill(r)
-        if i.isSound, let c = i.source.flatMap(model.project.clip) { g.saveGState(); g.setAlpha(0.55); wave(c, r, gain: i.volumeDB, g) { i.start + $0 / scale * i.speed }; g.restoreGState() }
+        if i.isSound, let c = i.source.flatMap(model.project.clip) { g.saveGState(); g.setAlpha(0.7); wave(c, r, gain: i.volumeDB, g) { i.start + $0 / scale * i.speed }; g.restoreGState() }
         // Fades, as the corners they take away
         g.setFillColor(Theme.card.withAlphaComponent(0.6).cgColor)
         if i.fadeIn > 0 { g.move(to: r.origin); g.addLine(to: CGPoint(x: r.minX + min(i.fadeIn * scale, r.width), y: r.minY)); g.addLine(to: CGPoint(x: r.minX, y: r.maxY)); g.fillPath() }
@@ -356,10 +410,24 @@ final class TimelineNSView: NSView {
 
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseExited(with e: NSEvent) { show(nil) }
+    /// A thin line and the time, under the mouse.
+    private func show(_ px: Double?) {
+        guard let px, let cut, !cut.segments.isEmpty || !cut.items.isEmpty, px >= pad - 1, t(px) <= span + 0.01, !model.playing else { hover.isHidden = true; tip.isHidden = true; return }
+        hover.isHidden = false; tip.isHidden = false; tip.contentsScale = window?.backingScaleFactor ?? 2
+        hover.frame = CGRect(x: px, y: ruler - 2, width: 1, height: bounds.height - ruler - 4)
+        tip.string = clock(t(px), tenths: true); tip.frame = CGRect(x: min(max(px - 24, Self.side), bounds.width - 50), y: 4, width: 48, height: 15)
+    }
+    /// The caption under a point, and which end of it.
+    private func caption(at p: NSPoint) -> (Subtitle, Cut.Edge?)? {
+        guard subs > 0, p.x >= Self.side, p.y > ruler, subRow.insetBy(dx: 0, dy: -2).contains(p) else { return nil }
+        return lines.first { rect($0).contains(CGPoint(x: p.x, y: subRow.midY)) }.map { ($0, edge(p, rect($0))) }
     }
     override func mouseMoved(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil)
+        let p = convert(e.locationInWindow, from: nil); show(p.x)
+        if let (_, e) = caption(at: p) { (e == nil ? NSCursor.arrow : .resizeLeftRight).set(); return }
         if key(at: p) != nil || edgeOfRange(p) != nil { NSCursor.resizeLeftRight.set(); return }
         if let h = hit(p), locked(h) { NSCursor.arrow.set(); return }
         switch hit(convert(e.locationInWindow, from: nil)) { case .main(_, .some), .item(_, .some): NSCursor.resizeLeftRight.set(); default: NSCursor.arrow.set() }
@@ -373,6 +441,8 @@ final class TimelineNSView: NSView {
     /// True when the click was on a track's name or buttons.
     private func header(_ p: NSPoint) -> Bool {
         guard p.x < Self.side, let cut else { return false }
+        if mainSound, mainPicture, voiceButton.insetBy(dx: -2, dy: -2).contains(p) { let off = cut.mixer["voice"]?.mute == true; model.edit(off ? "Unmute the main sound" : "Mute the main sound") { $0.mixer["voice", default: Channel()].mute = !off }; return true }
+        if subs > 0, CGRect(x: 40, y: subRow.midY - 9, width: 20, height: 18).contains(p) { model.edit("Hide captions") { $0.captions.on = false }; return true }
         for (n, sound) in [(0, false)] + lanes {
             let b = buttons(n, sound), key = name(n, sound), now = cut.tracks[key] ?? Track(), said = n == 0 ? "main track" : "\(sound ? "sound" : "video") track \(n)"
             if b.lock.contains(p) { model.setTrack(key, now.locked ? "Unlock \(said)" : "Lock \(said)") { $0.locked.toggle() } }
@@ -385,6 +455,15 @@ final class TimelineNSView: NSView {
         window?.makeFirstResponder(self); model.endLive(); refresh()
         let p = convert(e.locationInWindow, from: nil), more = e.modifierFlags.contains(.command) || e.modifierFlags.contains(.shift)
         if header(p) { return }
+        show(nil)
+        if let (l, e2) = caption(at: p) {
+            if e.clickCount == 2 { model.browser = .captions; model.seek(l.start + 0.01); return }
+            let n = lines.firstIndex { $0.id == l.id } ?? 0
+            model.selection = []; model.captionPick = l.id; held = scale
+            drag = .caption(l.id, e2, was: l, room: (n > 0 ? lines[n - 1].end : 0)...(n + 1 < lines.count ? max(l.end, lines[n + 1].start) : .infinity), grab: t(p.x)); needsDisplay = true; return
+        }
+        if model.captionPick != nil { model.captionPick = nil }
+        if invites, inviteRow.contains(p) { model.browser = .audio; return }
         if model.watchingSource { model.showCut() }
         if let start = edgeOfRange(p) { drag = .mark(start: start); return }
         if p.y < ruler, let m = cut?.markers.first(where: { p.x >= x($0.time) - 3 && p.x <= x($0.time) + 11 && p.y < 18 }), let cut {
@@ -427,6 +506,15 @@ final class TimelineNSView: NSView {
             if let i = c.segments.firstIndex(where: { $0.id == id }) { let at = from.placed[i].at; c.segments[i].look.moveKeys(from: was, to: rate.snap(min(max(0, t(p.x) - at), from.segments[i].length))) }
             else if let i = c.items.firstIndex(where: { $0.id == id }) { c.items[i].look.moveKeys(from: was, to: rate.snap(min(max(0, t(p.x) - from.items[i].at), from.items[i].length))) }
             cut = c; needsDisplay = true
+        case .caption(let id, let edge, let was, let room, let grab):
+            let d = t(p.x) - grab; guard abs(d) * scale > 2 || lines.first(where: { $0.id == id }) != was, let i = lines.firstIndex(where: { $0.id == id }) else { return }
+            var l = was; let lo = min(room.lowerBound, was.start), hi = room.upperBound, len = was.end - was.start
+            switch edge {
+            case .head: l.start = min(max(snapped(was.start + d).0, lo), was.end - 0.2)
+            case .tail: l.end = min(max(snapped(was.end + d).0, was.start + 0.2), hi)
+            case nil: l.start = min(max(was.start + d, lo), max(lo, hi - len)); l.end = l.start + len
+            }
+            l.start = rate.snap(l.start); l.end = rate.snap(l.end); lines[i] = l; needsDisplay = true
         case .marker(let id, let from, let grab):
             guard let m = from.markers.first(where: { $0.id == id }), abs(t(p.x) - grab) * scale > 2 || cut != from else { return }
             var c = from; let v = rate.snap(max(0, m.time + t(p.x) - grab)); for i in c.markers.indices where c.markers[i].id == id { c.markers[i].time = v }
@@ -475,6 +563,9 @@ final class TimelineNSView: NSView {
         case .key(let id, let from, _): if let c, c != from { model.edit("Move keyframe") { n in
             if let l = c.segments.first(where: { $0.id == id })?.look, let i = n.segments.firstIndex(where: { $0.id == id }) { n.segments[i].look = l }
             if let l = c.items.first(where: { $0.id == id })?.look, let i = n.items.firstIndex(where: { $0.id == id }) { n.items[i].look = l } } } else { model.seek(t(convert(e.locationInWindow, from: nil).x)) }
+        case .caption(let id, _, let was, _, _):
+            if let l = lines.first(where: { $0.id == id }), l.start != was.start || l.end != was.end { linesOf = nil; model.captions("Time caption") { ls in if let i = ls.firstIndex(where: { $0.id == id }) { ls[i].start = l.start; ls[i].end = l.end; if l.end - l.start != was.end - was.start { ls[i].words = nil } } } }
+            else { model.seek(max(was.start + 0.01, min(was.end - 0.01, t(convert(e.locationInWindow, from: nil).x)))) }
         case .marker(_, let from, _): if let c, c != from { model.edit("Move marker") { $0.markers = c.markers } }
         case .fine(_, let kind, let from, _): if let c, c != from { model.edit(kind.rawValue) { $0.segments = c.segments } }
         case .move(let id, let slot, _): model.edit("Move") { $0.move(id, toSlot: slot) }
@@ -486,6 +577,15 @@ final class TimelineNSView: NSView {
     }
 
     override func menu(for e: NSEvent) -> NSMenu? {
+        if let (l, _) = caption(at: convert(e.locationInWindow, from: nil)) {
+            model.captionPick = l.id; let m = NSMenu(), model = model, last = lines.last?.id == l.id
+            func add(_ t: String, _ on: Bool = true, _ f: @escaping () -> Void) { let i = Action(t, f); if !on { i.action = nil }; m.addItem(i) }
+            add("Edit words") { model.browser = .captions; model.seek(l.start + 0.01) }
+            add("Split in two", l.text.contains(" ")) { model.captions("Split caption") { $0.split(l.id) } }
+            add("Join with the next", !last) { model.captions("Join captions") { $0.merge(l.id) } }
+            m.addItem(.separator()); add("Delete") { model.captions("Delete caption") { $0.removeAll { $0.id == l.id } } }
+            return m
+        }
         guard let h = hit(convert(e.locationInWindow, from: nil)) else { return nil }
         let id: UUID = switch h { case .main(let c, _): c.segment.id; case .item(let i, _): i.id }
         if !model.selection.contains(id) { model.selection = [id] }

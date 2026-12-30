@@ -187,18 +187,8 @@ struct CaptionsPanel: View {
     let clock: PlayClock
     @ViewState private var here: UUID?
     var body: some View {
-        let lines = model.captionLines, on = model.cut?.captions.on == true, own = model.cut?.captions.lines != nil
+        let lines = model.captionLines, own = model.cut?.captions.lines != nil
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Toggle("Show captions", isOn: Binding(get: { on }, set: { v in model.edit("Captions") { $0.captions.on = v } })).toggleStyle(.checkbox)
-                Spacer()
-                Menu("File") {
-                    Button("Import SRT or VTT…") { model.importCaptions() }
-                    Button("Save as SRT…") { model.export(.captions) }.disabled(lines.isEmpty); Button("Save as VTT…") { model.export(.vtt) }.disabled(lines.isEmpty)
-                    Divider()
-                    Button("Follow the Spoken Words Again") { model.edit("Automatic captions") { $0.captions.lines = nil } }.disabled(!own)
-                }.menuStyle(.button).fixedSize()
-            }.controlSize(.small).font(.system(size: 12)).padding(.horizontal, 14).padding(.bottom, 10)
             Rectangle().fill(Theme.hairline.ui).frame(height: 1)
             if lines.isEmpty {
                 VStack(spacing: 10) { Text("No captions here yet. They come from the words spoken in this cut, or from a file.").multilineTextAlignment(.center).foregroundStyle(Theme.second.ui); Button("Import SRT or VTT…") { model.importCaptions() }.buttonStyle(PillButton()); Button("Add a line at the playhead") { add(lines) }.buttonStyle(PillButton()) }.font(.system(size: 12)).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -208,7 +198,12 @@ struct CaptionsPanel: View {
                         .onAppear { if let l = lines.first(where: { $0.end > clock.time }) { p.scrollTo(l.id, anchor: .center) } }
                         .onChange(of: here) { if let here, !(NSApp.keyWindow?.firstResponder is NSText) { p.scrollTo(here, anchor: .center) } }   // not while someone is typing
                 }
-                HStack { Text(own ? "Edited by hand. Lines move with the clips under them." : "Made from the words you said.").foregroundStyle(Theme.faint.ui); Spacer(); Button("Add line") { add(lines) }.controlSize(.small) }.font(.system(size: 11)).padding(.horizontal, 14).padding(.vertical, 9)
+                HStack { Text(own ? "Edited by hand. Lines move with the clips under them." : "Made from the words you said.").foregroundStyle(Theme.faint.ui); Spacer(); Menu("File") {
+                Button("Import SRT or VTT…") { model.importCaptions() }
+                Button("Save as SRT…") { model.export(.captions) }.disabled(lines.isEmpty); Button("Save as VTT…") { model.export(.vtt) }.disabled(lines.isEmpty)
+                Divider()
+                Button("Follow the Spoken Words Again") { model.edit("Automatic captions") { $0.captions.lines = nil } }.disabled(!own)
+            }.menuStyle(.button).fixedSize(); Button("Add line") { add(lines) } }.controlSize(.small).font(.system(size: 11)).padding(.horizontal, 14).padding(.vertical, 9)
             }
         }.onReceive(clock.$time) { t in let n = lines.first { t >= $0.start && t < $0.end }?.id; if n != here { here = n } }
     }

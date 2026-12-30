@@ -30,9 +30,11 @@ enum Theme {
     static let clip = NSColor(hex: 0x24465A)
     static let clipTop = NSColor(hex: 0x2F5B75)
     static let wave = NSColor(hex: 0x8CC4E4)
-    static let title = NSColor(hex: 0x5A4A7A)
+    static let title = NSColor(hex: 0x7A4A6B)
+    static let caption = NSColor(hex: 0x5C4B8E)
     static let overlay = NSColor(hex: 0x3A6150)
-    static let sound = NSColor(hex: 0x2C5D5F)
+    static let sound = NSColor(hex: 0x1F4A41)
+    static let soundWave = NSColor(hex: 0x6CC5AB)
     static let adjust = NSColor(hex: 0x6B5330)
     static let hot = NSColor(hex: 0xFF6B5E)
 }
