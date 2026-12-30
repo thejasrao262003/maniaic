@@ -89,6 +89,35 @@ enum TextPainter {
         cache.setObject(i, forKey: key); return i
     }
 
+    /// The part of a title's picture that's seen: the letters themselves, or the background if it has one. In points of the picture, from its bottom left.
+    static func seen(_ t: TitleText, canvas: CGSize) -> CGRect {
+        var x = t; x.shadow = false; let i = title(x, canvas: canvas), e = CGRect(origin: .zero, size: i.extent.size)
+        guard t.box == nil, t.bar == nil, let g = i.cgImage else { return e }
+        let k = min(1, 700 / max(e.width, e.height, 1)), w = max(1, Int(e.width * k)), h = max(1, Int(e.height * k)); var a = [UInt8](repeating: 0, count: w * h)
+        let drawn = a.withUnsafeMutableBytes { b in
+            guard let c = CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+            c.draw(g, in: CGRect(x: 0, y: 0, width: w, height: h)); return true
+        }
+        guard drawn else { return e }
+        var x0 = w, x1 = -1, y0 = h, y1 = -1
+        for y in 0..<h { for x in 0..<w where a[y * w + x] > 40 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = y } }
+        guard x1 >= x0 else { return e }
+        let u = e.width / Double(w), v = e.height / Double(h)   // rows come from the top
+        return CGRect(x: Double(x0) * u, y: Double(h - 1 - y1) * v, width: Double(x1 - x0 + 1) * u, height: Double(y1 - y0 + 1) * v)
+    }
+    /// The biggest letters that keep a title inside a space, without breaking a word in two.
+    static func size(_ t: TitleText, canvas: CGSize, room: CGSize) -> Double {
+        let side = min(canvas.width, canvas.height), words = t.text.split(whereSeparator: \.isWhitespace).map(String.init)
+        func fits(_ s: Double) -> Bool {
+            var x = t; x.size = s; let pt = max(6, s * side), font = font(t.font, pt), line = canvas.width * 0.86 - pt * (t.box == nil ? 0.7 : 0.84) - (t.bar == nil ? 0 : pt * 0.4)
+            guard words.allSatisfy({ ($0 as NSString).size(withAttributes: [.font: font]).width <= line }) else { return false }
+            let e = seen(x, canvas: canvas); return e.width > 0 && e.width <= room.width && e.height <= room.height
+        }
+        var a = 0.015, b = 0.6
+        for _ in 0..<12 { let m = (a + b) / 2; if fits(m) { a = m } else { b = m } }
+        return a
+    }
+
     static func caption(_ l: CaptionLine, active: Int?, _ c: Captions, canvas: CGSize) -> CIImage {
         let hot = c.style == .highlight ? active : nil
         let key = "c|\(l.start)|\(l.words.map(\.text).joined(separator: " "))|\(hot ?? -1)|\(c.hashValue)|\(canvas)" as NSString
