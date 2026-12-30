@@ -36,7 +36,7 @@ public actor Toolbox {
     private static let titleBits: [String: Any] = [
         "text": s("Words to show"), "style": s("Starting style", TitleText.Style.allCases.map(\.rawValue)), "font": s("Font name, such as Avenir Next Heavy"), "size": n("Letter size as a share of the frame's shorter side, e.g. 0.08"),
         "color": s("Letter colour, #RRGGBB"), "depth": n("Thickness of the letters, 0 flat to 1. Tilt them with tiltX and tiltY in set_clip's settings to see it"), "outline": n("Outline thickness 0 to 1"), "shadow": b("Drop shadow"), "box": s("Background colour #RRGGBB or #RRGGBBAA, or none"), "align": s("Alignment", TitleText.Align.allCases.map(\.rawValue)),
-        "motion": s("How the words arrive and leave", ["none"] + TextMotion.allCases.map(\.rawValue)), "bar": s("Colour of a strip down the left edge, #RRGGBB, or none")]
+        "letters": s("What the letters are made of. Balloon, neon, retro, comic, sticker, candy, glass, hollow and chalk use the title's colour", ["plain"] + LetterStyle.allCases.map(\.rawValue)), "motion": s("How the words arrive and leave", ["none"] + TextMotion.allCases.map(\.rawValue)), "bar": s("Colour of a strip down the left edge, #RRGGBB, or none")]
     private static let titlePlace: [String: Any] = [
         "x": n("Sideways, -0.5 to 0.5, 0 is centre"), "y": n("Up or down, -0.5 to 0.5, 0 is centre"),
         "area": obj(["left": n("Left edge, 0 to 1"), "right": n("Right edge, 0 to 1"), "bottom": n("Bottom edge, 0 to 1"), "top": n("Top edge, 0 to 1")], ["left", "right", "bottom", "top"]).merging(["description": "Part of the frame to fill, in shares of it: 0, 0 is the bottom left and 1, 1 the top right. Moves the words there and makes them as big as fits, so leave out size, x and y. Use it when someone draws a box for a title. For a tall area, put line breaks in the text."]) { _, b in b }]
@@ -256,6 +256,7 @@ public actor Toolbox {
         if let v = a.str("box") { t.box = v == "none" ? nil : v }
         if let v = try a.pick("align", TitleText.Align.self) { t.align = v }
         if let v = a.str("bar") { t.bar = v == "none" ? nil : v }
+        if let v = a.str("letters") { guard v == "plain" || LetterStyle(rawValue: v) != nil else { throw ManiaicError("“letters” can be: plain, \(LetterStyle.allCases.map(\.rawValue).joined(separator: ", ")).") }; t.finish = LetterStyle(rawValue: v); if let f = t.finish, f.tinted, a.str("color") == nil, t.color == "#FFFFFF" { t.color = f.colour } }
         if let v = a.str("motion") { guard v == "none" || TextMotion(rawValue: v) != nil else { throw ManiaicError("“motion” can be: none, \(TextMotion.allCases.map(\.rawValue).joined(separator: ", ")).") }; t.motion = TextMotion(rawValue: v) }
     }
 
@@ -273,7 +274,7 @@ public actor Toolbox {
     }
     /// Where a title sits, for whoever edits without seeing the picture.
     private func spot(_ i: Item, _ c: Cut, _ p: Project) -> (words: String, off: [String])? {
-        guard let t = i.title, let b = Swatch.box(i.id, c, p, at: i.at + i.length / 2)?.rect else { return nil }
+        guard let t = i.title, let b = Swatch.box(i.id, c, p, at: i.at + i.length / 2, whole: true)?.rect else { return nil }
         let canvas = Compositor.renderSize(c, p, short: 1080), all = TextPainter.title(t, canvas: canvas).extent.size, ink = TextPainter.seen(t, canvas: canvas); guard all.width > 0, all.height > 0 else { return nil }
         let r = CGRect(x: b.minX + ink.minX / all.width * b.width, y: b.minY + ink.minY / all.height * b.height, width: ink.width / all.width * b.width, height: ink.height / all.height * b.height)
         return ("fills \(f(r.minX)) to \(f(r.maxX)) across and \(f(r.minY)) to \(f(r.maxY)) up the frame", [(r.minX < -0.002, "left"), (r.maxX > 1.002, "right"), (r.minY < -0.002, "bottom"), (r.maxY > 1.002, "top")].filter(\.0).map(\.1))
