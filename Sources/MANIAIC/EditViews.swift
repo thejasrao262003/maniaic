@@ -175,6 +175,7 @@ struct MoreEdits: View {
             Menu("Add Colour") { ForEach([("Black", "#000000"), ("White", "#FFFFFF"), ("Grey", "#808080"), ("Blue", "#1F3A5F"), ("Orange", "#E8833A")], id: \.0) { n, h in Button(n) { model.addSolid(h) } } }
         }.disabled(!any)
         Divider()
+        Button("Keyboard Shortcuts…") { model.sheet = .keys }
         Toggle("Loop  (\(Shortcut.name(Shortcut.loop.key)))", isOn: $model.loop); Toggle("Guides", isOn: $model.guides); Toggle("Large Preview  (\(Shortcut.name(Shortcut.big.key)))", isOn: $model.bigPicture)
     }
 }

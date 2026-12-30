@@ -123,7 +123,7 @@ import ManiaicCore
     }
 
     enum Goal { case captions, sound, shorts, ask(String) }
-    enum Sheet: String, Identifiable { case post, brand, tools; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case post, brand, tools, keys; var id: String { rawValue } }
 
     let clock = PlayClock()
     let player = AVPlayer()

@@ -91,11 +91,11 @@ import ManiaicCore
         var m = ChatMessage(mine: false, text); m.steps = steps; if !use { m.fate = .stopped }
         if use, let model, let sent, let u = line?.file, let new = try? Project.load(u), let what = sent.changes(in: new) {
             m.changed = what
-            if model.rev == started { put(new, m.id) } else { kept[m.id] = new; m.fate = .unused }
+            if model.rev == started { put(new, m.id, what) } else { kept[m.id] = new; m.fate = .unused }
         }
         messages.append(m); end()
     }
-    private func put(_ p: Project, _ id: UUID) {
+    private func put(_ p: Project, _ id: UUID, _ what: String?) {
         guard let model else { return }
         let s = model.summary(what)
         model.push(AppModel.byClaude + s); model.take(p); newest = (id, model.undoStack.count)
@@ -103,7 +103,7 @@ import ManiaicCore
         model.banner = b
         DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak model] in if model?.banner?.id == b.id { model?.banner = nil } }
     }
-    func useAnyway(_ id: UUID) { guard let p = kept.removeValue(forKey: id) else { return }; fate(id, nil); put(p, id); save() }
+    func useAnyway(_ id: UUID) { guard let p = kept.removeValue(forKey: id) else { return }; fate(id, nil); put(p, id, messages.first { $0.id == id }?.changed); save() }
     private func fate(_ id: UUID, _ f: ChatMessage.Fate?) { if let n = messages.firstIndex(where: { $0.id == id }) { messages[n].fate = f } }
     func canUndo(_ id: UUID) -> Bool { newest?.id == id && model?.undoStack.count == newest?.depth && model?.undoStack.last?.0.hasPrefix(AppModel.byClaude) == true }
     func undo(_ id: UUID) { if canUndo(id) { model?.undo(); newest = nil; fate(id, .undone); save() } }

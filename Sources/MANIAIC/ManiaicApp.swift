@@ -72,6 +72,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     Divider()
                     Button("Export…") { model.showExport = true }.keyboardShortcut("e").disabled(model.cut?.segments.isEmpty ?? true)
                 }
+                CommandGroup(replacing: .help) {
+                    Button("Keyboard Shortcuts") { model.sheet = .keys }.keyboardShortcut("/")
+                    Button("A Few Moves to Start") { model.showMoves = true }.disabled(model.cut == nil)
+                }
                 CommandGroup(replacing: .undoRedo) {
                     Button(model.undoStack.last.map { "Undo \($0.0)" } ?? "Undo") { undo(true) }.keyboardShortcut("z")
                     Button(model.redoStack.last.map { "Redo \($0.0)" } ?? "Redo") { undo(false) }.keyboardShortcut("z", modifiers: [.command, .shift])
@@ -107,6 +111,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     ForEach(Array(CutKind.main.enumerated()), id: \.1) { i, k in Button("Show \(k.title)") { model.choose(k) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)"))) }
                     Divider()
                     Button("Listen Again") { model.reviewAgain() }.disabled(model.cut == nil || model.busy)
+                    Button("Script") { model.browser = .script }.keyboardShortcut("j").disabled(model.cut == nil)
                     Button("Chat with Claude") { model.side = .chat; model.mentionSelection() }.keyboardShortcut("k").disabled(model.cut == nil)
                     Button("Snapshot for Claude") { model.chat.snapPicture() }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(model.cut == nil)
                     Button("Recut with Claude") { model.recut() }.disabled(model.cut == nil || model.busy)

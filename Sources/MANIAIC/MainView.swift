@@ -68,6 +68,7 @@ struct MainView: View {
         .background(Theme.base.ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui)
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .top) { Toast(model: model).padding(.top, 64) }
+        .overlay(alignment: .bottomTrailing) { if model.showMoves, model.cut != nil, !model.bigPicture { MovesCard(model: model).padding(20) } }
         .overlay { if dropping { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.accent.ui, lineWidth: 2).padding(6).allowsHitTesting(false) } }
         .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
             Task { @MainActor in
@@ -78,7 +79,8 @@ struct MainView: View {
             return true
         }
         .navigationTitle(model.title)
-        .sheet(item: $model.sheet) { s in switch s { case .post: PostSheet(model: model); case .brand: BrandSheet(model: model); case .tools: EmptyView() } }
+        .onChange(of: model.cut?.id) { if model.cut != nil, Driver.live == nil, !UserDefaults.standard.bool(forKey: "sawMoves") { model.showMoves = true } }
+        .sheet(item: $model.sheet) { s in switch s { case .post: PostSheet(model: model); case .brand: BrandSheet(model: model); case .tools: EmptyView(); case .keys: KeysSheet(model: model) } }
         .sheet(isPresented: $model.showRecorder) { RecorderSheet(model: model) }
         .sheet(item: $model.correcting) { c in CorrectSheet(model: model, c: c) }
         .alert("This project was changed somewhere else", isPresented: $model.changedOutside) {
@@ -280,9 +282,9 @@ struct TimelineTools: View {
 
 struct VolumeControl: View {
     @ObservedObject var model: AppModel
+    var short = false
     private var db: Double? { guard let c = model.cut else { return nil }; return c.segments.first { model.selection.contains($0.id) }?.volumeDB ?? c.items.first { model.selection.contains($0.id) && $0.source.flatMap(model.project.clip)?.hasAudio == true }?.volumeDB }
     var body: some View {
-    var short = false
         if let db {
             HStack(spacing: 8) {
                 Image(systemName: "speaker.wave.2").foregroundStyle(Theme.second.ui)
@@ -353,12 +355,12 @@ struct Toast: View {
             else if model.preparing { bubble { ProgressView().controlSize(.small); Text("Preparing the preview") } }
             else if let b = model.banner {
                 bubble {
+                    if let i = b.icon { Image(systemName: i).foregroundStyle(Theme.accent.ui) }
                     Text(b.text).lineLimit(5).fixedSize(horizontal: false, vertical: true)
                     if let a = b.action { Button(a) { b.run?(); if model.banner?.id == b.id { model.banner = nil } }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
-                    if let i = b.icon { Image(systemName: i).foregroundStyle(Theme.accent.ui) }
+                    if let a = b.more { Button(a) { b.runMore?() }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
                     if let u = b.share { ShareLink(item: u) { Text("Share…") }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
                     Button { model.banner = nil } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }.buttonStyle(.plain).foregroundStyle(Theme.second.ui).accessibilityLabel("Dismiss")
-                    if let a = b.more { Button(a) { b.runMore?() }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
                 }
             }
         }
@@ -450,7 +452,7 @@ struct SettingsView: View {
 }
 
 /// Click, then press the new key.
-private struct KeyRow: View {
+struct KeyRow: View {
     let s: Shortcut
     @Binding var change: Int
     @ViewState private var watch: Any?

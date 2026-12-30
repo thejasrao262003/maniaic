@@ -212,6 +212,8 @@ import ManiaicCore
         if t == .leftMouseUp || t == .rightMouseUp { grabbed = nil }
         held = flags
         if t == .leftMouseDown || t == .rightMouseDown { presses += 1 }
+        // Tracking areas only hear the real mouse.
+        if t == .mouseMoved, let v = w.contentView.flatMap({ DevTools.find(TimelineNSView.self, $0) }), let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { v.bounds.contains(v.convert(q, from: nil)) ? v.mouseMoved(with: e) : v.mouseExited(with: e) }
         if let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: presses, clickCount: count, pressure: t == .leftMouseUp ? 0 : 1) { if straight { w.sendEvent(e) } else { NSApp.postEvent(e, atStart: false) } }
     }
     private func glide(to p: CGPoint, _ sec: Double? = nil, dragging: Bool = false, flags: NSEvent.ModifierFlags = []) {
@@ -317,6 +319,7 @@ import ManiaicCore
         }
         case "wins": act { for w in NSApp.windows { self.say("\(type(of: w)) \(w.windowNumber) visible \(w.isVisible) \(w.frame) sheet \(w.sheetParent != nil) alpha \(w.alphaValue)") }; self.say("export \(self.model.showExport) ordered \(NSApp.orderedWindows.map(\.windowNumber))") }
         case "keys": act { self.say("key app=\(NSApp.keyWindow?.title ?? "nil") undo=\(self.model.undoStack.count) \(self.win?.isKeyWindow as Any) main \(self.win?.isMainWindow as Any) active \(NSApp.isActive) movable \(self.win?.isMovableByWindowBackground as Any) front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { String(reflecting: type(of: $0)) } ?? "none")") }
+        case "moves": act { self.model.showMoves = rest != "off" }
         case "state": act { self.say("state cut=\(self.model.cut?.title ?? "none") len=\(self.model.cut.map { String(format: "%.2f", $0.duration) } ?? "-") at=\(String(format: "%.2f", self.model.clock.time)) shows=\(String(format: "%.2f", self.model.player.currentTime().seconds)) selected=\(self.model.selection.count) picking=\(self.model.pickingColour) problem=\(self.model.problem ?? "") banner=\(self.model.banner?.text ?? "")") }
         case "hit": act { guard let (w, q) = self.target(CGPoint(x: n[0], y: n[1])) else { return }; var v = w.contentView?.hitTest(w.contentView!.superview?.convert(q, from: nil) ?? q), l: [String] = []; while let x = v, l.count < 6 { l.append("\(type(of: x)) \(x.frame)"); v = x.superview }; self.say("hit \(type(of: w)) \(l.joined(separator: " < "))") }
         case "quit": act { exit(0) }
