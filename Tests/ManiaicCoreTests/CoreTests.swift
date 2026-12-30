@@ -57,6 +57,24 @@ struct ScriptTests {
             #expect(s.contains(d.words[2].span.mid) && s.contains(d.words[3].span.mid) && !s.contains(d.words[1].span.mid) && !s.contains(d.words[4].span.mid))
         }
     }
+    /// Times measured on a real voice: the usual recogniser put "because" 0.29 s too early, so cutting "videos" left half of it.
+    @Test func closerTimesWinAndTheRestFitsBetween() {
+        let heard = [Word("Your", 0.66, 0.96), Word("videos,", 0.96, 1.2), Word("because", 1.2, 1.68), Word("um", 1.68, 1.9), Word("editing", 1.9, 2.28)]
+        let timed = [Word("your", 0.83, 0.97), Word("videos", 0.97, 1.49), Word("because", 1.49, 1.8), Word("editing", 1.95, 2.3)]
+        let w = Word.retimed(heard, by: timed)
+        #expect(w.map(\.text) == heard.map(\.text) && w[1].end == 1.49 && w[2].start == 1.49 && w[4].start == 1.95)
+        #expect(w[3].start >= 1.8 && w[3].end <= 1.95 && w[3].end > w[3].start)
+        #expect(Word.retimed(heard, by: []) == heard)
+        // A repeat of the same word far away isn't the same moment.
+        #expect(Word.retimed([Word("no", 1, 1.2)], by: [Word("no", 9, 9.2)]) == [Word("no", 1, 1.2)])
+    }
+    @Test func noSliverOfADeletedWordStays() {
+        var c = clip("You never finish your videos."); let r = FrameRate(num: 30, den: 1)
+        for (i, t) in [0.0, 0.215, 0.482, 0.705, 0.95].enumerated() { c.words[i].start = t; c.words[i].end = [0.215, 0.482, 0.705, 0.95, 1.4][i] }
+        c.levels = [Float](repeating: -20, count: 300); for i in 27...33 { c.levels[i] = -45 }   // the quiet "v" inside "never" is not where it starts
+        let s = CutBuilder.gap(words: 1..<2, clip: c, rate: r)
+        #expect(abs(s.start - 0.215) < 0.03 && abs(s.end - 0.482) < 0.03)
+    }
     @Test func warnsWhenTakesDisagree() {
         let (c, _, _) = plan(clip("You can use forty litres a week. | You can use sixty litres a week. | Goodbye now friends."), .tight)
         #expect(c.removals.first { $0.kind == .retake }?.risk != nil)
