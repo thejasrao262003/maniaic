@@ -56,6 +56,7 @@ struct Inspector: View {
         let s = p.segment
         let clip = model.project.clip(s.source)
         name(n > 1 ? "square.stack" : clip?.isModel == true ? "cube" : clip?.isImage == true ? "photo" : clip?.hasVideo == true ? "film" : "waveform", n > 1 ? "\(n) clips" : clip?.name ?? "Clip")
+        if let t = s.transition, p.index > 0 { TransitionFold(model: model, a: t) }
         Fold(title: "Speed and sound", open: true, changed: s.speed != 1 || s.rampTo != nil || s.reversed || s.muted || s.off || s.volumeDB != 0 || s.lead != 0) {
             HStack(spacing: 8) {
                 Menu(s.rampTo.map { "Speed \(speed(s.speed)) to \(speed($0))" } ?? "Speed \(speed(s.speed))") { ForEach([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4, 8], id: \.self) { v in Button(speed(v)) { model.setSpeed(v) } }
@@ -122,7 +123,7 @@ struct Inspector: View {
     private func secs(_ v: Double) -> String { String(format: "%.1f s", v) }
 
     private func volume(_ db: Double, _ l: Look, _ at: Double, _ set: @escaping (Double) -> Void) -> some View {
-        SliderRow(title: "Volume", value: db, range: -60...24, text: { $0 <= -59.5 ? "Off" : String(format: "%+.1f dB", $0) }, set: set, done: model.endLive)
+        SliderRow(title: "Volume", value: db, range: -60...24, text: { $0 <= -59.5 ? "Off" : String(format: abs($0) < 9.95 ? "%+.1f dB" : "%+.0f dB", $0) }, set: set, done: model.endLive)
     }
 
     // MARK: Looks
@@ -347,6 +348,40 @@ struct Inspector: View {
 extension Look.Part {
     /// Anything moved, sized or turned.
     func uses(_ l: Look) -> Bool { let p: [Param] = [.scale, .x, .y, .rotation, .tiltX, .tiltY, .tip, .turn, .opacity]; return self == .position && (l.mirrored || l.fit != .auto || p.contains { l[$0] != $0.neutral || l.keys[$0] != nil }) }
+}
+
+/// How the clip arrives.
+struct TransitionFold: View {
+    @ObservedObject var model: AppModel
+    let a: Transition
+    private func live(_ name: String, _ change: @escaping (inout Transition) -> Void) { let ids = model.targets; model.live(name) { c in for i in c.segments.indices where ids.contains(c.segments[i].id) { if var t = c.segments[i].transition { change(&t); c.segments[i].transition = t } } } }
+    private func set(_ name: String, _ change: @escaping (inout Transition) -> Void) { live(name, change); model.endLive() }
+    var body: some View {
+        Fold(title: "Transition", open: true, changed: a.duration != a.kind.length || a.way != nil || a.soundDB != nil, reset: { set("Reset transition") { $0 = Transition($0.kind, $0.kind.length, sound: $0.sound) } }) {
+            HStack { Text(a.kind.title).font(.system(size: 12)); Spacer(); Button("Choose another") { model.browser = .transitions }.controlSize(.small) }
+            SliderRow(title: "Length", value: a.duration, range: 0.1...2, neutral: a.kind.length, text: { String(format: "%.1f s", $0) }, set: { v in live("Transition length") { $0.duration = v } }, done: model.endLive)
+            if a.kind.turns {
+                HStack(spacing: 4) {
+                    Text("Comes from").font(.system(size: 12)).foregroundStyle(Theme.second.ui); Spacer()
+                    ForEach([(Transition.Way.left, "arrow.right"), (.right, "arrow.left"), (.top, "arrow.down"), (.bottom, "arrow.up")], id: \.0) { w, icon in
+                        let on = (a.way ?? a.kind.usual) == w
+                        Button { set("Transition direction") { $0.way = w } } label: { Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle((on ? Theme.text : Theme.second).ui).frame(width: 28, height: 24).background((on ? Theme.hover : Theme.raised).ui, in: RoundedRectangle(cornerRadius: 6)) }.buttonStyle(.plain).help(w.title).accessibilityLabel(w.title).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+            HStack {
+                Text("Sound").font(.system(size: 12)).foregroundStyle(Theme.second.ui); Spacer()
+                Menu(a.sound ?? "None") {
+                    Button("None") { set("Transition sound") { $0.sound = nil } }
+                    if let n = a.kind.sound { Button("\(n), suits this one") { set("Transition sound") { $0.sound = n } } }
+                    Divider()
+                    ForEach(SoundEffect.Group.allCases, id: \.self) { g in Menu(g.rawValue) { ForEach(SoundEffect.all.filter { $0.group == g }, id: \.id) { e in Button(e.title) { set("Transition sound") { $0.sound = e.title } } } } }
+                }.menuStyle(.button).controlSize(.small).fixedSize()
+            }
+            if a.sound != nil { SliderRow(title: "Loudness", value: a.soundDB ?? -6, range: -30...6, neutral: -6, text: { String(format: "%.0f dB", $0) }, set: { v in live("Transition loudness") { $0.soundDB = v } }, done: model.endLive) }
+            HStack { Button("Use on every join") { model.transition(a, everywhere: true) }.buttonStyle(PillButton()); Button("Remove") { model.transition(nil as Transition?) }.buttonStyle(PillButton()) }
+        }
+    }
 }
 
 /// One section of the panel. A dot says something in it was changed, an arrow puts it back, and a switch rests it.
