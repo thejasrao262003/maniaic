@@ -468,6 +468,24 @@ public enum Swatch {
         return Renderer.ctx.createCGImage(o, from: CGRect(x: 0, y: 0, width: i.width, height: i.height))
     }
 
+    /// An effect on a still, some way through a short run of it.
+    public static func effect(_ i: CGImage, _ e: Effect, at t: Double) -> CGImage? {
+        let r = CGRect(x: 0, y: 0, width: i.width, height: i.height); var o = CIImage(cgImage: i), l = Look(); l[e] = e == .rounded ? 0.3 : 0.7
+        if e == .blurredBackdrop {
+            let small = o.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: 0.72, y: 0.72).translatedBy(x: -r.midX, y: -r.midY))
+            o = small.composited(over: Renderer.basic(o.clampedToExtent().applyingGaussianBlur(sigma: r.height * 0.05).cropped(to: r), brightness: -0.1))
+        } else if e == .rounded { o = Renderer.rounded(o.cropped(to: r.insetBy(dx: r.width * 0.08, dy: r.height * 0.08)), 0.3) }
+        else { o = Renderer.effects(o, l, at: 1 + t * 1.4) }
+        return Renderer.ctx.createCGImage(o, from: r)
+    }
+    /// A transition between two stills, `k` of the way through.
+    public static func transition(_ kind: Transition.Kind, _ a: CGImage, _ b: CGImage, _ k: Double) -> CGImage? {
+        let r = CGRect(x: 0, y: 0, width: a.width, height: a.height)
+        var to = CIImage(cgImage: b); let s = max(r.width / to.extent.width, r.height / to.extent.height)
+        to = to.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: s, y: s).translatedBy(x: -to.extent.midX, y: -to.extent.midY)).cropped(to: r)
+        return Renderer.ctx.createCGImage(Renderer.blend(kind, CIImage(cgImage: a), to, k, r).cropped(to: r), from: r)
+    }
+
     /// Where a piece sits in the frame at a moment: its box before rotation, in shares of the frame from the bottom left.
     public static func box(_ id: UUID, _ cut: Cut, _ project: Project, at t: Double) -> (rect: CGRect, rotation: Double)? {
         let canvas = Compositor.renderSize(cut, project, short: 1080)

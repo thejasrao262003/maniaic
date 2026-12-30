@@ -64,7 +64,9 @@ public enum Ease: String, Codable, CaseIterable, Sendable {
     func shape(_ f: Double) -> Double { switch self { case .smooth: f * f * (3 - 2 * f); case .linear: f; case .slowStart: f * f * f; case .slowEnd: 1 - pow(1 - f, 3); case .hold: 0 } }
 }
 
-public enum Filter: String, Codable, CaseIterable, Sendable { case none, mono, warm, cool, film, vivid, faded, noir }
+public enum Filter: String, Codable, CaseIterable, Sendable { case none, mono, warm, cool, film, vivid, faded, noir
+    public var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
 /// Effects with one strength from 0 to 1.
 public enum Effect: String, Codable, CaseIterable, Hashable, Sendable, CodingKeyRepresentable {
     case vignette, glow, grain, pixelate, comic, halftone, greenScreen, rounded, blurredBackdrop
