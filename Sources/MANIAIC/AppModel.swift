@@ -52,6 +52,7 @@ import ManiaicCore
     @Published var viewShift = CGSize.zero
     @Published var bottom = Bottom.timeline
     @Published var snapping = true
+    @Published var showHistory = false
     /// The caption picked on the timeline.
     @Published var captionPick: UUID?
     @Published var dirty = false
@@ -900,8 +901,9 @@ import ManiaicCore
     func loadOutside() {
         changedOutside = false
         guard let u = fileURL, let p = try? Project.load(u) else { return }
-        diskStamp = stamp(u); push("Outside change"); take(p); dirty = false; saveTask?.cancel()
-        banner = Banner(text: "Updated with changes made outside MANIAIC.", action: "Undo") { [weak self] in self?.undo() }
+        let what = summary(project.changes(in: p))
+        diskStamp = stamp(u); push(Self.byOthers + what); take(p); dirty = false; saveTask?.cancel()
+        banner = Banner(text: "Claude Code or another app changed this: \(what)", action: "Undo", run: { [weak self] in self?.undo() }, icon: "sparkles")
     }
     func keepMine() { changedOutside = false; diskStamp = fileURL.flatMap(stamp); dirty = true; scheduleSave() }
 

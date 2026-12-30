@@ -247,11 +247,11 @@ struct TimelineTools: View {
             Tabs(pick: $model.bottom).frame(width: narrow ? 140 : 168).padding(.trailing, 8)
             tool("arrow.uturn.backward", "Undo", "⌘Z", off: model.undoStack.isEmpty) { model.undo() }
             tool("arrow.uturn.forward", "Redo", "⇧⌘Z", off: model.redoStack.isEmpty) { model.redo() }
-            tool("clock.arrow.circlepath", "History and versions", "") { history.toggle() }.popover(isPresented: $history, arrowEdge: .top) { HistoryPopover(model: model) }
+            tool("clock.arrow.circlepath", "History and versions", "") { model.showHistory.toggle() }.popover(isPresented: $model.showHistory, arrowEdge: .top) { HistoryPopover(model: model) }
             if model.bottom == .timeline {
                 line
                 tool("scissors", "Split at the playhead", "⌘B") { model.splitAtPlayhead() }
-                tool("trash", "Delete and close the gap", "⌫", off: model.selection.isEmpty) { model.deleteSelection() }
+                tool("trash", "Delete and close the gap", "⌫", off: model.selection.isEmpty && model.captionPick == nil) { model.deleteSelection() }
                 tool("plus.square.on.square", "Duplicate", "⌘D", off: model.cut == nil) { model.duplicate() }
                 tool("snowflake", "Hold a still frame here", "⇧F") { model.freezeFrame() }
                 tool("bookmark", "Marker at the playhead", "M") { model.addMarker() }
@@ -355,8 +355,10 @@ struct Toast: View {
                 bubble {
                     Text(b.text).lineLimit(5).fixedSize(horizontal: false, vertical: true)
                     if let a = b.action { Button(a) { b.run?(); if model.banner?.id == b.id { model.banner = nil } }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
+                    if let i = b.icon { Image(systemName: i).foregroundStyle(Theme.accent.ui) }
                     if let u = b.share { ShareLink(item: u) { Text("Share…") }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
                     Button { model.banner = nil } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }.buttonStyle(.plain).foregroundStyle(Theme.second.ui).accessibilityLabel("Dismiss")
+                    if let a = b.more { Button(a) { b.runMore?() }.buttonStyle(.plain).foregroundStyle(Theme.wave.ui) }
                 }
             }
         }

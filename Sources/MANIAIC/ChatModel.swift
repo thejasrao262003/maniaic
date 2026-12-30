@@ -97,11 +97,15 @@ import ManiaicCore
     }
     private func put(_ p: Project, _ id: UUID) {
         guard let model else { return }
-        model.push("Change by Claude"); model.take(p); newest = (id, model.undoStack.count)
+        let s = model.summary(what)
+        model.push(AppModel.byClaude + s); model.take(p); newest = (id, model.undoStack.count)
+        let b = AppModel.Banner(text: "Claude made changes: \(s)", action: "Undo", run: { [weak self] in self?.undo(id) }, icon: "sparkles", more: "History") { [weak model] in model?.bottom = .timeline; model?.showHistory = true }
+        model.banner = b
+        DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak model] in if model?.banner?.id == b.id { model?.banner = nil } }
     }
     func useAnyway(_ id: UUID) { guard let p = kept.removeValue(forKey: id) else { return }; fate(id, nil); put(p, id); save() }
     private func fate(_ id: UUID, _ f: ChatMessage.Fate?) { if let n = messages.firstIndex(where: { $0.id == id }) { messages[n].fate = f } }
-    func canUndo(_ id: UUID) -> Bool { newest?.id == id && model?.undoStack.count == newest?.depth && model?.undoStack.last?.0 == "Change by Claude" }
+    func canUndo(_ id: UUID) -> Bool { newest?.id == id && model?.undoStack.count == newest?.depth && model?.undoStack.last?.0.hasPrefix(AppModel.byClaude) == true }
     func undo(_ id: UUID) { if canUndo(id) { model?.undo(); newest = nil; fate(id, .undone); save() } }
 
     // MARK: Pictures

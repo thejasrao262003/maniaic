@@ -85,7 +85,10 @@ struct HistoryPopover: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(names.enumerated()), id: \.0) { i, n in
-                            Button { model.jump(to: i) } label: { HStack { Circle().fill(i == done.count ? Theme.accent.ui : .clear).frame(width: 6, height: 6); Text(n).foregroundStyle((i > done.count ? Theme.faint : Theme.text).ui); Spacer() }.padding(.horizontal, 14).frame(height: 26).contentShape(Rectangle()) }.buttonStyle(.plain).id(i).accessibilityAddTraits(i == done.count ? .isSelected : [])
+                            Button { model.jump(to: i) } label: { HStack { Circle().fill(i == done.count ? Theme.accent.ui : .clear).frame(width: 6, height: 6); 
+                                let who = n.hasPrefix(AppModel.byClaude) ? AppModel.byClaude : n.hasPrefix(AppModel.byOthers) ? AppModel.byOthers : nil
+                                Text(who.map { String(n.dropFirst($0.count)) } ?? n).foregroundStyle((i > done.count ? Theme.faint : Theme.text).ui).lineLimit(1).truncationMode(.tail).help(n); Spacer(minLength: 8)
+                                if i > 0 { if let who { Label(who == AppModel.byClaude ? "Claude" : "AI app", systemImage: "sparkles").labelStyle(.titleAndIcon).foregroundStyle(Theme.accent.ui).font(.system(size: 11)) } else { Text("You").foregroundStyle(Theme.faint.ui).font(.system(size: 11)) } } }.padding(.horizontal, 14).frame(height: 26).contentShape(Rectangle()) }.buttonStyle(.plain).id(i).accessibilityAddTraits(i == done.count ? .isSelected : [])
                         }
                     }.padding(.vertical, 6)
                 }.onAppear { p.scrollTo(done.count, anchor: .center) }
