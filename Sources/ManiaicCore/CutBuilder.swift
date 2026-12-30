@@ -72,8 +72,9 @@ public enum CutBuilder {
 
     /// The stretch to take out when someone cuts these words by hand.
     public static func gap(words r: Range<Int>, clip c: SourceClip, rate: FrameRate) -> TimeSpan {
-        let a = r.lowerBound > 0 ? snapOut(boundary(after: r.lowerBound - 1, c, pad: 0.12), rate) : 0
-        let b = r.upperBound < c.words.count ? snapIn(boundary(before: r.upperBound, c, pad: 0.1), rate) : rate.snapDown(c.duration)
+        // The nearest frame, not one that favours the words either side, or a sliver of the deleted word stays.
+        let a = r.lowerBound > 0 ? rate.snap(boundary(after: r.lowerBound - 1, c, pad: 0.12)) : 0
+        let b = r.upperBound < c.words.count ? rate.snap(boundary(before: r.upperBound, c, pad: 0.1)) : rate.snapDown(c.duration)
         return TimeSpan(min(a, rate.snapDown(c.words[r.lowerBound].span.mid)), max(b, rate.snapUp(c.words[r.upperBound - 1].span.mid)))
     }
 
@@ -88,12 +89,12 @@ public enum CutBuilder {
     /// Where to stop after a word: some breathing room, or the quietest instant when words touch.
     static func boundary(after i: Int, _ c: SourceClip, pad: Double) -> Double {
         let e = c.words[i].end, next = i + 1 < c.words.count ? c.words[i + 1].start : c.duration
-        if next - e < 0.09 { return c.quietest(in: TimeSpan(max(c.words[i].start, e - 0.07), min(e + 0.05, c.duration))) }
+        if next - e < 0.09 { return min(max(c.quietest(near: e), c.words[i].start), c.duration) }
         return min(e + max(pad, 0.05), next - 0.04)
     }
     static func boundary(before i: Int, _ c: SourceClip, pad: Double) -> Double {
         let s = c.words[i].start, prev = i > 0 ? c.words[i - 1].end : 0
-        if s - prev < 0.09 { return max(0, c.quietest(in: TimeSpan(max(0, s - 0.07), min(s + 0.05, c.words[i].end)))) }
+        if s - prev < 0.09 { return max(0, min(c.quietest(near: s), c.words[i].end)) }
         return max(s - max(pad, 0.05), prev + 0.04, 0)
     }
 

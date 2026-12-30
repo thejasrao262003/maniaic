@@ -102,7 +102,39 @@ public enum Analysis {
     }
 
     /// On-device speech to text with a time range for every word.
-    public static func transcribe(_ audio: URL, locale: Locale = Locale(identifier: "en_US"), progress: (@Sendable (Double) -> Void)? = nil) async throws -> [Word] {
+    /// The recogniser that spells best is loose about time in unbroken speech, often by a tenth of a second or more. The one made for dictation is much closer, so its times are used where both heard the same word.
+    public static func transcribe(_ audio: URL, locale: Locale = Locale(identifier: "en_US"), exact: Bool = true, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [Word] {
+        guard exact else { return try await spell(audio, locale: locale, progress: progress) }
+        async let timed = try? time(audio, locale: locale)
+        let words = try await spell(audio, locale: locale, progress: progress)
+        return Word.retimed(words, by: await timed ?? [])
+    }
+
+    /// Words with close times but plainer spelling. Nothing if this Mac or language doesn't have it.
+    static func time(_ audio: URL, locale: Locale) async throws -> [Word] {
+        guard let loc = await DictationTranscriber.supportedLocale(equivalentTo: locale) else { return [] }
+        let t = DictationTranscriber(locale: loc, contentHints: [], transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+        if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
+        let file = try AVAudioFile(forReading: audio), analyzer = SpeechAnalyzer(modules: [t])
+        let collect = Task {
+            var words: [Word] = []
+            for try await r in t.results {
+                for run in r.text.runs {
+                    guard let x = run.audioTimeRange else { continue }
+                    let s = String(r.text[run.range].characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if s.contains(where: { $0.isLetter || $0.isNumber }) { words.append(Word(s, x.start.seconds, x.end.seconds)) }
+                }
+            }
+            return words
+        }
+        do {
+            if let end = try await analyzer.analyzeSequence(from: file) { try await analyzer.finalizeAndFinish(through: end) }
+            else { await analyzer.cancelAndFinishNow() }
+        } catch { collect.cancel(); throw error }
+        return try await collect.value
+    }
+
+    private static func spell(_ audio: URL, locale: Locale, progress: (@Sendable (Double) -> Void)?) async throws -> [Word] {
         guard let loc = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
             throw ManiaicError("This Mac can't transcribe \(locale.identifier) yet.")
         }

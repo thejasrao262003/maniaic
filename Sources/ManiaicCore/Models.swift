@@ -40,6 +40,32 @@ public struct Word: Codable, Hashable, Sendable {
     public var speaker: String?
     public init(_ text: String, _ start: Double, _ end: Double) { self.text = text; self.start = start; self.end = end }
     public var span: TimeSpan { TimeSpan(start, end) }
+
+    /// The same words with closer times from a second hearing. A word only one of them heard fits in between its neighbours.
+    static func retimed(_ words: [Word], by other: [Word]) -> [Word] {
+        let a = words.map { Script.norm($0.text) }, b = other.map { Script.norm($0.text) }
+        var gone = Set<Int>(), new = Set<Int>()
+        for c in b.difference(from: a) { switch c { case .remove(let i, _, _): gone.insert(i); case .insert(let i, _, _): new.insert(i) } }
+        var out = words, sure = [Bool](repeating: false, count: words.count)
+        for (i, j) in zip(a.indices.filter { !gone.contains($0) }, b.indices.filter { !new.contains($0) }) where abs(words[i].start - other[j].start) < 0.6 && other[j].end > other[j].start {
+            out[i].start = other[j].start; out[i].end = other[j].end; sure[i] = true
+        }
+        // Runs of words without a better time keep their share of the room between the ones that have it.
+        var i = 0
+        while i < out.count {
+            guard !sure[i] else { i += 1; continue }
+            var z = i; while z + 1 < out.count, !sure[z + 1] { z += 1 }
+            let low = i > 0 ? out[i - 1].end : 0, high = z + 1 < out.count ? max(low, out[z + 1].start) : .infinity
+            let s = words[i].start, e = words[z].end
+            if s < low || e > high {
+                let from = max(s, low), to = max(from, min(e, high)), k = e > s && to > from ? (to - from) / (e - s) : 0
+                // No room at all means the neighbours took it; the word shares the later one's start.
+                for n in i...z { out[n].start = from + (words[n].start - s) * k; out[n].end = from + (words[n].end - s) * k }
+            }
+            i = z + 1
+        }
+        return out
+    }
 }
 
 /// One recording the person imported. The file itself is never changed.
@@ -93,17 +119,12 @@ public struct SourceClip: Codable, Identifiable, Hashable, Sendable {
         guard !levels.isEmpty else { return -90 }
         return levels[min(max(Int(t * 100), 0), levels.count - 1)]
     }
-    /// Quietest 10 ms moment inside a span.
-    public func quietest(in s: TimeSpan) -> Double {
-        guard !levels.isEmpty, s.length > 0.01 else { return s.mid }
-        let a = max(0, Int(s.start * 100)), b = min(levels.count - 1, Int(s.end * 100))
-        guard a < b else { return s.mid }
-        var best = a, bestV = Float.infinity
-        for i in a...b {
-            let v = levels[i] + levels[max(0, i - 1)] + levels[min(levels.count - 1, i + 1)]
-            if v < bestV { bestV = v; best = i }
-        }
-        return (Double(best) + 0.5) / 100
+    /// The best instant for a join close to a known one: quiet, but not far.
+    func quietest(near t: Double, within d: Double = 0.03) -> Double {
+        let a = max(0, Int(((t - d) * 100).rounded())), b = min(levels.count - 1, Int(((t + d) * 100).rounded()))
+        guard a < b else { return t }
+        func cost(_ i: Int) -> Double { Double(levels[i]) + 200 * abs((Double(i) + 0.5) / 100 - t) }
+        return (Double((a...b).min { cost($0) < cost($1) }!) + 0.5) / 100
     }
     /// Average energy of the voiced part of a span, in dBFS.
     public func speechLevel(in s: TimeSpan) -> Double? {
