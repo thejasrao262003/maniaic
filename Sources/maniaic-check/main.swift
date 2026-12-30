@@ -34,6 +34,10 @@ if args.count == 2, args[0] == "--models" { exit(await Models.run(URL(fileURLWit
 if args.count == 3, args[0] == "--finish" {
     do { print(args[1]); let u = URL(fileURLWithPath: args[2]); exit(try await (Later.parts.contains(args[1]) ? Later.run(args[1], u) : Finish.run(args[1], u)) == 0 ? 0 : 1) } catch { print("  FAIL \(args[1]): \(error.localizedDescription)"); exit(1) }
 }
+if args.first == "--sounds" {
+    var bad = 0; for (t, ok) in SoundCheck.effects() + (await SoundCheck.refits()) { if !ok { bad += 1 }; print(ok ? "ok  " : "FAIL", t) }
+    print(bad == 0 ? "All sounds are fine." : "\(bad) problems."); exit(bad == 0 ? 0 : 1)
+}
 guard !args.isEmpty else { print("usage: maniaic-check <video>... [--claude] [--out folder]"); exit(2) }
 
 func timed<T>(_ name: String, _ f: () async throws -> T) async rethrows -> T {
