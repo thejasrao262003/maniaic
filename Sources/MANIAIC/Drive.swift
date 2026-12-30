@@ -19,7 +19,8 @@ import ManiaicCore
 
 @MainActor final class Driver {
     static var live: Driver?
-    private let dir: URL, model: AppModel
+    private let dir: URL
+    fileprivate let model: AppModel
     private var read = 0, cursor = CGPoint(x: 700, y: 450), menu: NSMenu?, film: Film?
     private var win: NSWindow? { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil && !($0 is NSPanel) } }
 
@@ -316,7 +317,7 @@ import ManiaicCore
         }
         case "wins": act { for w in NSApp.windows { self.say("\(type(of: w)) \(w.windowNumber) visible \(w.isVisible) \(w.frame) sheet \(w.sheetParent != nil) alpha \(w.alphaValue)") }; self.say("export \(self.model.showExport) ordered \(NSApp.orderedWindows.map(\.windowNumber))") }
         case "keys": act { self.say("key app=\(NSApp.keyWindow?.title ?? "nil") undo=\(self.model.undoStack.count) \(self.win?.isKeyWindow as Any) main \(self.win?.isMainWindow as Any) active \(NSApp.isActive) movable \(self.win?.isMovableByWindowBackground as Any) front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { String(reflecting: type(of: $0)) } ?? "none")") }
-        case "state": act { self.say("state cut=\(self.model.cut?.title ?? "none") len=\(self.model.cut.map { String(format: "%.2f", $0.duration) } ?? "-") at=\(String(format: "%.2f", self.model.clock.time)) selected=\(self.model.selection.count) picking=\(self.model.pickingColour) problem=\(self.model.problem ?? "") banner=\(self.model.banner?.text ?? "")") }
+        case "state": act { self.say("state cut=\(self.model.cut?.title ?? "none") len=\(self.model.cut.map { String(format: "%.2f", $0.duration) } ?? "-") at=\(String(format: "%.2f", self.model.clock.time)) shows=\(String(format: "%.2f", self.model.player.currentTime().seconds)) selected=\(self.model.selection.count) picking=\(self.model.pickingColour) problem=\(self.model.problem ?? "") banner=\(self.model.banner?.text ?? "")") }
         case "hit": act { guard let (w, q) = self.target(CGPoint(x: n[0], y: n[1])) else { return }; var v = w.contentView?.hitTest(w.contentView!.superview?.convert(q, from: nil) ?? q), l: [String] = []; while let x = v, l.count < 6 { l.append("\(type(of: x)) \(x.frame)"); v = x.superview }; self.say("hit \(type(of: w)) \(l.joined(separator: " < "))") }
         case "quit": act { exit(0) }
         default: say("FAIL unknown \(line)")
@@ -373,7 +374,7 @@ final class Film: @unchecked Sendable {
 
     @MainActor static func gather(_ w: NSWindow, _ player: AVPlayer) -> Pieces {
         if let i = player.currentItem {
-            if output?.0 !== i { let o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]); i.add(o); output = (i, o); if player.rate == 0 { i.seek(to: i.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) } }   // a paused frame already drawn isn't handed out again
+            if output?.0 !== i { let o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]); i.add(o); output = (i, o); if player.rate == 0 { Driver.live?.model.reseek() } }   // a paused frame already drawn isn't handed out again. The app's own seek, as a new item is still on its way to the playhead
             if let b = output?.1.copyPixelBuffer(forItemTime: i.currentTime(), itemTimeForDisplay: nil) { shown = b }
         } else { shown = nil }
         let hole = w.contentView.flatMap { DevTools.find(PlayerSurface.V.self, $0) }.flatMap { $0.window === w && !$0.isHiddenOrHasHiddenAncestor ? $0.convert($0.bounds, to: nil) : nil } ?? .zero
