@@ -292,16 +292,6 @@ public struct Backdrop: Codable, Hashable, Sendable {
     public init(_ kind: Kind) { self.kind = kind }
 }
 
-public struct Transition: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, CaseIterable, Sendable {
-        case dissolve, black, slide, push, zoom, wipe, flip, cube
-        public var title: String { self == .black ? "Through black" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-    }
-    public var kind: Kind
-    public var duration: Double
-    public init(_ kind: Kind, _ duration: Double = 0.5) { self.kind = kind; self.duration = min(max(duration, 0.1), 3) }
-}
-
 public struct TitleText: Codable, Hashable, Sendable {
     public enum Style: String, Codable, CaseIterable, Sendable {
         case headline, lowerThird, boxed, plain

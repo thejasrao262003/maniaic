@@ -100,7 +100,7 @@ public actor Toolbox {
             t("save_version", "Keep the cuts as they are now under a name.", ["name": s("Name")], ["name"], cut: false),
             t("restore_version", "Go back to a saved version. Names are in get_project.", ["name": s("Name")], ["name"], cut: false),
             t("apply_brand", "Use the person's saved colours, fonts and logo on a cut.", [:]),
-            t("set_transition", "Set how main clips arrive. Use ids [\"all\"] for every join.", ["ids": list(["type": "string"], "Ids of the clips that come in"), "kind": s("Transition, or none", ["none"] + Transition.Kind.allCases.map(\.rawValue)), "seconds": n("Length, usually 0.3 to 0.8")], ["ids", "kind"]),
+            t("set_transition", "Set how main clips arrive. Use ids [\"all\"] for every join.", ["ids": list(["type": "string"], "Ids of the clips that come in"), "kind": s("Transition, or none", ["none"] + Transition.Kind.allCases.map(\.rawValue)), "seconds": n("Length, usually 0.3 to 0.8. Left out, the length that suits it"), "from": s("The side the new clip comes from, for \(Transition.Kind.allCases.filter(\.turns).map(\.rawValue).joined(separator: ", "))", Transition.Way.allCases.map(\.rawValue)), "sound": s("A sound played with it, by name from find_sounds, or \"auto\" for the one that suits it. It follows the join when things move"), "sound_volume_db": n("How loud that sound is, -6 if left out")], ["ids", "kind"]),
             t("freeze_frame", "Hold the frame at a time as a still.", ["time": n("Seconds"), "seconds": n("How long to hold it")], ["time", "seconds"]),
             t("add_title", "Put text on screen. A template gives a designed look with movement; anything else you set changes it.", titleBits.merging(["template": s("Designed title", TitleTemplate.all.map(\.id)), "time": n("Start, seconds"), "seconds": n("How long")]) { a, _ in a }.merging(titlePlace) { a, _ in a }, ["text", "time", "seconds"]),
             t("set_title", "Change a title's words, style, size or place.", titleBits.merging(titlePlace) { a, _ in a }.merging(["id": s("Id")]) { a, _ in a }, ["id"]),
@@ -428,7 +428,13 @@ public actor Toolbox {
         case "set_transition":
             let k = a.str("kind") ?? "none", kind = Transition.Kind(rawValue: k)
             guard k == "none" || kind != nil else { throw ManiaicError("“kind” can be: none, \(Transition.Kind.allCases.map(\.rawValue).joined(separator: ", ")).") }
-            let who = Set(try ids(a, c)); for j in c.segments.indices where who.contains(c.segments[j].id) && (j > 0 || a.strs("ids") != ["all"]) { c.segments[j].transition = kind.map { Transition($0, a.num("seconds") ?? 0.5) } }
+            var made = kind.map { Transition($0, a.num("seconds") ?? $0.length) }
+            if let w = a.str("from") { guard let way = Transition.Way(rawValue: w) else { throw ManiaicError("“from” can be: left, right, top, bottom.") }; made?.way = way }
+            if let n = a.str("sound"), n != "none", made != nil {
+                if n == "auto" { made?.sound = kind?.sound } else if let e = SoundEffect.named(n) { made?.sound = e.title } else if let t = LibraryTrack.named(n) { made?.sound = t.title } else { throw ManiaicError("There's no sound called “\(n)”. Look with find_sounds.") }
+                made?.soundDB = a.num("sound_volume_db")
+            }
+            let who = Set(try ids(a, c)); for j in c.segments.indices where who.contains(c.segments[j].id) && (j > 0 || a.strs("ids") != ["all"]) { c.segments[j].transition = made }
         case "freeze_frame": guard c.freeze(at: try a.needNum("time"), for: try a.needNum("seconds"), rate: rate) else { throw ManiaicError("There's no clip at that time.") }
         case "add_title":
             let made = try a.str("template").map { n in guard let x = TitleTemplate.all.first(where: { $0.id == n }) else { throw ManiaicError("There's no title template “\(n)”.") }; return x }
@@ -710,7 +716,7 @@ public actor Toolbox {
             var e: [String] = []
             if let r = s.rampTo { e.append("speed \(f(s.speed)) to \(f(r))") } else if s.speed != 1 { e.append("speed \(f(s.speed))") }; if s.smooth { e.append("smooth") }; if c.lead(x.index) != 0 { e.append("sound starts \(f(abs(s.lead))) s \(s.lead > 0 ? "early" : "late")") }; if s.reversed { e.append("reversed") }; if s.freeze > 0 { e.append("still frame") }; if s.muted { e.append("muted") }; if s.volumeDB != 0 { e.append("\(f(s.volumeDB)) dB") }
             if s.off { e.append("off") }
-            if let t = s.transition { e.append("\(t.kind.rawValue) in \(f(t.duration)) s") }
+            if let t = s.transition { e.append("\(t.kind.rawValue) in \(f(t.duration)) s\(t.sound.map { " with the sound \($0)" } ?? "")") }
             let said = clip?.words.filter { s.span.contains($0.span.mid) }.prefix(9).map(\.text).joined(separator: " ") ?? ""
             o.append("\(x.index + 1). \(short(s.id)) \(f(x.at))-\(f(x.end)) \(clip?.name ?? "missing")\(said.isEmpty ? "" : " “\(said)”")\(e.isEmpty ? "" : " [\(e.joined(separator: ", "))]")\(look(s.look))")
         }

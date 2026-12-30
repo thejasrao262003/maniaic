@@ -41,7 +41,7 @@ public enum Compositor {
 
     public static func layoutKey(_ cut: Cut, _ project: Project) -> String {
         var k = "\(project.rate)"
-        for s in cut.segments { k += "|\(s.id)\(s.source)\(s.start),\(s.end),\(s.speed),\(s.reversed),\(s.freeze),\(s.muted),\(s.transition?.duration ?? 0),\(s.rampTo ?? -1),\(s.smooth),\(s.lead),\(s.look.steady != nil),\(s.off),\(s.look.clean ?? 0)" }
+        for s in cut.segments { k += "|\(s.id)\(s.source)\(s.start),\(s.end),\(s.speed),\(s.reversed),\(s.freeze),\(s.muted),\(s.transition?.duration ?? 0)\(s.transition?.sound ?? ""),\(s.rampTo ?? -1),\(s.smooth),\(s.lead),\(s.look.steady != nil),\(s.off),\(s.look.clean ?? 0)" }
         for i in cut.items where cut.shows(i) { k += "|\(i.id)\(i.kind)\(i.source?.uuidString ?? "")\(i.start),\(i.at),\(i.length),\(i.speed),\(i.lane),\(i.look.steady != nil),\(i.look.clean ?? 0)" }
         for i in cut.items where cut.shows(i) && i.look.model?.worn != nil { k += "|worn \(i.id)\(i.at),\(i.length)" }
         k += "|\(cut.mixer.filter { $0.value.pan != 0 }.keys.sorted())|\(cut.canvas.hdr == true)|\(cut.mixer.keys.sorted().map { cut.mixer[$0]!.plugins?.map(\.id) ?? [] })"
@@ -76,8 +76,8 @@ public enum Compositor {
 
     /// `from` is where reading will start, when it isn't the beginning.
     public static func build(_ cut: Cut, project: Project, cache: MediaCache, videoless: Bool = false, short: Double? = nil, meters: Meters? = nil, proxies: Bool = false, clear: Bool = false, from entry: Double = 0) async throws -> Playable {
-        let key = layoutKey(cut.visible, project), project = try await Nests.ready(project, for: cut.visible, cache: cache)
-        let comp = AVMutableComposition(), rate = project.rate, cut = cut.visible
+        let key = layoutKey(cut.visible, project), ready = try await Nests.ready(project, for: cut.visible, cache: cache)
+        let (cut, project) = cut.visible.withTransitionSounds(ready), comp = AVMutableComposition(), rate = project.rate
         let scale = CMTimeScale(rate.num * 20)
         func time(_ s: Double) -> CMTime { CMTime(value: CMTimeValue((s * Double(scale)).rounded()), timescale: scale) }
         func track(_ m: AVMediaType) -> AVMutableCompositionTrack { comp.addMutableTrack(withMediaType: m, preferredTrackID: kCMPersistentTrackID_Invalid)! }
@@ -234,7 +234,7 @@ public enum Compositor {
 
     /// Applies looks, titles, captions and volume to footage that's already laid out. Cheap enough to run while a slider moves.
     public static func restyle(_ p: Playable, _ cut: Cut, project: Project, short: Double? = nil, meters: Meters? = nil) -> Playable {
-        let cut = cut.visible
+        let (cut, project) = cut.visible.withTransitionSounds(project)
         return Playable(composition: p.composition, audioMix: mix(p.layout, cut, project, meters), videoComposition: p.layout.hasPicture ? direct(p.layout, cut, project, short) : nil, layoutKey: p.layoutKey, layout: p.layout)
     }
 
@@ -247,7 +247,7 @@ public enum Compositor {
             guard let pic = layout.pictures[s.id] else { continue }
             let a = half(cut, p.index, rate), b = half(cut, p.index + 1, rate)
             var l = Show.Layer(what: pic.what, begin: p.at - a, end: p.end + b, from: p.at, look: s.look.awake, size: pic.size, transform: pic.transform, isMain: true, length: s.length)
-            if let t = s.transition { l.arrive = p.index == 0 ? (t.kind == .black ? .dissolve : t.kind, 0, min(t.duration, s.length)) : a > 0 ? (t.kind, p.at - a, a * 2) : nil }
+            if let t = s.transition { l.arrive = p.index == 0 ? (t.kind == .black ? Transition(.dissolve, t.duration) : t, 0, min(t.duration, s.length)) : a > 0 ? (t, p.at - a, a * 2) : nil }
             l.faces = project.faces[s.source] ?? []
             l.footageTime = { s.source(at: $0) }; l.head = layout.heads[s.id]
             if let k = s.look.steady, let st = layout.steps[s.id] { let p = Steadier.path(st, amount: k); l.steady = (p.zoom, { p.shift(s.source(at: $0)) }) }

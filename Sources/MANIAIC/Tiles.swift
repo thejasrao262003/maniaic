@@ -27,6 +27,15 @@ struct LiveTile: View {
     @ViewBuilder private func shown(_ i: CGImage?) -> some View { if let i { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(Theme.faint.ui) } }
 }
 
+/// Narrows a long list to one group.
+struct Chips: View {
+    let all: [String]; @Binding var pick: String?; var inset = 14.0
+    var body: some View { ScrollView(.horizontal) { HStack(spacing: 6) { chip("All", nil); ForEach(all, id: \.self) { chip($0, $0) } }.padding(.horizontal, inset) }.scrollIndicators(.never) }
+    private func chip(_ t: String, _ g: String?) -> some View {
+        Button { pick = g } label: { Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle((pick == g ? Theme.text : Theme.second).ui).padding(.horizontal, 10).frame(height: 26).background((pick == g ? Theme.hover : Theme.raised).ui, in: Capsule()).contentShape(Capsule()) }.buttonStyle(.plain).accessibilityAddTraits(pick == g ? .isSelected : [])
+    }
+}
+
 /// Caption lines, and how they look.
 struct CaptionsBrowser: View {
     @ObservedObject var model: AppModel

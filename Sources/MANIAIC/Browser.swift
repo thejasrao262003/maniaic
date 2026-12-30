@@ -341,23 +341,52 @@ private struct TransitionsTab: View {
         guard let x = thumbs.image(a.source, at: u), let y = thumbs.image(b.source, at: v) else { return nil }
         return (x, y, "\(a.source) \(Int(u * 10)) \(b.source) \(Int(v * 10))")
     }
+    @ViewState private var group: String?
     var body: some View {
-        let s = sides, a = arrive, found = Transition.Kind.allCases.filter { finds(query, $0.title) }
+        let s = sides, a = arrive, all = Transition.Kind.allCases.filter { finds(query, $0.title, $0.words, $0.group.rawValue) }, found = all.filter { group == nil || !query.isEmpty || $0.group.rawValue == group }
         VStack(alignment: .leading, spacing: 14) {
-            Text("Goes on the join before \(model.selection.isEmpty ? "the clip under the playhead" : "the selected clip"). Point at one to see it.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
-            if let a {
-                VStack(alignment: .leading, spacing: 8) {
-                    SliderRow(title: "Length", value: a.duration, range: 0.1...2, neutral: 0.5, text: { String(format: "%.1f s", $0) }, set: { v in let ids = model.targets; model.live("Transition length") { c in for i in c.segments.indices where ids.contains(c.segments[i].id) { c.segments[i].transition?.duration = v } } }, done: model.endLive)
-                    HStack { Button("Use on every join") { model.transition(a.kind, seconds: a.duration, everywhere: true) }.buttonStyle(PillButton()); Button("Remove") { model.transition(nil) }.buttonStyle(PillButton()) }
-                }
-            }
+            if let a { settings(a) } else { Text("Goes on the join before \(model.selection.isEmpty ? "the clip under the playhead" : "the selected clip"). Point at one to see it.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
+            Toggle("Add the sound that suits it", isOn: $model.soundWithTransition).toggleStyle(.checkbox).font(.system(size: 12))
+            if query.isEmpty { Chips(all: Transition.Group.allCases.map(\.rawValue), pick: $group, inset: 0) }
             if found.isEmpty { nothing(query) }
-            LazyVGrid(columns: pair, spacing: 12) {
-                ForEach(found, id: \.self) { k in
-                    LiveTile(title: k.title, on: a?.kind == k, key: "t \(k) \(s?.2 ?? "")", rest: [.black, .flip].contains(k) ? 0.28 : 0.5, go: { model.transition(k, seconds: a?.duration ?? 0.5) }) { t in s.flatMap { Swatch.transition(k, $0.0, $0.1, t) } }
+            ForEach(Transition.Group.allCases.filter { g in found.contains { $0.group == g } }, id: \.self) { g in
+                Heading(g.rawValue)
+                LazyVGrid(columns: pair, spacing: 12) {
+                    ForEach(found.filter { $0.group == g }, id: \.self) { k in
+                        let way = a?.kind == k ? a?.way : nil
+                        LiveTile(title: k.title, on: a?.kind == k, key: "t \(k) \(way?.rawValue ?? "") \(s?.2 ?? "")", rest: k.rest, go: { model.transition(k) }) { t in s.flatMap { Swatch.transition(Transition(k, way: way), $0.0, $0.1, t) } }
+                    }
                 }
             }
         }
+    }
+    private func live(_ name: String, _ change: @escaping (inout Transition) -> Void) { let ids = model.targets; model.live(name) { c in for i in c.segments.indices where ids.contains(c.segments[i].id) { if var t = c.segments[i].transition { change(&t); c.segments[i].transition = t } } } }
+    private func set(_ name: String, _ change: @escaping (inout Transition) -> Void) { live(name, change); model.endLive() }
+    private func settings(_ a: Transition) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Heading(a.kind.title)
+            SliderRow(title: "Length", value: a.duration, range: 0.1...2, neutral: a.kind.length, text: { String(format: "%.1f s", $0) }, set: { v in live("Transition length") { $0.duration = v } }, done: model.endLive)
+            if a.kind.turns {
+                HStack(spacing: 4) {
+                    Text("Comes from").font(.system(size: 12)).foregroundStyle(Theme.second.ui); Spacer()
+                    ForEach([(Transition.Way.left, "arrow.right"), (.right, "arrow.left"), (.top, "arrow.down"), (.bottom, "arrow.up")], id: \.0) { w, icon in
+                        let on = (a.way ?? a.kind.usual) == w
+                        Button { set("Transition direction") { $0.way = w } } label: { Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle((on ? Theme.text : Theme.second).ui).frame(width: 28, height: 24).background((on ? Theme.hover : Theme.raised).ui, in: RoundedRectangle(cornerRadius: 6)) }.buttonStyle(.plain).help(w.title).accessibilityLabel(w.title).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+            HStack {
+                Text("Sound").font(.system(size: 12)).foregroundStyle(Theme.second.ui); Spacer()
+                Menu(a.sound ?? "None") {
+                    Button("None") { set("Transition sound") { $0.sound = nil } }
+                    if let n = a.kind.sound { Button("\(n), suits this one") { set("Transition sound") { $0.sound = n } } }
+                    Divider()
+                    ForEach(SoundEffect.Group.allCases, id: \.self) { g in Menu(g.rawValue) { ForEach(SoundEffect.all.filter { $0.group == g }, id: \.id) { e in Button(e.title) { set("Transition sound") { $0.sound = e.title } } } } }
+                }.menuStyle(.button).controlSize(.small).fixedSize()
+            }
+            if a.sound != nil { SliderRow(title: "Loudness", value: a.soundDB ?? -6, range: -30...6, neutral: -6, text: { String(format: "%.0f dB", $0) }, set: { v in live("Transition loudness") { $0.soundDB = v } }, done: model.endLive) }
+            HStack { Button("Use on every join") { model.transition(a, everywhere: true) }.buttonStyle(PillButton()); Button("Remove") { model.transition(nil as Transition?) }.buttonStyle(PillButton()) }
+        }.padding(.bottom, 4)
     }
 }
 

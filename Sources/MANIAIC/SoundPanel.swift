@@ -79,7 +79,7 @@ struct AudioPanel: View {
         let music = model.audioPage == .music, groups = all.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
         let rows = all.filter { (group == nil || $0.group == group) && finds(query, $0.title, $0.words, $0.group, $0.by ?? "") }
         SearchField(text: $query, prompt: music ? "Find music by mood or use" : "Find a sound").padding(.horizontal, 14).padding(.bottom, 8)
-        ScrollView(.horizontal) { HStack(spacing: 6) { chip("All", nil); ForEach(groups, id: \.self) { chip($0, $0) } }.padding(.horizontal, 14) }.scrollIndicators(.never).padding(.bottom, 8)
+        Chips(all: groups, pick: $group).padding(.bottom, 8)
         if music { Toggle("End with the video", isOn: $model.fitMusic).toggleStyle(.checkbox).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8).help("Shortens or extends the music where it won't be noticed, so its own ending lands on the end of the video") }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
@@ -90,9 +90,6 @@ struct AudioPanel: View {
                 }
             }.padding(.horizontal, 8).padding(.bottom, 18)
         }.scrollIndicators(.never)
-    }
-    private func chip(_ t: String, _ g: String?) -> some View {
-        Button { group = g } label: { Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle((group == g ? Theme.text : Theme.second).ui).padding(.horizontal, 10).frame(height: 26).background((group == g ? Theme.hover : Theme.raised).ui, in: Capsule()).contentShape(Capsule()) }.buttonStyle(.plain).accessibilityAddTraits(group == g ? .isSelected : [])
     }
 }
 

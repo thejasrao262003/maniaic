@@ -114,6 +114,7 @@ import ManiaicCore
     struct Snap { var cuts: [Cut]; var clips: [SourceClip] }
     struct Correction: Identifiable { let id = UUID(); let clip: UUID; let words: Range<Int>; var text: String }
     /// The strip down the left side.
+    @Published var soundWithTransition = UserDefaults.standard.object(forKey: "soundWithTransition") as? Bool ?? true { didSet { UserDefaults.standard.set(soundWithTransition, forKey: "soundWithTransition") } }
     enum Browser: String, CaseIterable { case script = "Script", media = "Media", captions = "Captions", text = "Text", effects = "Effects", transitions = "Transitions", audio = "Audio"
         var icon: String { switch self { case .script: "text.quote"; case .media: "photo.on.rectangle"; case .captions: "captions.bubble"; case .text: "textformat"; case .effects: "sparkles"; case .transitions: "rectangle.righthalf.inset.filled.arrow.right"; case .audio: "music.note" } }
     }
@@ -556,9 +557,14 @@ import ManiaicCore
         edit("Add title") { $0.place(it) }
         selection = [it.id]; side = .adjust
     }
-    func transition(_ k: Transition.Kind?, seconds: Double = 0.5, everywhere: Bool = false) {
+    func transition(_ t: Transition?, everywhere: Bool = false) {
         let ids = targets
-        edit(k == nil ? "Remove transition" : "Transition") { c in for i in c.segments.indices where everywhere ? i > 0 : ids.contains(c.segments[i].id) { c.segments[i].transition = k.map { Transition($0, seconds) } } }
+        edit(t == nil ? "Remove transition" : "Transition") { c in for i in c.segments.indices where everywhere ? i > 0 : ids.contains(c.segments[i].id) { c.segments[i].transition = t } }
+    }
+    /// Puts one on, keeping a length the person chose.
+    func transition(_ k: Transition.Kind) {
+        let ids = targets, had = cut?.segments.first { ids.contains($0.id) }?.transition
+        transition(Transition(k, had.flatMap { $0.duration == $0.kind.length ? nil : $0.duration } ?? k.length, way: k.turns ? had?.way : nil, sound: soundWithTransition ? k.sound : nil))
     }
     func setSpeed(_ v: Double) { let ids = targets, r = project.rate; edit("Speed") { c in ids.forEach { c.setSpeed($0, v, rate: r) } } }
     func freezeFrame() { let t = clock.time, r = project.rate; edit("Still frame") { $0.freeze(at: t, for: 2, rate: r) } }

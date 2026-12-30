@@ -616,7 +616,7 @@ final class TimelineNSView: NSView {
             if !cams.isEmpty { let sub = NSMenu(); for k in cams { sub.addItem(Action(k.name) { model.secondCamera(k) }) }; let i = NSMenuItem(title: "Show another camera", action: nil, keyEquivalent: ""); i.submenu = sub; m.addItem(i) }
             add("Detach sound") { model.detachSound() }
             add("Hold a still frame here") { model.freezeFrame() }
-            if c.segment.transition != nil { add("Remove transition") { model.transition(nil) } }
+            if c.segment.transition != nil { add("Remove transition") { model.transition(nil as Transition?) } }
         }
         m.addItem(.separator()); add("Take out and leave a gap") { model.lift() }; add("Delete") { model.deleteSelection() }
         return m

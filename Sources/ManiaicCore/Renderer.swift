@@ -22,7 +22,7 @@ final class Show: @unchecked Sendable {
         var length = 0.0
         var fadeIn = 0.0, fadeOut = 0.0
         /// How it arrives: kind, start and length.
-        var arrive: (Transition.Kind, Double, Double)?
+        var arrive: (Transition, Double, Double)?
         var footageTime: (@Sendable (Double) -> Double)?
         var faces: [Face] = []
         /// How far to nudge a shaky frame at a moment, and how much to zoom in to hide the edges.
@@ -198,24 +198,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         return effects(o, look, at: t)
     }
 
-    static func blend(_ kind: Transition.Kind, _ a: CIImage, _ b: CIImage, _ k: Double, _ r: CGRect) -> CIImage {
-        let e = k * k * (3 - 2 * k)
-        func move(_ i: CIImage, _ x: Double) -> CIImage { i.transformed(by: CGAffineTransform(translationX: x * r.width, y: 0)) }
-        func fade(_ i: CIImage, _ o: Double) -> CIImage { opacity(i, o) }
-        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: r)
-        switch kind {
-        case .dissolve: return fade(b, e).composited(over: a)
-        case .black: return k < 0.5 ? fade(a, 1 - e * 2).composited(over: black) : fade(b, e * 2 - 1).composited(over: black)
-        case .slide: return move(b, 1 - e).composited(over: a)
-        case .push: return move(b, 1 - e).composited(over: move(a, -e)).composited(over: black)
-        case .wipe: return b.cropped(to: CGRect(x: 0, y: 0, width: r.width * e, height: r.height)).composited(over: a)
-        case .zoom:
-            func grow(_ i: CIImage, _ s: Double) -> CIImage { i.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: s, y: s).translatedBy(x: -r.midX, y: -r.midY)) }
-            return fade(grow(b, 1.25 - 0.25 * e), e).composited(over: grow(a, 1 + 0.35 * e)).composited(over: black)
-        case .flip: return Space.flip(a, b, e, r, over: black)
-        case .cube: return Space.cube(a, b, e, r, over: black)
-        }
-    }
+    static func blend(_ t: Transition, _ a: CIImage, _ b: CIImage, _ k: Double, _ r: CGRect) -> CIImage { Crossing.draw(t, a, b, k, r) }
 
     static func opacity(_ i: CIImage, _ o: Double) -> CIImage {
         if o >= 0.999 { return i }
@@ -479,11 +462,11 @@ public enum Swatch {
         return Renderer.ctx.createCGImage(o, from: r)
     }
     /// A transition between two stills, `k` of the way through.
-    public static func transition(_ kind: Transition.Kind, _ a: CGImage, _ b: CGImage, _ k: Double) -> CGImage? {
+    public static func transition(_ t: Transition, _ a: CGImage, _ b: CGImage, _ k: Double) -> CGImage? {
         let r = CGRect(x: 0, y: 0, width: a.width, height: a.height)
         var to = CIImage(cgImage: b); let s = max(r.width / to.extent.width, r.height / to.extent.height)
         to = to.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: s, y: s).translatedBy(x: -to.extent.midX, y: -to.extent.midY)).cropped(to: r)
-        return Renderer.ctx.createCGImage(Renderer.blend(kind, CIImage(cgImage: a), to, k, r).cropped(to: r), from: r)
+        return Renderer.ctx.createCGImage(Renderer.blend(t, CIImage(cgImage: a), to, k, r).cropped(to: r), from: r)
     }
 
     /// Where a piece sits in the frame at a moment: its box before rotation, in shares of the frame from the bottom left.
