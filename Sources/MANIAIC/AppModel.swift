@@ -944,7 +944,7 @@ import ManiaicCore
         let hasVideo = cut.items.contains { !$0.isSound } || project.clips.contains { c in c.hasVideo && cut.segments.contains { $0.source == c.id } }
         var ext = f.ext, name = "\(title) - \(cut.title)"; if case .movie = f, !hasVideo { ext = "m4a" }
         name = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        let p = NSSavePanel(); p.nameFieldStringValue = "\(name).\(ext)"; p.allowedContentTypes = [UTType(filenameExtension: ext) ?? .data]
+        let p = NSSavePanel(); p.nameFieldStringValue = ext.isEmpty ? name : "\(name).\(ext)"; p.allowedContentTypes = [ext.isEmpty ? .folder : UTType(filenameExtension: ext) ?? .data]
         guard let url = Driver.live?.answer()?.first ?? (p.runModal() == .OK ? p.url : nil) else { return }
         guard !project.clips.contains(where: { $0.path == url.path }) else { problem = "That would replace your original footage. Choose another name."; return }
         let proj = project
@@ -988,8 +988,8 @@ extension AppModel {
                 let name = "\(base) - \(c.title)".replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
                 let picture = c.items.contains { !$0.isSound } || c.segments.contains { p.clip($0.source)?.hasVideo == true }
                 var ext = f.ext; if case .movie = f, !picture { ext = "m4a" }
-                var u = dir.appendingPathComponent("\(name).\(ext)"), k = 2
-                while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(name) \(k).\(ext)"); k += 1 }   // never replaces anything
+                let dot = ext.isEmpty ? "" : ".\(ext)"; var u = dir.appendingPathComponent(name + dot), k = 2
+                while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(name) \(k)\(dot)"); k += 1 }   // never replaces anything
                 do { try await write(c, p, f, name, options: options, to: u) { (Double(n) + $0) / Double(cuts.count) }; done.append(u) } catch { problem = "“\(c.title)” didn't export: \(error.localizedDescription)"; break }
             }
             if !done.isEmpty { let d = done; banner = Banner(text: "Exported \(d.count) of \(cuts.count) cuts", action: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(d) } }

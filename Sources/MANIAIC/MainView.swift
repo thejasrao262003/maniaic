@@ -374,15 +374,17 @@ struct Toast: View {
 struct ExportSheet: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @ViewState private var format = AppModel.Format.movie(.hd)
+    @ViewState private var format = Exporter.Preset(rawValue: UserDefaults.standard.string(forKey: "exportFormat") ?? "").map(AppModel.Format.movie) ?? .movie(.hd)
     @ViewState private var also: Set<UUID> = []
     @ViewState private var part = false
     @ViewState private var fps = 0.0
     @ViewState private var limited = false
+    @ViewState private var bare = false
     @ViewState private var mb = 25.0
     private var isMovie: Bool { if case .movie(let p) = format { p != .sound } else { false } }
-    private var options: Exporter.Options { var o = Exporter.Options(); if part, !many { o.range = model.range }; if isMovie, fps > 0 { o.fps = fps }; if limited, canLimit { o.megabytes = max(0.1, mb) }; return o }
-    private var canLimit: Bool { if case .movie(let p) = format { p != .prores } else { false } }
+    private var options: Exporter.Options { var o = Exporter.Options(); if part, !many { o.range = model.range }; if isMovie, fps > 0 { o.fps = fps }; if limited, canLimit { o.megabytes = max(0.1, mb) }; o.bare = bare && isMovie; return o }
+    private var canLimit: Bool { if case .movie(let p) = format { p.canLimit } else { false } }
+    private var movie: Exporter.Preset? { if case .movie(let p) = format { p } else { nil } }
     private var many: Bool { !also.isEmpty }
     private var isFile: Bool { if case .movie = format { false } else { format != .captions && format != .vtt } }
     var body: some View {
@@ -394,9 +396,11 @@ struct ExportSheet: View {
             }
             if let c = model.cut {
                 if case .movie(let p) = format, p != .sound { let s = size(c, p); Text("\(Int(s.width)) × \(Int(s.height)), \(clock(options.range?.length ?? c.fullDuration))").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary) }
-                if c.canvas.hdr == true, isMovie { Text(format == .movie(.prores) ? "HDR, 10-bit ProRes." : "HDR, 10-bit HEVC. Players without HDR show it with ordinary brightness.").font(.system(size: 12)).foregroundStyle(.secondary) }
+                if c.canvas.hdr == true, isMovie, movie?.isClear != true, movie != .gif { Text(format == .movie(.prores) ? "HDR, 10-bit ProRes." : "HDR, 10-bit HEVC. Players without HDR show it with ordinary brightness.").font(.system(size: 12)).foregroundStyle(.secondary) }
                 if let x = model.range { Toggle("Only the marked part, \(clock(x.start, tenths: true)) to \(clock(x.end, tenths: true))", isOn: $part).toggleStyle(.checkbox).disabled(many) }
-                if isMovie { Picker("Frames per second", selection: $fps) { Text("Same as footage").tag(0.0); ForEach([23.976, 24, 25, 29.97, 30, 50, 60], id: \.self) { Text($0.formatted()).tag($0) } } }
+                if isMovie, !many || movie?.isClear == true { Toggle("Only titles, captions and overlays, without the main footage", isOn: $bare).toggleStyle(.checkbox) }
+                if let m = movie, let t = note(m, c) { Text(t).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if isMovie { Picker("Frames per second", selection: $fps) { Text(movie == .gif ? "15, for a small file" : "Same as footage").tag(0.0); ForEach([23.976, 24, 25, 29.97, 30, 50, 60], id: \.self) { Text($0.formatted()).tag($0) } } }
                 if canLimit {
                     HStack { Toggle("Keep the file under", isOn: $limited).toggleStyle(.checkbox); TextField("", value: $mb, format: .number).frame(width: 60).disabled(!limited).multilineTextAlignment(.trailing).accessibilityLabel("Megabytes"); Text("MB"); Spacer() }
                     if limited { Text("The picture gets smaller if that's needed to keep it clean.").font(.system(size: 12)).foregroundStyle(.secondary) }
@@ -412,14 +416,22 @@ struct ExportSheet: View {
                 }
             }
             let n = model.openQuestions.count
-            if n > 0 { Text("\(n) edit\(n == 1 ? "" : "s") may change what you meant. They're marked “Check this” in the script.").foregroundStyle(Theme.accent.ui).fixedSize(horizontal: false, vertical: true) }
+            if n > 0 { Text("\(n) edit\(n == 1 ? "" : "s") may change what you meant. \(n == 1 ? "It's" : "They're") marked “Check this” in the script.").foregroundStyle(Theme.accent.ui).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer(); Button(n > 0 ? "Go back and check" : "Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button((n > 0 ? "Export anyway" : many ? "Export \(also.count + 1) cuts" : "Export") + "…") { dismiss(); let f = format, ids = also, o = options; DispatchQueue.main.async { if ids.isEmpty { model.export(f, options: o) } else { model.exportAll(ids.union(model.cutID.map { [$0] } ?? []), f, options: o) } } }.keyboardShortcut(.defaultAction)
+                Button((n > 0 ? "Export anyway" : many ? "Export \(also.count + 1) cuts" : "Export") + "…") { if let movie { UserDefaults.standard.set(movie.rawValue, forKey: "exportFormat") }; dismiss(); let f = format, ids = also, o = options; DispatchQueue.main.async { if ids.isEmpty { model.export(f, options: o) } else { model.exportAll(ids.union(model.cutID.map { [$0] } ?? []), f, options: o) } } }.keyboardShortcut(.defaultAction)
             }
         }.padding(22).frame(width: 460).onAppear { part = model.range != nil }
     }
-    private func size(_ c: Cut, _ p: Exporter.Preset) -> CGSize { Compositor.renderSize(c, model.project, short: p.short) }
+    private func size(_ c: Cut, _ p: Exporter.Preset) -> CGSize { let own = Compositor.renderSize(c, model.project); return p == .gif && min(own.width, own.height) < 480 ? own : Compositor.renderSize(c, model.project, short: p.short) }
+    private func note(_ p: Exporter.Preset, _ c: Cut) -> String? {
+        switch p {
+        case .alpha: "Empty parts stay see-through, for laying over video in another editor. The file is large."
+        case .frames: "One picture for every frame, in a folder. Empty parts stay see-through. There's no sound."
+        case .gif: (options.range?.length ?? c.fullDuration) > Exporter.longestGIF + 0.01 ? "A GIF can be up to \(Int(Exporter.longestGIF)) seconds. Mark a shorter part with I and O first." : "Plays by itself, over and over, without sound. Short parts make the best GIFs."
+        default: nil
+        }
+    }
 }
 
 struct SettingsView: View {
