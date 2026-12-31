@@ -20,8 +20,8 @@ struct GraphicsTab: View {
                 Heading(g.rawValue)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: elements && g != .backdrops ? 3 : 2), spacing: 12) {
                     ForEach(found.filter { $0.plan.group == g }, id: \.self) { d in
-                        let shown = d.plan.photos > 0 ? mine : []
-                        LiveTile(title: d.title, help: "Add at the playhead", key: "g \(d.rawValue) \(d.plan.photos > 0 ? tag : "")", rest: d.rest, run: d.plan.seconds, go: { model.add(d) }) { t in Swatch.graphic(Graphic(d), t, photos: shown) }
+                        let shown = d.plan.photos > 0 ? mine : [], g: Graphic = { var g = Graphic(d); model.brand?.style(&g); return g }()
+                        LiveTile(title: d.title, help: "Add at the playhead", key: "g \(d.rawValue) \(d.plan.photos > 0 ? tag : "") \(g.colours.joined()) \(g.font ?? "")", rest: d.rest, run: d.plan.seconds, go: { model.add(d) }) { t in Swatch.graphic(g, t, photos: shown) }
                     }
                 }
             }

@@ -192,7 +192,7 @@ struct Home: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Make it yours").slate(17)
             HStack(spacing: 14) {
-                Wide(title: model.brand.map { $0.name.isEmpty ? "Your brand" : $0.name } ?? "Brand kit", about: model.brand == nil ? "Your colours, fonts and logo, on every title" : "Used for new titles. Apply it to a cut from the Text tab", go: { model.sheet = .brand }) {
+                Wide(title: model.brand.map { $0.name.isEmpty ? "Your brand" : $0.name } ?? "Brand kit", about: model.brand == nil ? "Your colours, fonts and logo, on titles and designs" : "Used for new titles and designs. Apply it to a cut from the Text tab", go: { model.sheet = .brand }) {
                     let b = model.brand ?? Brand()
                     HStack(spacing: -7) { ForEach([b.main, b.text, b.back], id: \.self) { h in Circle().fill(Color(rgba: h)).overlay(Circle().strokeBorder(Theme.hover.ui, lineWidth: 1.5)).frame(width: 30, height: 30) } }
                 }
