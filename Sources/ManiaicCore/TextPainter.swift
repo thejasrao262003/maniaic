@@ -84,11 +84,24 @@ enum TextPainter {
     }
     static func color(_ hex: String) -> NSColor { let c = RGBA(hex); return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a) }
 
+    /// The letter size, or less when one word alone is too wide for a line. Breaking a word in two never looks right.
+    static func fitted(_ t: TitleText, _ canvas: CGSize) -> Double {
+        let size = max(6, t.size * min(canvas.width, canvas.height)), s = t.text as NSString, all = CFRange(location: 0, length: s.length)
+        guard s.length > 0, let z = CFStringTokenizerCreate(nil, s, all, kCFStringTokenizerUnitLineBreak, nil) else { return size }
+        let f = font(t.font, size); var most = 0.0
+        while !CFStringTokenizerAdvanceToNextToken(z).isEmpty {
+            let r = CFStringTokenizerGetCurrentTokenRange(z), w = s.substring(with: NSRange(location: r.location, length: r.length)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !w.isEmpty { most = max(most, NSAttributedString(string: w, attributes: [.font: f]).size().width) }
+        }
+        let room = canvas.width * 0.86, edge = size * (t.box == nil ? 0.7 : 0.84)
+        return most + edge <= room ? size : max(6, size * (room - 2) / (most + edge))
+    }
+
     /// `shown` hides every letter after that many, without moving the rest.
     static func title(_ t: TitleText, canvas: CGSize, shown: Int? = nil, bare: Bool = false) -> CIImage {
         let key = "t|\(t.hashValue)|\(canvas)|\(shown ?? -1)|\(bare)" as NSString
         if let i = cache.object(forKey: key) { return i }
-        let size = max(6, t.size * min(canvas.width, canvas.height)), st = NSMutableParagraphStyle()
+        let size = fitted(t, canvas), st = NSMutableParagraphStyle()
         st.alignment = t.align == .left ? .left : t.align == .right ? .right : .center; st.lineHeightMultiple = 0.98
         let a = NSAttributedString(string: t.text.isEmpty ? " " : t.text, attributes: [.font: font(t.font, size), .foregroundColor: color(t.color), .paragraphStyle: st])
         if let f = t.finish, !t.text.isEmpty {

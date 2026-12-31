@@ -33,3 +33,14 @@ struct LetterTests {
     @Test func typingHidesTheRest() { var t = TitleText("Magic"); t.finish = .chrome; let some = pixels(TextPainter.title(t, canvas: size, shown: 2)), all = pixels(TextPainter.title(t, canvas: size)); func n(_ p: [UInt8]) -> Int { stride(from: 3, to: p.count, by: 4).count { p[$0] > 120 } }; #expect(some.count == all.count && n(some) > 0 && n(some) < n(all) * 7 / 10) }
     @Test func olderTitlesStillOpen() throws { let t = try JSONDecoder().decode(TitleText.self, from: Data(##"{"text":"a","style":"plain","font":"Futura","size":0.1,"color":"#FFFFFF","outline":0,"shadow":true,"align":"center"}"##.utf8)); #expect(t.finish == nil) }
 }
+
+struct WordFitTests {
+    @Test func aLongWordShrinksInsteadOfBreaking() {
+        let wide = CGSize(width: 1920, height: 1080), tall = CGSize(width: 1080, height: 1920); var t = TitleText("WALKER"); t.size = 0.34
+        #expect(TextPainter.fitted(t, tall) < 0.34 * 1080 * 0.8); let one = TextPainter.title(t, canvas: tall).extent; #expect(one.height < 0.34 * 1080 * 1.9, "stays on one line: \(one)")
+        t.text = "DUNE WALKER"; #expect(TextPainter.fitted(t, tall) < 0.34 * 1080)
+        t.size = 0.08; #expect(TextPainter.fitted(t, wide) == 0.08 * 1080); t.text = "Many small words that wrap onto more than one line without any trouble at all"; #expect(TextPainter.fitted(t, wide) == 0.08 * 1080)
+        // Scripts without spaces may break anywhere, so they keep their size.
+        t.text = String(repeating: "東京の夜景はとても美しい", count: 4); #expect(TextPainter.fitted(t, wide) == 0.08 * 1080); t.text = ""; #expect(TextPainter.fitted(t, wide) == 0.08 * 1080)
+    }
+}
