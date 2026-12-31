@@ -74,7 +74,7 @@ This is a full editor, not a chat box with a video attached. And it comes stocke
 | 🧊 **3D** | Blender, glTF, USDZ, FBX, OBJ, STL and PLY models, with lights, materials and their own animations. Hats, masks and characters people can wear |
 | 🎚️ **Sound** | 132 sound effects and 36 music tracks, free to use in any video. Mixer, EQ, compression, voice cleanup, ducking, loudness matching, Audio Unit plug-ins |
 | 📱 **Shapes** | Finds vertical shorts in long videos and keeps the speaker's face in frame |
-| 📦 **Export** | H.264, HEVC and ProRes, see-through ProRes 4444, PNG and GIF, plus timelines for Final Cut Pro, Resolve and Premiere |
+| 📦 **Export** | H.264, HEVC, ProRes and WebM, see-through WebM, ProRes 4444, PNG and GIF, plus timelines for Final Cut Pro, Resolve and Premiere |
 
 **[See everything it does →](docs/FEATURES.md)**
 
@@ -175,7 +175,7 @@ flowchart LR
     E --> I[📦 Export]
 ```
 
-It's native Swift, with no Electron and no package dependencies. One small library written in Rust, TinyASR, comes along for speech in more languages. The app, the chat and the MCP server all use the same editing tools.
+It's native Swift, with no Electron and no package dependencies. Two small libraries come along: TinyASR, for speech in more languages, and one that writes WebM. The app, the chat and the MCP server all use the same editing tools.
 
 | Folder | What's there |
 |---|---|
@@ -185,6 +185,7 @@ It's native Swift, with no Electron and no package dependencies. One small libra
 | [`Sources/maniaic-check`](Sources/maniaic-check) | Runs the whole path without a window |
 | [`Sounds`](Sounds) | The music and recorded sounds, with [who made each one](Sounds/CREDITS.md) |
 | [`Vendor/tinyasr`](Vendor/tinyasr) | TinyASR's library, its licence and the script that builds it |
+| [`Vendor/webm`](Vendor/webm) | The library that writes WebM, its licences and the script that builds it |
 
 ## 🚧 Not there yet
 
@@ -221,6 +222,8 @@ If MANIAIC saved you from take 38, **leave a ⭐**. It helps other people find i
 Wearing 3D models uses [Google's GNM head and landmark models](https://github.com/google/GNM) (Apache 2.0). MANIAIC downloads them from Google's pages on Hugging Face the first time you need them.
 
 Speech in many languages is written down by [TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0), which includes [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
+
+WebM files are written with [libvpx](https://chromium.googlesource.com/webm/libvpx) and [libopus](https://opus-codec.org) (both BSD).
 
 The music and recorded sounds are in the public domain, so you can use them in any video without credit. We [credit the people who made them](Sounds/CREDITS.md) anyway. The other sound effects are made by MANIAIC itself.
 
