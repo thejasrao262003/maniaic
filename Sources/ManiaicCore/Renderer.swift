@@ -173,7 +173,8 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
         } else if let b = main.last { out = (draw(b) ?? black).composited(over: black) }
         for l in live where !l.isMain {
             if case .adjust = l.what { out = adjusted(out, l, at: t, full); continue }
-            guard let i = draw(l) else { continue }
+            guard var i = draw(l) else { continue }
+            if let c = l.look.behind, let m = Grading.person(out.cropped(to: full), c) { i = Grading.masked(i, by: m.applyingFilter("CIColorInvert")) }
             if let b = l.look.blend { out = i.applyingFilter(b.filter, parameters: ["inputBackgroundImage": out]).cropped(to: full) } else { out = i.composited(over: out) }
         }
         if show.captions.on, let line = show.lines.last(where: { t >= $0.start - 1e-4 }), t < line.end {
@@ -273,7 +274,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             let d = s.shift(local)
             img = img.clampedToExtent().transformed(by: CGAffineTransform(translationX: box.midX + d.x * box.width, y: box.midY + d.y * box.height).scaledBy(x: s.zoom, y: s.zoom).translatedBy(x: -box.midX, y: -box.midY)).cropped(to: box)
         }
-        let person = !isText && look.backdrop != nil ? Grading.person(img) : nil
+        let person = !isText && look.backdrop != nil ? Grading.person(img, look.backdrop?.cut ?? Cutout()) : nil
         if look.mirrored { img = img.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: box.width, ty: 0)) }
         img = treat(img, look, at: local)
         if let b = look.backdrop, var m = person {

@@ -86,6 +86,8 @@ public struct Look: Codable, Hashable, Sendable {
     public var lut: LUT?
     public var grade: Grade?
     public var mask: Mask?
+    /// Overlays and titles: drawn behind whoever is in the picture under them.
+    public var behind: Cutout?
     public var blend: Blend?
     public var backdrop: Backdrop?
     /// Steadies shaky footage, 0 to 1.
@@ -192,7 +194,7 @@ public struct Look: Codable, Hashable, Sendable {
         }
         return l
     }
-    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && blend == nil && backdrop == nil && steady == nil && denoise == nil && clean == nil && pick == nil && (model == nil || model == ModelLook()) }
+    public var isPlain: Bool { values.isEmpty && keys.isEmpty && effects.isEmpty && filter == .none && !mirrored && lut == nil && grade == nil && mask == nil && behind == nil && blend == nil && backdrop == nil && steady == nil && denoise == nil && clean == nil && pick == nil && (model == nil || model == ModelLook()) }
 }
 
 /// A colour table from a .cube file.
@@ -283,6 +285,14 @@ public enum Blend: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// How a person is told apart from what's behind them.
+public struct Cutout: Codable, Hashable, Sendable {
+    /// Looks closer at hair and fingers. Slower.
+    public var fine = false
+    /// Moves the edge in (below 0) or out (above 0), and how soft it is.
+    public var edge = 0.0, soft = 0.0
+    public init(fine: Bool = false, edge: Double = 0, soft: Double = 0) { self.fine = fine; self.edge = min(max(edge, -1), 1); self.soft = min(max(soft, 0), 1) }
+}
 /// What happens behind a person.
 public struct Backdrop: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable { case remove, blur, color
@@ -290,6 +300,8 @@ public struct Backdrop: Codable, Hashable, Sendable {
     public var kind: Kind
     public var amount = 0.5
     public var color = "#24465A"
+    /// Nil is the usual edge.
+    public var cut: Cutout?
     public init(_ kind: Kind) { self.kind = kind }
 }
 

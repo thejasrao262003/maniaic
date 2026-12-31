@@ -155,37 +155,50 @@ enum Grading {
     static func masked(_ i: CIImage, by m: CIImage, over b: CIImage = .empty()) -> CIImage { i.applyingFilter("CIBlendWithMask", parameters: ["inputMaskImage": m, "inputBackgroundImage": b]) }
 
     /// Finds the person in a frame. Nil when there's nobody.
-    static func person(_ i: CIImage) -> CIImage? {
-        let r = VNGeneratePersonSegmentationRequest(); r.qualityLevel = .balanced; r.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    static func person(_ i: CIImage, _ how: Cutout = Cutout()) -> CIImage? {
+        let r = VNGeneratePersonSegmentationRequest(); r.qualityLevel = how.fine ? .accurate : .balanced; r.outputPixelFormat = kCVPixelFormatType_OneComponent8
         // The model works at a small size anyway, so hand it a small picture.
-        let k = min(1, 1024 / max(i.extent.width, i.extent.height)), small = i.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        let k = min(1, (how.fine ? 2048 : 1024) / max(i.extent.width, i.extent.height)), small = i.transformed(by: CGAffineTransform(scaleX: k, y: k))
         guard let c = Renderer.ctx.createCGImage(small, from: small.extent) else { return nil }
         try? VNImageRequestHandler(cgImage: c).perform([r])
         guard let b = r.results?.first?.pixelBuffer else { return nil }
         tidy(b)
-        let m = CIImage(cvPixelBuffer: b, options: [.colorSpace: NSNull()])
+        var m = CIImage(cvPixelBuffer: b, options: [.colorSpace: NSNull()]); let whole = m.extent, tall = whole.height
+        if abs(how.edge) > 0.01 { m = m.clampedToExtent().applyingFilter(how.edge > 0 ? "CIMorphologyMaximum" : "CIMorphologyMinimum", parameters: ["inputRadius": abs(how.edge) * tall * 0.02]).cropped(to: whole) }
+        if how.soft > 0.01 { m = m.clampedToExtent().applyingGaussianBlur(sigma: how.soft * tall * 0.02).cropped(to: whole) }
         return m.transformed(by: CGAffineTransform(scaleX: i.extent.width / m.extent.width, y: i.extent.height / m.extent.height).concatenating(CGAffineTransform(translationX: i.extent.minX, y: i.extent.minY)))
     }
     /// Posters and furniture sometimes pass for people. They show up as faint or tiny blobs apart from the real one; clear those.
     static func tidy(_ b: CVPixelBuffer) {
         CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
         guard let p = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return }
-        let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), row = CVPixelBufferGetBytesPerRow(b)
+        // Large masks are looked at in squares, or this would take longer than finding the person.
+        let W = CVPixelBufferGetWidth(b), H = CVPixelBufferGetHeight(b), row = CVPixelBufferGetBytesPerRow(b), z = max(1, W / 500), w = (W + z - 1) / z, h = (H + z - 1) / z
+        func at(_ x: Int, _ y: Int) -> UInt8 { p[min(H - 1, y * z + z / 2) * row + min(W - 1, x * z + z / 2)] }
         var seen = [Bool](repeating: false, count: w * h), blobs: [(px: [Int32], solid: Int)] = [], stack: [Int32] = []
-        for start in 0..<(w * h) where !seen[start] && p[start / w * row + start % w] > 24 {
+        for start in 0..<(w * h) where !seen[start] && at(start % w, start / w) > 24 {
             seen[start] = true; stack.append(Int32(start)); var px: [Int32] = [], solid = 0
             while let q = stack.popLast() {
-                let i = Int(q), x = i % w, y = i / w; px.append(q); if p[y * row + x] > 215 { solid += 1 }
+                let i = Int(q), x = i % w, y = i / w; px.append(q); if at(x, y) > 215 { solid += 1 }
                 for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] where nx >= 0 && nx < w && ny >= 0 && ny < h {
-                    let n = ny * w + nx; if !seen[n], p[ny * row + nx] > 24 { seen[n] = true; stack.append(Int32(n)) }
+                    let n = ny * w + nx; if !seen[n], at(nx, ny) > 24 { seen[n] = true; stack.append(Int32(n)) }
                 }
             }
             blobs.append((px, solid))
         }
         let most = blobs.map(\.solid).max() ?? 0
         var keep = [Bool](repeating: false, count: w * h)
-        for b in blobs where b.solid > 0 && b.solid * 20 >= most && b.solid * 3 >= b.px.count { for i in b.px { keep[Int(i)] = true } }
-        for i in keep.indices where !keep[i] { p[i / w * row + i % w] = 0 }
+        for b in blobs where b.solid > 0 && b.solid * 20 >= most && b.solid * 3 >= b.px.count {
+            for i in b.px {
+                keep[Int(i)] = true; guard z > 1 else { continue }
+                // Fine hair can fall between the points looked at, so the squares next to a person stay too.
+                let x = Int(i) % w, y = Int(i) / w; for ny in max(0, y - 1)...min(h - 1, y + 1) { for nx in max(0, x - 1)...min(w - 1, x + 1) { keep[ny * w + nx] = true } }
+            }
+        }
+        for y in 0..<h { var x = 0
+            while x < w { if keep[y * w + x] { x += 1; continue }
+                var e = x; while e < w, !keep[y * w + e] { e += 1 }
+                for r in (y * z)..<min(H, (y + 1) * z) { memset(p + r * row + x * z, 0, min(W, e * z) - x * z) }; x = e } }
     }
     static func backdrop(_ i: CIImage, _ b: Backdrop, person m: CIImage) -> CIImage {
         switch b.kind {
