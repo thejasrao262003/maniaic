@@ -682,7 +682,7 @@ import ManiaicCore
     func putBack(_ r: Removal) {
         let rate = project.rate
         let span = backSpan(r)
-        edit("Put back") { c in c.restore(source: r.source, span: span, rate: rate); c.removals.removeAll { $0.id == r.id } }
+        edit("Put back") { $0.putBack(r, span: span, rate: rate) }
         guard r.kind != .manual else { return }
         if let rule = prefs.notePutBack(r.kind) {
             banner = Banner(text: "You've put back three of these. From now on: \(rule.text.lowercased()).", action: "Don't do that") { [weak self] in self?.forget(rule) }

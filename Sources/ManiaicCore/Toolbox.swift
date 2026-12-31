@@ -858,14 +858,36 @@ extension Cut {
     public mutating func cutWords(_ clip: UUID, _ words: Range<Int>, project: Project, reason: String = "You cut this") {
         guard let c = project.clip(clip), !words.isEmpty else { return }
         let rate = project.rate, span = CutBuilder.gap(words: words, clip: c, rate: rate)
+        // A little wider than the words, for scraps of silence that go with them.
+        let near = TimeSpan(max(0, span.start - 0.6), span.end + 0.6), had = held(clip, near)
         remove(source: clip, span: span, rate: rate); dropSlivers(project)
-        removals.removeAll { $0.source == clip && $0.span.start >= span.start - 0.01 && $0.span.end <= span.end + 0.01 }
-        removals.append(Removal(source: clip, span: span, kind: .manual, text: c.words[words].map(\.text).joined(separator: " "), reason: reason, approved: true))
+        func inside(_ r: Removal) -> Bool { r.source == clip && r.span.start >= span.start - 0.01 && r.span.end <= span.end + 0.01 }
+        let under = removals.filter(inside); removals.removeAll(where: inside)
+        var r = Removal(source: clip, span: span, kind: .manual, text: c.words[words].map(\.text).joined(separator: " "), reason: reason, approved: true)
+        r.took = had.flatMap { missing(source: clip, span: $0) }.filter { $0.length > rate.frame * 0.5 }; r.under = under.isEmpty ? nil : under; removals.append(r)
+    }
+    /// The parts of a stretch of footage that are in the cut.
+    private func held(_ clip: UUID, _ x: TimeSpan) -> [TimeSpan] { missing(source: clip, span: x).reduce([x]) { l, m in l.flatMap { Cut.subtract(m, from: $0) } } }
+    /// Puts back something that was left out. A cut by hand comes back exactly as it was.
+    public mutating func putBack(_ r: Removal, span: TimeSpan? = nil, rate: FrameRate) {
+        let parts = r.took ?? []; for x in parts.isEmpty ? [span ?? r.span] : parts { restore(source: r.source, span: x, rate: rate) }
+        removals.removeAll { $0.id == r.id }; removals += r.under ?? []
     }
     public mutating func putBackWords(_ clip: UUID, _ words: Range<Int>, project: Project) {
         guard let c = project.clip(clip), !words.isEmpty else { return }
         let rate = project.rate, span = CutBuilder.gap(words: words, clip: c, rate: rate)
-        restore(source: clip, span: span, rate: rate)
-        removals.removeAll { $0.source == clip && $0.span.start >= span.start - 0.01 && $0.span.end <= span.end + 0.01 }
+        for r in removals.reversed() where r.source == clip && r.took?.isEmpty == false && r.span.overlap(span) > 0 {
+            if r.span.start >= span.start - 0.01, r.span.end <= span.end + 0.01 { putBack(r, rate: rate); continue }
+            for x in r.took! where x.overlap(span) > 0 { restore(source: clip, span: TimeSpan(max(x.start, span.start), min(x.end, span.end)), rate: rate) }
+        }
+        // Words that weren't cut by hand come with a breath either side, not the dead air around them.
+        var i = words.lowerBound
+        while i < words.upperBound {
+            guard !covers(clip, c.words[i].span.mid) else { i += 1; continue }
+            var j = i + 1; while j < words.upperBound, !covers(clip, c.words[j].span.mid) { j += 1 }
+            let g = CutBuilder.gap(words: i..<j, clip: c, rate: rate), s = CutBuilder.snug(words: i..<j, clip: c, rate: rate)
+            restore(source: clip, span: TimeSpan(s.start - g.start > 0.3 ? s.start : g.start, g.end - s.end > 0.3 ? s.end : g.end), rate: rate); i = j
+        }
+        removals.removeAll { $0.source == clip && $0.kind != .pause && $0.span.start >= span.start - 0.01 && $0.span.end <= span.end + 0.01 }
     }
 }

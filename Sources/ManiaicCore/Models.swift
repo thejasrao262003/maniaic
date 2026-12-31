@@ -228,6 +228,10 @@ public struct Removal: Codable, Identifiable, Hashable, Sendable {
     /// Set when leaving this out may change what the speaker meant.
     public var risk: String?
     public var approved: Bool
+    /// The footage a cut by hand really took out, so putting it back doesn't bring back pauses that were already gone.
+    public var took: [TimeSpan]?
+    /// What had already been left out in the same place.
+    public var under: [Removal]?
     public init(id: UUID = UUID(), source: UUID, span: TimeSpan, kind: RemovalKind, text: String = "", reason: String,
                 usedInstead: TimeSpan? = nil, risk: String? = nil, approved: Bool = false) {
         self.id = id; self.source = source; self.span = span; self.kind = kind; self.text = text

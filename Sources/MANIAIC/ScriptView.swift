@@ -141,7 +141,7 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
         case "backAll":
             guard let s = model.sentences.first(where: { $0.source == r.source && $0.span.start - 0.5 <= r.span.mid && r.span.mid <= $0.span.end + 0.5 }) else { model.putBack(r); break }
             let rate = model.project.rate, all = cut.removals.filter { $0.kind == .filler && $0.source == r.source && $0.span.overlap(s.span) > 0 }
-            model.edit("Put back") { c in for x in all { c.restore(source: x.source, span: x.span, rate: rate) }; c.removals.removeAll { x in all.contains { $0.id == x.id } } }
+            model.edit("Put back") { c in for x in all { c.putBack(x, rate: rate) } }
         default: model.putBack(r)
         }
         return true
