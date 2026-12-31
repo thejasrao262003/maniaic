@@ -23,8 +23,8 @@ import ManiaicCore
     fileprivate let model: AppModel
     private var read = 0, cursor = CGPoint(x: 700, y: 450), menu: NSMenu?, film: Film?
     /// "window 2" works in the second window that's open, such as Settings; "window 1" goes back.
-    private var nth = 0
-    private var win: NSWindow? { let w = NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil && !($0 is NSPanel) }; return w.indices.contains(nth) ? w[nth] : w.first }
+    private var nth = 0, sheet = false
+    private var win: NSWindow? { let w = NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil && !($0 is NSPanel) }, own = w.indices.contains(nth) ? w[nth] : w.first; return sheet ? own?.attachedSheet ?? own : own }
 
     static func start(_ m: AppModel) -> Bool {
         let a = CommandLine.arguments
@@ -319,7 +319,7 @@ import ManiaicCore
                 "items": c.items.map { ["at": $0.at, "end": $0.end, "lane": $0.isSound ? -$0.lane : $0.lane, "name": $0.title?.text ?? name($0.source)] as [String: Any] }]
             self.say("info " + (((try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) }) ?? "{}"))
         }
-        case "window": act { self.nth = max(0, Int(n[0]) - 1); Film.alone = self.nth > 0 }
+        case "window": act { self.sheet = rest == "sheet"; if !self.sheet { self.nth = max(0, Int(n[0]) - 1) }; Film.alone = self.sheet || self.nth > 0 }   // a number, or the sheet on the window
         case "press": act { if let p = self.part(rest) { _ = p.node.perform(Selector(("accessibilityPerformPress"))) } else { self.say("FAIL no control \(rest)") } }   // for a window that isn't in front
         case "wins": act { for w in NSApp.windows { self.say("\(type(of: w)) \(w.windowNumber) visible \(w.isVisible) \(w.frame) sheet \(w.sheetParent != nil) alpha \(w.alphaValue)") }; self.say("export \(self.model.showExport) ordered \(NSApp.orderedWindows.map(\.windowNumber))") }
         case "keys": act { self.say("key app=\(NSApp.keyWindow?.title ?? "nil") undo=\(self.model.undoStack.count) \(self.win?.isKeyWindow as Any) main \(self.win?.isMainWindow as Any) active \(NSApp.isActive) movable \(self.win?.isMovableByWindowBackground as Any) front \(String(describing: self.front?.title)) responder \(self.front?.firstResponder.map { String(reflecting: type(of: $0)) } ?? "none")") }
