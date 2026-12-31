@@ -151,16 +151,7 @@ public enum TinySpeech {
         return o
     }
 
-    /// Where the library is: inside the app, or beside the code while it's being worked on.
-    static let library: URL? = {
-        let exe = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath(), name = "libtinyasr.dylib"
-        var all = [exe.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Frameworks/" + name)]
-        #if DEBUG
-        all.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Vendor/tinyasr/" + name).standardizedFileURL)
-        #endif
-        if let r = exe.path.range(of: "/.build/") { all.append(URL(fileURLWithPath: String(exe.path[..<r.lowerBound])).appendingPathComponent("Vendor/tinyasr/" + name)) }
-        return all.first { FileManager.default.fileExists(atPath: $0.path) }
-    }()
+    static let library = Bundled.find("libtinyasr.dylib", in: "tinyasr")
     public static var available: Bool { library != nil }
 }
 
