@@ -239,6 +239,8 @@ public enum CutKind: String, Codable, CaseIterable, Sendable {
     case tight, story, natural, short
     /// What's inside a nested clip.
     case nest
+    /// A timeline someone added themselves.
+    case own
     /// The three versions made from every recording.
     public static let main: [CutKind] = [.tight, .story, .natural]
     public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
@@ -249,6 +251,7 @@ public enum CutKind: String, Codable, CaseIterable, Sendable {
         case .natural: "Closest to how you said it. Only repeats and long gaps go."
         case .short: "A short clip from the longer video."
         case .nest: "The inside of a nested clip."
+        case .own: "A timeline of your own. New cuts never replace it."
         }
     }
 }

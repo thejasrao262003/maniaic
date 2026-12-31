@@ -529,3 +529,18 @@ public enum Framing {
 
 extension Segment { /// Footage used per second on the timeline, on average.
     var pace: Double { rampTo.map { ($0 + speed) / 2 } ?? speed } }
+
+/// Timelines people add next to the three cuts.
+extension Project {
+    /// The name, with a number after it if another cut has it already.
+    public func freeName(_ want: String, except: UUID? = nil) -> String {
+        let taken = Set(cuts.filter { $0.id != except }.map { $0.title.lowercased() }); if !taken.contains(want.lowercased()) { return want }
+        var n = 2; while taken.contains("\(want) \(n)".lowercased()) { n += 1 }; return "\(want) \(n)"
+    }
+    /// A copy of a cut, or an empty timeline with the same shape and mixer when there's nothing to copy.
+    public func newTimeline(_ copy: Cut?, like c: Cut, name: String?) -> Cut {
+        var n = copy ?? Cut(kind: .own, segments: []); if copy == nil { n.canvas = c.canvas }
+        n.id = UUID(); n.kind = .own; n.name = freeName(name ?? (copy.map { ($0.title.replacing(#/ copy( \d+)?$/#, with: "")) + " copy" } ?? "Timeline")); n.versionless(); return n
+    }
+}
+private extension Cut { mutating func versionless() { reviewLog = []; notes = []; reviewedSegments = nil } }
