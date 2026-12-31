@@ -95,7 +95,7 @@ public actor Toolbox {
             t("replace_words", "Correct how something is written everywhere it's said, for captions and the script.", ["find": s("Words as they appear now"), "replace": s("Correct spelling")], ["find", "replace"], cut: false),
             t("set_speaker", "Say who is speaking in some lines.", ["lines": list(["type": "integer"], "Line numbers"), "name": s("Name; empty clears it")], ["lines", "name"], cut: false),
             t("name_speakers", "Put each speaker's name on screen the first time they talk. Set speakers first.", [:]),
-            t("translate_captions", "Show captions in another language. Without translations it uses this Mac's own, and returns the lines it couldn't do for you to translate and send back.", ["language": s("Language code such as es, or none for the words as spoken"), "translations": list(obj(["line": s("The line exactly as given"), "text": s("Its translation")], ["line", "text"]), "Your translations")], ["language"]),
+            t("translate_captions", "Show captions in another language. Without translations it uses this Mac's own, and returns the lines it couldn't do for you to translate and send back.", ["language": s("Language code such as es, or none for the words as spoken"), "translations": list(obj(["line": s("The line exactly as given"), "text": s("Its translation")], ["line", "text"]), "Your translations"), "both": b("Show the words as spoken with the translation smaller underneath")], ["language"]),
             t("search_footage", "Find moments by what's said, what's shown or writing in the picture.", ["query": s("What to look for")], ["query"], cut: false),
             t("suggest_broll", "Match the project's B-roll and pictures to what's being said. Suggests; places nothing.", [:]),
             t("cut_to_beat", "Move the joins of the main track onto the beat of the music in the cut, and mark the beats.", ["every": ["type": "integer", "description": "Use every 1st, 2nd or 4th beat; 1 if left out"], "marks_only": b("Only add markers")]),
@@ -414,13 +414,13 @@ public actor Toolbox {
             said = "The cut is now \(clockText(c.duration)) long."
         case "name_speakers": let n = c.nameSpeakers(p, style: { var t = TitleTemplate.all.first { $0.id == "name" }!.title; Brand.load()?.style(&t); return t }()); guard n > 0 else { throw ManiaicError("No new speakers to name. Use set_speaker first.") }; said = "Added \(n) name\(n == 1 ? "" : "s")."
         case "translate_captions":
-            let to = try a.need("language"); if to == "none" { c.captions.language = nil; break }
+            let to = try a.need("language"); if let v = a.flag("both") { c.captions.both = v ? true : nil }; if to == "none" { c.captions.language = nil; c.captions.both = nil; break }
             let need = Set(Translator.lines(c, p))
             for x in a.d["translations"] as? [[String: Any]] ?? [] { if let l = x["line"] as? String, let t = x["text"] as? String, need.contains(l), !t.isEmpty { p.translations[to, default: [:]][l] = t } }
             var left = Translator.missing(c, p, to: to)
             if !left.isEmpty, let r = try? await Translator.onDevice(left, from: p.clips.first { !$0.words.isEmpty }?.language, to: to) { p.translations[to, default: [:]].merge(r) { $1 }; left = Translator.missing(c, p, to: to) }
             c.captions.language = to; c.captions.on = true
-            said = left.isEmpty ? "Captions are in \(Languages.name(to))." : "These lines still need translating. Call again with translations for them:\n" + left.joined(separator: "\n")
+            said = left.isEmpty ? "Captions are in \(c.captions.both == true ? "both languages" : Languages.name(to))." : "These lines still need translating. Call again with translations for them:\n" + left.joined(separator: "\n")
         case "suggest_broll":
             await see(&p); let l = (try? await Jev.current()?.broll(c, p)) ?? Finder.broll(c, p)
             return .text(l.map { "- \(p.clip($0.clip)?.name ?? "") from \(f($0.from)) s, at \(f($0.at)) for \(f($0.length)) s: \($0.because), in “\($0.line)”" }.joined(separator: "\n").ifEmpty("Nothing in the project's B-roll clearly matches the words."))
