@@ -52,6 +52,15 @@ struct PictureTests {
         #expect(abs(half[3] - 128) < 4 && abs(half[0] - 128) < 6 && abs(half[2] - 26) < 6, "half of #FFAA33: \(half)")
         #expect(zip(a, z).allSatisfy { abs($0 - $1) <= 4 }, "straight from the cut \(a), from its film \(z)")
     }
+    /// They used to vanish, because silencing the footage also silenced its words.
+    @Test func captionsStayWithoutTheFootage() async throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("bare-\(UUID())"); defer { try? FileManager.default.removeItem(at: d) }
+        let u = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/open-gop.mov"); var c = SourceClip(path: u.path, name: "open-gop.mov", duration: 4, width: 320, height: 180, hasAudio: false); c.words = [Word("Hello", 0.2, 1), Word("there.", 1, 2)]
+        var cut = Cut(kind: .story, segments: [Segment(source: c.id, start: 0, end: 4)]); cut.captions.on = true; let p = Project(clips: [c], cuts: [cut])
+        #expect(CaptionMaker.lines(cut.dressing, project: p, maxCharacters: 40).map { CaptionMaker.join($0.words) } == CaptionMaker.lines(cut, project: p, maxCharacters: 40).map { CaptionMaker.join($0.words) } && cut.dressing.mixer["voice"]?.mute == true)
+        try await Exporter.movie(cut, project: p, cache: MediaCache(), to: d, preset: .frames, options: .init(range: TimeSpan(1, 1.1), bare: true)); let i = try picture(d.appendingPathComponent("00001.png")); var seen = 0
+        for x in stride(from: 0.02, to: 1, by: 0.02) { for y in stride(from: 0.02, to: 1, by: 0.02) where at(i, x, y)[3] > 200 { seen += 1 } }; #expect(seen > 20 && at(i, 0.05, 0.95)[3] == 0, "\(seen) solid points")
+    }
     @Test func whatCantBeExported() async throws {
         let c = SourceClip(path: "/x.mov", name: "x", duration: 100, width: 320, height: 180), cut = Cut(kind: .story, segments: [Segment(source: c.id, start: 0, end: 100)]), u = FileManager.default.temporaryDirectory.appendingPathComponent("no-\(UUID())")
         let e = await #expect(throws: ManiaicError.self) { try await Exporter.movie(cut, project: Project(clips: [c], cuts: [cut]), cache: MediaCache(), to: u, preset: .alpha, options: .init(bare: true)) }
