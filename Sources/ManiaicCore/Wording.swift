@@ -6,7 +6,8 @@ import Translation
 public enum Languages {
     /// Languages this Mac can write down, such as "fr_FR".
     public static func spoken() async -> [(id: String, name: String)] {
-        await SpeechTranscriber.supportedLocales.map { l in (l.identifier, Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier) }.sorted { $0.name < $1.name }
+        let apple = await SpeechTranscriber.supportedLocales.map(\.identifier)
+        return (apple + (TinySpeech.available ? TinySpeech.extra(besides: apple) : [])).map { ($0, name($0)) }.sorted { $0.name < $1.name }
     }
     public static func name(_ code: String) -> String { Locale.current.localizedString(forIdentifier: code) ?? code }
     public static let captions = ["es", "fr", "de", "it", "pt", "nl", "pl", "tr", "ru", "uk", "ar", "he", "hi", "id", "vi", "th", "ja", "ko", "zh", "da", "sv", "nb", "fi", "en"]

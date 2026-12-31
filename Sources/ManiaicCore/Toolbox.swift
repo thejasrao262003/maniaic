@@ -70,7 +70,7 @@ public actor Toolbox {
         }
         return [
             t("list_projects", "List the projects in MANIAIC's library.", [:], writes: false, files: true, cut: false),
-            t("create_project", "Make a project from recordings. Transcribes them and builds three cuts (tight, story, natural). Takes about 1 second per 40 seconds of footage.", ["media": list(["type": "string"], "Paths of the recordings"), "keep": s("Topics that must stay in"), "language": s("Language spoken, such as es_ES or hi_IN. Leave out for English")], ["media"], files: true, cut: false),
+            t("create_project", "Make a project from recordings. Transcribes them and builds three cuts (tight, story, natural). Takes about 1 second per 40 seconds of footage.", ["media": list(["type": "string"], "Paths of the recordings"), "keep": s("Topics that must stay in"), "language": s("Language spoken, such as es_ES, hi_IN, kn_IN or ru. Leave out for English. Some languages fetch a 30 to 40 MB model the first time")], ["media"], files: true, cut: false),
             t("add_media", "Bring in B-roll, pictures, 3D models from Blender and other programs (\(Model.types.sorted().joined(separator: ", "))), music or sound effects, ready to place with add_overlay or add_sound.", ["media": list(["type": "string"], "Paths")], ["media"], files: true, cut: false),
             t("get_project", "Overview: footage, cuts, lengths, format, captions and mixer.", [:], writes: false, cut: false),
             t("get_script", "The transcript, line by line, showing which lines are in the cut, when they play, and why others were left out.", [:], writes: false),
