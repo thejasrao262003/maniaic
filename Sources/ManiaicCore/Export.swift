@@ -4,26 +4,32 @@ import VideoToolbox
 
 public enum Exporter {
     public enum Preset: String, CaseIterable, Sendable {
-        case source, hd, uhd, hevc, prores, alpha, frames, gif, sound
+        case source, hd, uhd, hevc, webm, prores, alpha, webmClear, frames, gif, sound
         public var title: String {
             switch self {
             case .source: "Same as footage (H.264)"
             case .hd: "1080p for YouTube, TikTok, Reels"
             case .uhd: "4K for YouTube"
             case .hevc: "4K, smaller file (HEVC)"
+            case .webm: "WebM, for websites"
             case .prores: "ProRes, for more editing"
             case .alpha: "ProRes 4444, see-through (MOV)"
+            case .webmClear: "WebM, see-through, for websites and OBS"
             case .frames: "PNG pictures, see-through (folder)"
             case .gif: "GIF, small and silent"
             case .sound: "Sound only (M4A)"
             }
         }
-        public var ext: String { switch self { case .prores, .alpha: "mov"; case .sound: "m4a"; case .gif: "gif"; case .frames: ""; default: "mp4" } }
-        public var short: Double? { switch self { case .hd: 1080; case .uhd, .hevc: 2160; case .gif: 480; default: nil } }
+        public var ext: String { switch self { case .prores, .alpha: "mov"; case .sound: "m4a"; case .webm, .webmClear: "webm"; case .gif: "gif"; case .frames: ""; default: "mp4" } }
+        public var short: Double? { switch self { case .hd: 1080; case .uhd, .hevc: 2160; case .webm, .webmClear: 1080; case .gif: 480; default: nil } }
+        /// The shorter side for a cut of this size. Pictures for websites are made smaller, never bigger.
+        public func short(for own: CGSize) -> Double? { [.webm, .webmClear, .gif].contains(self) ? min(short!, own.width, own.height) : short }
+        /// Written by our own code, in ordinary brightness.
+        public var isWebM: Bool { self == .webm || self == .webmClear }
         /// Can be held under a size by lowering its quality.
-        public var canLimit: Bool { [.source, .hd, .uhd, .hevc, .sound].contains(self) }
+        public var canLimit: Bool { [.source, .hd, .uhd, .hevc, .webm, .webmClear, .sound].contains(self) }
         /// Where there's no picture, the frame stays empty instead of black.
-        public var isClear: Bool { self == .alpha || self == .frames }
+        public var isClear: Bool { self == .alpha || self == .webmClear || self == .frames }
     }
 
     /// Choices on top of a preset.
@@ -42,16 +48,16 @@ public enum Exporter {
     public static func movie(_ cut: Cut, project: Project, cache: MediaCache, to url: URL, preset: Preset = .source, options: Options = Options(), progress: (@Sendable (Double) -> Void)? = nil) async throws {
         guard cut.fullDuration > 0 else { throw ManiaicError("This cut is empty.") }
         if options.bare, !cut.captions.on, !cut.visible.items.contains(where: { !$0.isSound }) { throw ManiaicError("There are no titles, captions or overlays in this cut to export on their own.") }
-        var cut = options.bare ? cut.dressing : cut; if preset.isClear || preset == .gif { cut.canvas.hdr = nil }
+        var cut = options.bare ? cut.dressing : cut; if preset.isClear || preset == .gif || preset == .webm { cut.canvas.hdr = nil }
         if preset == .frames, FileManager.default.fileExists(atPath: url.path) { throw ManiaicError("There's already something called \(url.lastPathComponent) there. Choose another name.") }
-        let short = preset == .gif ? { let s = Compositor.renderSize(cut, project); return min(480, s.width, s.height) }() : preset.short
+        let short = preset.short(for: Compositor.renderSize(cut, project))
         let p = try await Compositor.build(cut, project: project, cache: cache, videoless: preset == .sound, short: short, clear: preset.isClear, from: options.range?.start ?? 0)
         let sound = !p.hasPicture
         let name = sound ? AVAssetExportPresetAppleM4A : preset == .prores ? AVAssetExportPresetAppleProRes422LPCM : preset == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
         let begin = max(0, options.range?.start ?? 0), finish = min(options.range?.end ?? p.length, p.length)
         guard finish - begin > project.rate.frame / 2 else { throw ManiaicError("The marked range is outside the cut.") }
         let part = CMTimeRange(start: .near(begin), end: .near(finish))
-        if preset.isClear || preset == .gif, sound { throw ManiaicError("This cut has no picture.") }
+        if preset.isClear || preset == .gif || preset == .webm, sound { throw ManiaicError("This cut has no picture.") }
         if preset == .gif, finish - begin > longestGIF + 0.01 { throw ManiaicError("A GIF can be up to \(Int(longestGIF)) seconds. Mark a shorter part, or export a video.") }
         if let f = options.fps.map({ preset == .gif ? min($0, 50) : $0 }) ?? (preset == .gif ? min(15, project.rate.fps) : nil), let vc = p.videoComposition { let r = FrameRate(approx: min(max(f, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
         let type: AVFileType = sound ? .m4a : preset == .prores || preset == .alpha ? .mov : .mp4
@@ -64,6 +70,8 @@ public enum Exporter {
         else if preset == .alpha { try await encode(p, part: part, picture: 0, sound: 1, as: .clear, type: .mov, pcm: true, to: draft) { progress?($0) } }
         else if let mb = options.megabytes, mb > 0, preset.canLimit {
             try await fit(cut, project: project, cache: cache, plan: p, preset: preset, part: part, fps: options.fps, megabytes: mb, type: type, to: draft) { progress?($0) }
+        } else if preset.isWebM {
+            try await webm(p, part: part, clear: preset.isClear, picture: nil, sound: 128_000, to: draft) { progress?($0) }
         } else if hdr, preset != .prores, let size = p.videoComposition?.renderSize {
             // Only HEVC carries HDR well, whichever preset was asked for.
             try await encode(p, part: part, picture: Int(size.width * size.height * (options.fps ?? project.rate.fps) * 0.2), sound: 256_000, as: .hdr, type: type, to: draft) { progress?($0) }
@@ -87,7 +95,7 @@ public enum Exporter {
             let sound = !hasSound ? 0 : p.hasPicture ? (budget > 1_200_000 ? 128_000 : 64_000) : min(256_000, max(64_000, (budget / 16_000).rounded(.down) * 16_000)), picture = budget - sound
             guard p.hasPicture ? picture > 80_000 : budget > 60_000 else { throw tooSmall }
             if p.hasPicture, let full = p.videoComposition {
-                let rate = fps ?? project.rate.fps, now = full.renderSize, side = min(now.width, now.height), need = preset == .hevc ? 0.022 : 0.035
+                let rate = fps ?? project.rate.fps, now = full.renderSize, side = min(now.width, now.height), need = preset == .hevc || preset.isWebM ? 0.022 : 0.035
                 let small = [1080.0, 720, 540, 360, 270].filter { $0 < side }.map { ($0, $0 / side) }
                 if picture / (now.width * now.height * rate) < need, let pick = small.first(where: { picture / (now.width * now.height * $0.1 * $0.1 * rate) >= need }) ?? small.last {
                     p = Compositor.restyle(p, cut, project: project, short: pick.0)
@@ -95,7 +103,8 @@ public enum Exporter {
                 if let fps, let vc = p.videoComposition { let r = FrameRate(approx: min(max(fps, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
             }
             try? FileManager.default.removeItem(at: url)
-            try await encode(p, part: part, picture: Int(picture), sound: Int(sound), as: cut.canvas.hdr == true && p.hasPicture ? .hdr : preset == .hevc ? .hevc : .h264, type: type, to: url, progress: progress)
+            if preset.isWebM { try await webm(p, part: part, clear: preset.isClear, picture: Int(picture), sound: Int(sound), to: url, progress: progress) }
+            else { try await encode(p, part: part, picture: Int(picture), sound: Int(sound), as: cut.canvas.hdr == true && p.hasPicture ? .hdr : preset == .hevc ? .hevc : .h264, type: type, to: url, progress: progress) }
             let size = Double((try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
             if size <= most { return }
             budget *= most / size * 0.95
