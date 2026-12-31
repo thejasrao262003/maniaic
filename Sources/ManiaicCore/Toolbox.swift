@@ -145,7 +145,7 @@ public actor Toolbox {
             t("make_short", "Make a vertical, captioned short from a run of lines, as a new cut. Pick lines that make sense alone.", ["from_line": ["type": "integer"], "to_line": ["type": "integer"], "name": s("Short name")], ["from_line", "to_line", "name"]),
             t("review", "Listen to a cut and look at its joins for clipped words, long pauses, blinks, blur and framing. Repairs clipped words.", [:]),
             t("view_frame", "See one finished frame as a picture.", ["time": n("Seconds")], ["time"], writes: false, files: true),
-            t("export", "Write a finished file. Won't replace an existing file unless told to.", ["path": s("Where to save it"), "format": s("Format", Exporter.Preset.allCases.map(\.rawValue) + ["srt", "vtt", "fcpxml", "premiere", "otio"]), "from": n("Export only from here, seconds"), "to": n("Export only up to here"), "fps": n("Frames per second; the footage's own if left out"), "max_mb": n("Keep a finished video under about this many megabytes"), "replace": b("Replace an existing file")], ["path", "format"], writes: false, files: true),
+            t("export", "Write a finished file. alpha is ProRes 4444 with see-through empty parts, frames is a folder of see-through PNGs, gif is up to 60 seconds. Won't replace an existing file unless told to.", ["path": s("Where to save it"), "format": s("Format", Exporter.Preset.allCases.map(\.rawValue) + ["srt", "vtt", "fcpxml", "premiere", "otio"]), "from": n("Export only from here, seconds"), "to": n("Export only up to here"), "fps": n("Frames per second; the footage's own if left out"), "max_mb": n("Keep a finished video under about this many megabytes"), "overlays_only": b("Leave out the main footage and its sound: only titles, designs, captions and overlays. With alpha or frames the rest is see-through, for laying over video in another editor"), "replace": b("Replace an existing file")], ["path", "format"], writes: false, files: true),
             t("undo", "Undo the last change made with these tools.", [:], cut: false),
         ]
     }()
@@ -618,7 +618,7 @@ public actor Toolbox {
             guard a.flag("replace") == true || !FileManager.default.fileExists(atPath: u.path) else { throw ManiaicError("A file already exists there.") }
             var part: TimeSpan?
             if a.num("from") != nil || a.num("to") != nil { let x = TimeSpan(max(0, a.num("from") ?? 0), min(a.num("to") ?? c.fullDuration, c.fullDuration)); guard x.length > rate.frame else { throw ManiaicError("“to” must come after “from”, inside the cut.") }; part = x }
-            if let pre = Exporter.Preset(rawValue: k) { try await Exporter.movie(c, project: p, cache: cache, to: u, preset: pre, options: .init(range: part, fps: a.num("fps"), megabytes: a.num("max_mb"))) }
+            if let pre = Exporter.Preset(rawValue: k) { try await Exporter.movie(c, project: p, cache: cache, to: u, preset: pre, options: .init(range: part, fps: a.num("fps"), megabytes: a.num("max_mb"), bare: a.flag("overlays_only") == true)) }
             else {
                 if let part { c = c.slice(part.start, part.end, rate: rate) }
                 var p = p; if ["fcpxml", "premiere", "otio"].contains(k) { (c, p) = try await Exporter.forOthers(c, project: p, cache: cache, beside: u) }
