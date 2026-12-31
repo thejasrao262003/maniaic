@@ -144,7 +144,7 @@ public enum Ideas {
         var told = -100.0
         for l in lines { for (k, w) in l.enumerated() where w.start - told > 12 {
             guard let n = figure(w.text) else { continue }
-            let what = l.dropFirst(k + 1).prefix(2).map(\.text).prefix { $0.allSatisfy { $0.isLetter || $0 == "-" || $0 == "'" } }.joined(separator: " ")
+            let what = after(l.dropFirst(k + 1).map(\.text))
             var g = Graphic(.counter); let slots = g.words.count; g.words[0] = n; if slots > 1 { g.words[1] = what }
             var x = Item.graphic(g, at: w.start, canvas: Compositor.renderSize(c, p, short: 1080)); x.length = min(x.length, 3)
             let before = out.count; put(x, "A number is easier to remember when it's also seen.", w.start, sound: "Pop"); if out.count > before { told = w.start }
@@ -154,6 +154,13 @@ public enum Ideas {
             if LibraryTrack.named(piece) != nil { var i = Idea(.music, lines.isEmpty ? "Nobody speaks here, so music has to carry it." : "Quiet music underneath hides the changes in room noise between cuts. It gets quieter under speech.", s, m, piece); i.sound = piece; out.append(i) }
         }
         return ordered(out, c)
+    }
+    /// The words that say what a number counts: up to three, up to the end of the phrase, and never ending on a small word.
+    static func after(_ l: [String]) -> String {
+        let small: Set<String> = ["to", "of", "in", "on", "at", "and", "or", "the", "a", "an", "for", "with", "from", "is", "are", "was", "were", "we", "i", "you", "it", "that", "than", "by", "as", "so", "but", "my", "our", "your", "their", "if", "when", "because", "ago", "per"]
+        var o: [String] = []; for w in l.prefix(3) { let t = w.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?")); guard !t.isEmpty, t.allSatisfy({ $0.isLetter || $0 == "-" || $0 == "'" || $0 == "’" }) else { break }; o.append(t); if t != w { break } }
+        while let e = o.last, small.contains(e.lowercased()), e.lowercased() != "ago" { o.removeLast() }
+        return o.joined(separator: " ")
     }
     /// Whether a first line is meant for the viewer, rather than someone settling in or talking to the crew.
     static func opens(_ l: [Word]) -> Bool {
@@ -278,13 +285,24 @@ extension Ideas {
     public static func placed(_ l: [Idea], _ c: Cut, _ p: Project, cache: MediaCache) async -> [Idea] {
         var out = l
         for (n, i) in l.enumerated() {
-            guard !Task.isCancelled, let x = i.item, let t = x.title, t.style != .lowerThird, abs(x.look[.x]) < 0.2, x.look.behind == nil, x.look.keys[.y] == nil, let at = i.time(in: c) else { continue }
+            // Big numbers are narrow, so they can step to the side instead.
+            let number = isNumber(i.item)
+            guard !Task.isCancelled, let x = i.item, number || x.title != nil, x.title?.style != .lowerThird, abs(x.look[.x]) < 0.2, x.look.behind == nil, x.look.keys[.y] == nil, let at = i.time(in: c) else { continue }
             // A face has already been stepped around.
             if let (s, m) = moment(at, c), Framing.face(p.faces[s] ?? [], at: m) != nil { continue }
             guard let still = try? await Exporter.still(c, project: p, cache: cache, at: min(at + x.length / 2, c.duration - 0.05)), let map = pull(still) else { continue }
+            if number { if still.width > still.height { out[n].item!.look[.x] = aside(map) }; continue }
+            guard let t = x.title else { continue }
             out[n].item!.look[.y] = calm(map, usual: x.look[.y], tall: min(0.4, t.size * 1.6 * Double(t.text.split(separator: "\n").count) * min(1, Double(still.width) / Double(still.height))), captions: c.captions.on)
         }
         return out
+    }
+    private static func isNumber(_ i: Item?) -> Bool { i?.graphic?.design == .counter || i?.graphic?.design == .ring }
+    /// How far to the side something narrow in the middle has to go to uncover what's there.
+    static func aside(_ map: [[Float]]) -> Double {
+        let h = map.count; guard h > 4, let w = map.first?.count, w > 4 else { return 0 }
+        func cost(_ x: Double) -> Double { let a = max(0, Int((0.32 + x) * Double(w))), b = min(w, Int((0.68 + x) * Double(w))); var s = 0.0; for r in map[(h / 5)..<(h * 4 / 5)] { for v in r[a..<b] { s += Double(v) } }; return s / Double((b - a) * (h * 4 / 5 - h / 5)) }
+        let now = cost(0), left = cost(-0.27), right = cost(0.27); return now > 0.08 && min(left, right) < now * 0.7 ? (left <= right ? -0.27 : 0.27) : 0
     }
     /// How much each spot draws the eye, 0 to 1, rows from the bottom.
     static func pull(_ i: CGImage) -> [[Float]]? {

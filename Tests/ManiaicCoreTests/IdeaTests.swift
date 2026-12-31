@@ -22,6 +22,7 @@ struct IdeaTests {
         #expect(l.contains { $0.name == "Welcome to the show" }); #expect(l.contains { $0.item?.graphic?.words.first == "40%" } || l.contains { $0.name == "Point 1" }); #expect(l.allSatisfy { !$0.why.isEmpty })
         for (a, b) in zip(l, l.dropFirst()) { #expect(a.time(in: c)! + a.item!.length <= b.time(in: c)! + 1e-6, "never two at once") }
         for (s, want) in [("40%", "40%"), ("$2,000.", "$2,000"), ("12", "12"), ("7", nil), ("2024", nil), ("room101b", nil), ("3x", "3x"), ("hello", nil)] as [(String, String?)] { #expect(Ideas.figure(s) == want, "\(s)") }
+        for (s, want) in [("days to walk to", "days to walk"), ("days to the", "days"), ("years ago, we", "years ago"), ("percent of the", "percent"), ("more light. And", "more light"), ("7 people", ""), ("", "")] { #expect(Ideas.after(s.split(separator: " ").map(String.init)) == want, "\(s)") }
         func said(_ s: String) -> [[Word]] { s.components(separatedBy: " | ").map { $0.split(separator: " ").map { Word(String($0), 0, 1) } } }
         for (s, want) in [("Welcome to the show", true), ("Okay, I think we are rolling.", false), ("Is this recording", false), ("um hello there", false)] { #expect(Ideas.opens(said(s)[0]) == want, "\(s)") }
         #expect(Ideas.counted(said("First we go | then this | Second we stop | Third is last")).map(\.1) == [0, 2, 3]); #expect(Ideas.counted(said("One day I went | Two people came")).isEmpty); #expect(Ideas.counted(said("Number one is light | Number two is sound")).count == 2)
@@ -59,7 +60,8 @@ struct IdeaTests {
     @Test func wordsGoWhereThePictureIsEmpty() {
         func map(_ busy: Range<Int>) -> [[Float]] { (0..<60).map { r in Array(repeating: busy.contains(r) ? 0.8 : 0.02, count: 60) } }
         #expect(Ideas.calm(map(20..<40), usual: 0, tall: 0.15, captions: true) > 0.15); #expect(Ideas.calm(map(20..<60), usual: 0, tall: 0.15, captions: false) < -0.1)
-        #expect(Ideas.calm(map(20..<60), usual: 0, tall: 0.15, captions: true) == 0, "never on the captions"); #expect(Ideas.calm(map(0..<0), usual: 0, tall: 0.15, captions: false) == 0); #expect(Ideas.calm([], usual: 0.1, tall: 0.1, captions: false) == 0.1)
+        #expect(Ideas.calm(map(20..<60), usual: 0, tall: 0.15, captions: true) == 0, "never on the captions"); #expect(Ideas.calm(map(0..<0), usual: 0, tall: 0.15, captions: false) == 0); let left = (0..<60).map { _ in (0..<60).map { Float((15..<36).contains($0) ? 0.8 : 0.02) } }; #expect(Ideas.aside(left) == 0.27 && Ideas.aside(left.map { $0.reversed() }) == -0.27 && Ideas.aside(map(0..<0)) == 0 && Ideas.aside([]) == 0)
+        #expect(Ideas.calm([], usual: 0.1, tall: 0.1, captions: false) == 0.1)
     }
     @Test func chatCanAskAndAdd() async throws {
         let (p, _) = made(), u = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).maniaic"), b = Toolbox(); try p.save(to: u); defer { try? FileManager.default.removeItem(at: u) }
