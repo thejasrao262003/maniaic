@@ -99,6 +99,15 @@ struct WebMTests {
         }
         let x = out.floatChannelData![0], loud = (12000..<36000).map { x[$0] * x[$0] }.reduce(0, +) / 24000; #expect(e == nil && abs(10 * log10(Double(loud) / (pow(8000 / 32768, 2) / 2))) < 0.5, "\(loud)")
     }
+    /// Stopping part way ends quickly, and leaves nothing behind.
+    @Test func stoppedWebM() async throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("webm-\(UUID())"); defer { try? FileManager.default.removeItem(at: d) }; var (p, cut) = try scene(d); for _ in 0..<14 { cut.segments.append(Segment(source: p.clips[0].id, start: 0, end: 4)) }; p.cuts = [cut]
+        let u = d.appendingPathComponent("a.webm"), before = try FileManager.default.contentsOfDirectory(atPath: d.path), (going, go) = AsyncStream<Double>.makeStream(), q = p, k = cut
+        let job = Task { try await Exporter.movie(k, project: q, cache: MediaCache(), to: u, preset: .webmClear) { go.yield($0) } }
+        for await x in going where x > 0.02 { #expect(x < 0.9, "it was nearly done: \(x)"); break }
+        let t = Date(); job.cancel(); await #expect(throws: (any Error).self) { try await job.value }
+        let took = Date().timeIntervalSince(t), after = try FileManager.default.contentsOfDirectory(atPath: d.path); #expect(took < 2 && after == before, "\(took) s, \(after)")
+    }
     @Test func soundOnlyHasNoWebM() async throws {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("webm-\(UUID())"); defer { try? FileManager.default.removeItem(at: d) }; let (p, _) = try scene(d), cut = Cut(kind: .story, segments: [Segment(source: p.clips[1].id, start: 0, end: 4)]), u = d.appendingPathComponent("a.webm")
         await #expect(throws: ManiaicError.self) { try await Exporter.movie(cut, project: p, cache: MediaCache(), to: u, preset: .webm) }; #expect(!FileManager.default.fileExists(atPath: u.path))
