@@ -104,7 +104,12 @@ public enum Analysis {
 
     /// On-device speech to text with a time range for every word.
     /// The recogniser that spells best is loose about time in unbroken speech, often by a tenth of a second or more. The one made for dictation is much closer, above all on slowed-down sound, so its times are used where both heard the same word.
-    public static func transcribe(_ audio: URL, locale: Locale = Locale(identifier: "en_US"), exact: Bool = true, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [Word] {
+    public static func transcribe(_ audio: URL, locale: Locale = Locale(identifier: "en_US"), exact: Bool = true, progress: (@Sendable (Double) -> Void)? = nil, stage: (@Sendable (String) -> Void)? = nil) async throws -> [Word] {
+        if await TinySpeech.takes(locale), let l = TinySpeech.language(locale) {
+            let mb = TinySpeech.megabytes(l), part = mb > 0 ? 0.5 : 0
+            if mb > 0 { stage?("Getting the \(Languages.name(locale.identifier)) speech model (\(mb) MB, only once)"); try await TinySpeech.fetch(l) { progress?($0 * part) }; stage?("Writing down what was said") }
+            return try await TinySpeech.transcribe(audio, l) { progress?(part + $0 * (1 - part)) }
+        }
         guard exact else { return try await spell(audio, locale: locale, progress: progress) }
         async let timed = try? time(audio, locale: locale)
         let words = try await spell(audio, locale: locale, progress: progress)
@@ -217,8 +222,15 @@ public enum Analysis {
         if extra { return clip }
         progress?("Writing down what was said", 0.2)
         if locale.identifier != "en_US" { clip.language = locale.identifier }
-        clip.words = try await transcribe(tmp, locale: locale) { progress?("Writing down what was said", 0.2 + 0.8 * $0) }
+        let stage = Stage("Writing down what was said")
+        clip.words = try await transcribe(tmp, locale: locale, progress: { progress?(stage.name, 0.2 + 0.8 * $0) }, stage: { stage.name = $0; progress?($0, 0.2) })
         return clip
+    }
+
+    private final class Stage: @unchecked Sendable {
+        private let lock = NSLock(); private var n: String
+        init(_ n: String) { self.n = n }
+        var name: String { get { lock.withLock { n } } set { lock.withLock { n = newValue } } }
     }
 
     public static func tempFile(_ ext: String) -> URL {

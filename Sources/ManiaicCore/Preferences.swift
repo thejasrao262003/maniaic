@@ -19,6 +19,8 @@ public struct Preferences: Codable, Hashable, Sendable {
     public var putBack: [String: Int] = [:]
     /// Learned from a finished video the person likes.
     public var style: EditStyle?
+    /// Which engine writes down speech. Nil is the best one for each language.
+    public var speech: SpeechChoice?
     public init() {}
 
     /// Story leaves 0.42 s between sentences unless told otherwise.
