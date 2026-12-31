@@ -183,10 +183,10 @@ const ticks = [];
 /* ── The editor, one part at a time ── */
 {
   const VIEWS = {
-    script: ['Delete words and the video follows. The flagged line is waiting for a decision about twelve days or fourteen.', 'The Script panel lists what was said. Lines that were cut are struck through, with their reasons. One is marked Check this', '100% 0'],
-    colour: ['Wheels, curves and scopes for the selected shot. This one has cooler shadows and warmer highlights.', 'The Adjust panel with three colour wheels and a waveform scope, next to a graded shot of a hooded figure in a desert', '100% 0'],
-    mixer: ['A channel for each kind of sound. This mix was matched to YouTube’s loudness.', 'The mixer, with faders, EQ, compression, gate and de-esser for the voice and the music', '0 100%'],
-    capt: ['Every caption is a line you can retype, split, join or restyle.', 'The Captions panel with timed lines, and a caption lit up word by word over the desert', '100% 0'],
+    script: ['Delete words and the video follows. The flagged line is waiting for a decision about twelve days or fourteen.', 'The Script panel lists what was said. Lines that were cut are struck through, with their reasons. One is marked Check this', '0 0'],
+    colour: ['Effects are shown on your own shot before you pick one. Wheels, curves and scopes are on the right.', 'A panel of effects shown on the shot, a graded picture of a hooded figure in a desert, and three colour wheels', '100% 0'],
+    mixer: ['A channel for each kind of sound. This mix was matched to YouTube’s loudness.', 'The sound library, and the mixer with faders, EQ, compression, gate and de-esser for the voice and the music', '0 100%'],
+    capt: ['Every caption is a line you can retype, split, join or restyle.', 'The Captions panel with timed lines, and a caption lit up word by word over the desert', '0 0'],
   };
   const tabs = $$('#views button'), view = $('#view'), img = $('img', view), cap = $('figcaption', view);
   function show(b, focus) {

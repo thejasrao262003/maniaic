@@ -83,7 +83,7 @@
     <li><button data-at="11.6"><i></i><b>Answer it</b><q>Yes, cut both. And trim the music to fit</q><span>Both gone. The music now ends with the picture.</span></button></li>
     <li><button data-at="18.9"><i></i><b>Draw it</b><q>It covers the ring. Put it here</q><span>Draw on the frame when words won’t do. The title moves into the red box.</span></button></li>
   </ol>
-  <div class="under-film"><button id="hold" aria-label="Pause the film">Pause</button><p class="note">Filmed in the app, with typing and waiting sped up. Each answer took 5 to 10 seconds. The chat uses Claude, through your own Claude Code sign-in.</p></div>
+  <div class="under-film"><button id="hold" aria-label="Pause the film">Pause</button><p class="note">Filmed in version 0.3 of the app, with typing and waiting sped up. Each answer took 5 to 10 seconds. The chat uses Claude, through your own Claude Code sign-in.</p></div>
 </section>
 
 <section id="more" class="wrap">
@@ -94,9 +94,10 @@
       <div><dt>Hunting for a shot</dt><dd>Search all your footage by what’s said or what’s in the picture.</dd></div>
       <div><dt>Placing B-roll</dt><dd>Suggests which of your clips fit, and where.</dd></div>
       <div><dt>Syncing cameras</dt><dd>Lines up as many as nine by their sound. Switch angles with the number keys while the cut plays.</dd></div>
-      <div><dt>Captions</dt><dd>Lit up word by word, translated if you like, and yours to retype. Imports and exports SRT and VTT.</dd></div>
+      <div><dt>Captions</dt><dd>15 styles that move with the voice, in one language or two at once, and yours to retype. Imports and exports SRT and VTT.</dd></div>
       <div><dt>Fixing sound</dt><dd>Cleans up voices, dips music under speech and matches loudness for YouTube, podcasts or broadcast.</dd></div>
-      <div><dt>Cutting to music</dt><dd>Finds the beat and cuts to it.</dd></div>
+      <div><dt>Finding music</dt><dd>36 tracks and 132 sound effects come with it, free for any video. Music is fitted to your length, on the beat.</dd></div>
+      <div><dt>Finishing touches</dt><dd>Suggests transitions, words, sounds and music for your cut, and says why. Add the ones you like.</dd></div>
       <div><dt>Matching shots</dt><dd>Balances colour by itself, or matches one shot to another.</dd></div>
       <div><dt>Keeping your style</dt><dd>Measures the pace of a video you like and cuts yours the same way. Remembers your fonts, colours and logo.</dd></div>
       <div><dt>Writing the post</dt><dd>Claude drafts titles, a description and chapters.</dd></div>
@@ -113,13 +114,13 @@
   <div class="tabs views" role="tablist" aria-label="Parts of the editor" id="views">
     <button role="tab" id="t0" aria-controls="view" aria-selected="true" data-v="script">Script</button><button role="tab" id="t1" aria-controls="view" aria-selected="false" tabindex="-1" data-v="colour">Colour</button><button role="tab" id="t2" aria-controls="view" aria-selected="false" tabindex="-1" data-v="mixer">Sound</button><button role="tab" id="t3" aria-controls="view" aria-selected="false" tabindex="-1" data-v="capt">Captions</button>
   </div>
-  <figure class="view" id="view" role="tabpanel" aria-labelledby="t0"><img src="site/media/app-script.webp" width="2160" height="1290" loading="lazy" alt=""><figcaption></figcaption></figure>
+  <figure class="view" id="view" role="tabpanel" aria-labelledby="t0"><img src="site/media/app-script.webp" width="2160" height="1314" loading="lazy" alt=""><figcaption></figcaption></figure>
   <div class="spec">
-    <div><h3>Cutting</h3><p>Many tracks, source marks, insert and overwrite, J and L cuts, speed ramps, keyframes, nested clips, markers, multicam</p></div>
-    <div><h3>Colour</h3><p>Wheels, curves, scopes, .cube LUTs, masks, one-colour changes, noise reduction, 10-bit HDR</p></div>
+    <div><h3>Cutting</h3><p>Many tracks and timelines, source marks, insert and overwrite, J and L cuts, speed curves, keyframes, nested clips, markers, multicam</p></div>
+    <div><h3>Colour</h3><p>Wheels, curves, scopes, .cube LUTs, masks you can draw, one-colour changes, noise reduction, 10-bit HDR</p></div>
     <div><h3>Sound</h3><p>EQ, compressor, gate, de-esser, pan, mute and solo, Audio Unit plug-ins, loudness targets</p></div>
-    <div><h3>Picture</h3><p>Titles that track, green screen, blend modes, adjustment layers, stabilising, blurred or replaced backgrounds</p></div>
-    <div><h3>Delivery</h3><p>H.264, HEVC and ProRes up to 4K, plus timelines for Final Cut Pro, Resolve and Premiere</p></div>
+    <div><h3>Picture</h3><p>52 moving templates, 59 effects, 35 filters, 37 transitions, titles that track or go behind the person, green screen, blend modes, adjustment layers, stabilising, blurred or replaced backgrounds</p></div>
+    <div><h3>Delivery</h3><p>H.264, HEVC and ProRes up to 4K, see-through ProRes 4444, PNG and GIF, plus timelines for Final Cut Pro, Resolve and Premiere</p></div>
   </div>
   <p class="after"><a href="https://github.com/thejasrao262003/maniaic/blob/main/docs/FEATURES.md">See every feature</a><a href="https://github.com/thejasrao262003/maniaic/blob/main/docs/SHORTCUTS.md">See the shortcuts</a></p>
 </section>
@@ -140,11 +141,11 @@
   <div>
     <details open><summary>Can I finish in Resolve, Premiere or Final Cut?</summary><p>Yes. Export the timeline for any of the three, or as OpenTimelineIO, and carry on there. Your cuts come across, but not every effect does. The files have been checked with independent readers so far, not inside those apps.</p></details>
     <details><summary>Does it change my original files?</summary><p>No. A project is a list of edits that points at your footage. MANIAIC reads the originals and never writes to them.</p></details>
-    <details><summary>What leaves my Mac?</summary><p>Nothing, unless you turn on an AI service. Transcribing, cutting, search, colour and export all run on your Mac. There’s no account, no tracking and no watermark.</p><p>If you use the chat, Claude gets your message, the transcript, the cut’s details and any pictures you attach. It sees other frames only if you switch that on. Your video and sound are never sent.</p></details>
+    <details><summary>What leaves my Mac?</summary><p>Nothing, unless you turn on an AI service. Transcribing, cutting, search, colour and export all run on your Mac. Some languages fetch a 30 to 40 MB speech model once. There’s no account, no tracking and no watermark.</p><p>If you use the chat, Claude gets your message, the transcript, the cut’s details and any pictures you attach. It sees other frames only if you switch that on. Your video and sound are never sent.</p></details>
     <details><summary>What does it cost?</summary><p>The app is free, under the MIT licence. The chat counts towards your own Claude plan. The automatic cut, timeline, captions, colour, sound and export work without one.</p></details>
     <details><summary>Can it tell when I’m talking to the crew?</summary><p>Not by itself, which is why the first note in the film above asks for it. Add your own key for Jev, a small judgment model from TypeSafe, and the first cut takes those remarks out too. Jev gets transcripts, file names and the names of things seen in your footage, never video, pictures or sound.</p></details>
-    <details><summary>Can I run it from Claude Code?</summary><p>Yes. MANIAIC has an MCP server with 70 editing tools. Connect it, then ask for a whole video: “Make a project from ~/Movies/talk.mov, take out the part about pricing, add captions, and export a vertical short.”</p><div class="code"><pre><code>claude mcp add maniaic -- /Applications/MANIAIC.app/Contents/MacOS/maniaic-mcp</code></pre><button data-copy>Copy</button></div></details>
-    <details><summary>What can’t it do yet?</summary><p>This is version 0.3. There’s no camera RAW, dubbing or node-based colour, and VST plug-ins don’t work. The automatic cut has been tried mostly on English, and it can’t judge a performance, so watch the cut before you publish it. Blender’s own files need Blender on your Mac.</p></details>
+    <details><summary>Can I run it from Claude Code?</summary><p>Yes. MANIAIC has an MCP server with 80 editing tools. Press Connect in Settings for Claude, Claude Code, Codex, Cursor or VS Code, or run the line below. Then ask for a whole video: “Make a project from ~/Movies/talk.mov, take out the part about pricing, add captions, and export a vertical short.”</p><div class="code"><pre><code>claude mcp add maniaic -- /Applications/MANIAIC.app/Contents/MacOS/maniaic-mcp</code></pre><button data-copy>Copy</button></div></details>
+    <details><summary>What can’t it do yet?</summary><p>This is version 0.4. There’s no camera RAW, dubbing or node-based colour, and VST plug-ins don’t work. The automatic cut has been tried mostly on English, and it can’t judge a performance, so watch the cut before you publish it. Blender’s own files need Blender on your Mac.</p></details>
   </div>
 </section>
 
@@ -153,7 +154,7 @@
   <div class="wrap">
     <h2>Give it your worst take.</h2>
     <div class="acts"><a class="btn" href="https://github.com/thejasrao262003/maniaic/releases/latest/download/MANIAIC.zip">Download for Mac</a><a class="btn quiet" href="https://github.com/thejasrao262003/maniaic">Get the code on GitHub</a></div>
-    <p>Free. Version 0.3.1, 6.5 MB. Needs macOS 26 or later on Apple silicon.</p>
+    <p>Free. Version 0.4.0, 83 MB with its music and sounds. Needs macOS 26 or later on Apple silicon.</p>
     <details><summary>macOS will block it the first time. Here’s why.</summary><p>It isn’t signed with a paid Apple Developer ID yet. Move MANIAIC to Applications and try to open it once. Then go to System Settings, Privacy &amp; Security, and click Open Anyway. If you’d rather not, <a href="https://github.com/thejasrao262003/maniaic#-get-it">build it yourself</a> with four commands.</p></details>
   </div>
 </section>
