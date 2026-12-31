@@ -142,6 +142,7 @@ public actor Toolbox {
             t("get_captions", "The captions line by line, with times.", [:], writes: false),
             t("edit_captions", "Change captions line by line, without touching the sound or script. Line numbers are from get_captions. After the first change captions stop following spelling fixes in the script; set automatic to go back.", ["changes": list(obj(["line": ["type": "integer"], "text": s("New words; empty deletes the line"), "start": n("Seconds"), "end": n("Seconds")], ["line"]), "Changes"), "add": list(obj(["text": s("Words"), "start": n("Seconds"), "end": n("Seconds")], ["text", "start", "end"]), "New lines"), "automatic": b("Throw away edited lines and use the words as spoken")]),
             t("import_captions", "Use captions from an SRT or VTT file.", ["path": s("The file")], ["path"], files: true),
+            t("suggest_finish", "Finishing touches worked out from the joins and the words: transitions, words on screen, sounds and music, each with a reason. Call it without “add” to see them and change nothing; give “add” to put some in. A starting point: read the script and make better ones yourself with set_transition, add_title, add_design and add_library_sound where you can.", ["add": list(["type": "string"], "Ids from the list, or all")]),
             t("make_short", "Make a vertical, captioned short from a run of lines, as a new cut. Pick lines that make sense alone.", ["from_line": ["type": "integer"], "to_line": ["type": "integer"], "name": s("Short name")], ["from_line", "to_line", "name"]),
             t("review", "Listen to a cut and look at its joins for clipped words, long pauses, blinks, blur and framing. Repairs clipped words.", [:]),
             t("view_frame", "See one finished frame as a picture.", ["time": n("Seconds")], ["time"], writes: false, files: true),
@@ -600,6 +601,14 @@ public actor Toolbox {
         case "import_captions":
             let l = try Subtitles.read(URL(fileURLWithPath: (try a.need("path") as NSString).expandingTildeInPath)); c.captions.lines = l; c.captions.on = true
             said = "Loaded \(l.count) lines, from \(f(l[0].start)) to \(f(l.map(\.end).max()!)) s."
+        case "suggest_finish":
+            try await scan(&p); let l = await Ideas.placed(Ideas.rules(c, p), c, p, cache: cache), want = a.strs("add")
+            func line(_ i: Idea) -> String { "- \(short(i.id)) \(clockText(i.time(in: c) ?? 0)) \(i.kind.rawValue) “\(i.name)”\(i.kind == .title || i.kind == .transition ? (i.sound ?? i.transition?.sound).map { " with \($0)" } ?? "" : ""): \(i.why)" }
+            if want.isEmpty { return .text(l.isEmpty ? "Nothing stands out from the joins and words alone." : l.map(line).joined(separator: "\n")) }
+            let picked = try want == ["all"] ? l : want.map { w in guard let i = l.first(where: { short($0.id) == w.lowercased() }) else { throw ManiaicError("There's no suggestion “\(w)” now. Call suggest_finish without “add” to see the list.") }; return i }
+            guard !picked.isEmpty else { throw ManiaicError("There's nothing to add.") }
+            for i in picked { let k = try await i.clip(p, c); if let k, p.clip(k.id) == nil { p.clips.append(k) }; i.add(to: &c, clip: k, rate: rate) }
+            said = "Added:\n" + picked.map(line).joined(separator: "\n")
         case "make_short":
             guard let x = a.int("from_line"), let y = a.int("to_line"), x <= y else { throw ManiaicError("“from_line” must come before “to_line”.") }
             try await scan(&p)
