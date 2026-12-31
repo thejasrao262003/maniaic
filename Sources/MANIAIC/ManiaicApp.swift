@@ -114,6 +114,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     Divider()
                     Button("Listen Again") { model.reviewAgain() }.disabled(model.cut == nil || model.busy)
                     Button("Script") { model.browser = .script }.keyboardShortcut("j").disabled(model.cut == nil)
+                    Button("Suggest Finishing Touches") { model.side = .ideas; model.lookForIdeas() }.disabled(model.cut == nil)
                     Button("Chat with Claude") { model.side = .chat; model.mentionSelection() }.keyboardShortcut("k").disabled(model.cut == nil)
                     Button("Snapshot for Claude") { model.chat.snapPicture() }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(model.cut == nil)
                     Button("Recut with Claude") { model.recut() }.disabled(model.cut == nil || model.busy)

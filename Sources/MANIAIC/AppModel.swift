@@ -47,6 +47,9 @@ import ManiaicCore
     /// Off when the panel beside the icons is folded away.
     @Published var showBrowser = true
     @Published var side = Side.adjust
+    /// Finishing touches suggested for each cut, and the question to Claude about them while it runs.
+    @Published var touches: [Cut.ID: IdeaList] = [:]
+    @Published var thinking: Task<Void, Never>?
     /// How much closer than the whole frame the preview is, and which way it's moved, in points.
     @Published var viewZoom = 1.0 { didSet { if viewZoom <= 1 { viewShift = .zero } } }
     @Published var viewShift = CGSize.zero
@@ -120,7 +123,7 @@ import ManiaicCore
     enum Browser: String, CaseIterable { case script = "Script", media = "Media", captions = "Captions", text = "Text", templates = "Templates", elements = "Elements", effects = "Effects", transitions = "Transitions", audio = "Audio"
         var icon: String { switch self { case .script: "text.quote"; case .media: "photo.on.rectangle"; case .captions: "captions.bubble"; case .text: "textformat"; case .templates: "square.stack.3d.up"; case .elements: "star.square.on.square"; case .effects: "sparkles"; case .transitions: "rectangle.righthalf.inset.filled.arrow.right"; case .audio: "music.note" } }
     }
-    enum Side: String, CaseIterable { case adjust = "Adjust", chat = "Chat" }
+    enum Side: String, CaseIterable { case adjust = "Adjust", ideas = "Ideas", chat = "Chat" }
     enum Bottom: String, CaseIterable { case timeline = "Timeline", mixer = "Mixer" }
     enum Template: String, CaseIterable, Identifiable {
         case talking, vertical, square, tutorial, interview, podcast, montage, blank
@@ -840,7 +843,7 @@ import ManiaicCore
     private func reset(_ p: Project, url: URL?) {
         importTask?.cancel(); aiTask?.cancel(); saveTask?.cancel(); importTask = nil; aiTask = nil; working = nil; imports = []
         pass = nil; showCameras = false; trail = []; plugWindow?.close(); closeSource(); markIn = nil; markOut = nil; bigPicture = false; pickingColour = false; maskWork = nil; oldMask = nil; backTimer?.invalidate(); backTimer = nil; pace = 0
-        project = p; fileURL = url; diskStamp = url.flatMap(stamp); untouched = p.clips.isEmpty; undoStack = []; redoStack = []; selection = []; plans = [:]; banner = nil; live = nil; changedOutside = false
+        project = p; fileURL = url; diskStamp = url.flatMap(stamp); untouched = p.clips.isEmpty; undoStack = []; redoStack = []; selection = []; plans = [:]; touches = [:]; thinking?.cancel(); thinking = nil; banner = nil; live = nil; changedOutside = false
         cutID = p.cuts.first { $0.kind == .story }?.id ?? p.cuts.first?.id
         sentences = Script.sentences(p.clips); clock.time = 0; zoom = 0; viewZoom = 1; rev += 1
         browser = sentences.isEmpty ? .media : .script

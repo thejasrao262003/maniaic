@@ -196,7 +196,7 @@ struct SidePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             Tabs(pick: $model.side).padding(10)
-            if model.side == .chat { ChatPanel(model: model, chat: model.chat) } else { Inspector(model: model, clock: model.clock) }
+            switch model.side { case .chat: ChatPanel(model: model, chat: model.chat); case .ideas: IdeasPanel(model: model); case .adjust: Inspector(model: model, clock: model.clock) }
         }
     }
 }
