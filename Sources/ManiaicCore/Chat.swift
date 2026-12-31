@@ -36,6 +36,7 @@ extension Project {
             let name = i.source.flatMap { clip($0)?.name } ?? "", at = "At \(Self.stamp(i.at))"
             switch i.kind {
             case .title: rest.append(.init(.item(i.id), once("Title " + brief(i.title?.text ?? "")), at, "textformat"))
+            case .graphic: rest.append(.init(.item(i.id), once(brief(i.graphic?.name ?? "Design")), at, "square.stack.3d.up"))
             case .audio: rest.append(.init(.item(i.id), once("Sound " + brief(name)), at, "waveform"))
             case .video, .image: rest.append(.init(.item(i.id), once("Overlay " + brief(name)), at, "square.on.square"))
             default: rest.append(.init(.item(i.id), once("Adjustment layer"), at, "circle.lefthalf.filled"))
@@ -66,7 +67,7 @@ extension Project {
             return "main clip \(n + 1), id \(short(id)), \(s(p.at)) to \(s(p.end)) s, from \(clip(p.segment.source)?.name ?? "?")\(w.isEmpty ? "" : ", says “\(w)”")"
         case .item(let id):
             guard let i = cut.items.first(where: { $0.id == id }) else { return gone }
-            return "\(i.isSound ? "sound" : i.kind == .title ? "title" : "overlay"), id \(short(id)), \(s(i.at)) to \(s(i.end)) s, \(i.title.map { "“\($0.text)”" } ?? i.source.flatMap { clip($0)?.name } ?? "adjustment layer")"
+            return "\(i.isSound ? "sound" : i.kind == .title ? "title" : i.kind == .graphic ? "design" : "overlay"), id \(short(id)), \(s(i.at)) to \(s(i.end)) s, \(i.title.map { "“\($0.text)”" } ?? i.graphic?.name ?? i.source.flatMap { clip($0)?.name } ?? "adjustment layer")"
         case .marker(let id): guard let k = cut.markers.first(where: { $0.id == id }) else { return gone }; return "marker at \(s(k.time)) s\(k.text.isEmpty ? "" : ", “\(k.text)”")"
         case .cut(let id): guard let c = cuts.first(where: { $0.id == id }) else { return gone }; return "the cut called “\(c.title.lowercased())”, \(s(c.duration)) s"
         case .media(let id): guard let c = clip(id) else { return gone }; return "the media file \(c.name), \(s(c.duration)) s"

@@ -37,6 +37,10 @@ public actor Toolbox {
         "text": s("Words to show"), "style": s("Starting style", TitleText.Style.allCases.map(\.rawValue)), "font": s("Font name, such as Avenir Next Heavy"), "size": n("Letter size as a share of the frame's shorter side, e.g. 0.08"),
         "color": s("Letter colour, #RRGGBB"), "depth": n("Thickness of the letters, 0 flat to 1. Tilt them with tiltX and tiltY in set_clip's settings to see it"), "outline": n("Outline thickness 0 to 1"), "shadow": b("Drop shadow"), "box": s("Background colour #RRGGBB or #RRGGBBAA, or none"), "align": s("Alignment", TitleText.Align.allCases.map(\.rawValue)),
         "letters": s("What the letters are made of. Balloon, neon, retro, comic, sticker, candy, glass, hollow and chalk use the title's colour", ["plain"] + LetterStyle.allCases.map(\.rawValue)), "motion": s("How the words arrive and leave", ["none"] + TextMotion.allCases.map(\.rawValue)), "bar": s("Colour of a strip down the left edge, #RRGGBB, or none")]
+    private static let designBits: [String: Any] = [
+        "words": list(["type": "string"], "Its words, in the order find_designs gives. Things that go one on a line are split by line breaks"), "colors": list(["type": "string"], "#RRGGBB, in the order find_designs gives"), "font": s("Font name"),
+        "photos": list(["type": "string"], "Names of photos or footage from get_project to show in it, in order"), "pace": n("How fast it moves: 0.5 is half speed, 2 is double"), "x": n("Middle, share of the width right of centre"), "y": n("Middle, share of the height above centre"), "scale": n("Size, 1 is as designed")
+    ]
     private static let titlePlace: [String: Any] = [
         "x": n("Sideways, -0.5 to 0.5, 0 is centre"), "y": n("Up or down, -0.5 to 0.5, 0 is centre"),
         "area": obj(["left": n("Left edge, 0 to 1"), "right": n("Right edge, 0 to 1"), "bottom": n("Bottom edge, 0 to 1"), "top": n("Top edge, 0 to 1")], ["left", "right", "bottom", "top"]).merging(["description": "Part of the frame to fill, in shares of it: 0, 0 is the bottom left and 1, 1 the top right. Moves the words there and makes them as big as fits, so leave out size, x and y. Use it when someone draws a box for a title. For a tall area, put line breaks in the text."]) { _, b in b }]
@@ -103,6 +107,9 @@ public actor Toolbox {
             t("set_transition", "Set how main clips arrive. Use ids [\"all\"] for every join.", ["ids": list(["type": "string"], "Ids of the clips that come in"), "kind": s("Transition, or none", ["none"] + Transition.Kind.allCases.map(\.rawValue)), "seconds": n("Length, usually 0.3 to 0.8. Left out, the length that suits it"), "from": s("The side the new clip comes from, for \(Transition.Kind.allCases.filter(\.turns).map(\.rawValue).joined(separator: ", "))", Transition.Way.allCases.map(\.rawValue)), "sound": s("A sound played with it, by name from find_sounds, or \"auto\" for the one that suits it. It follows the join when things move"), "sound_volume_db": n("How loud that sound is, -6 if left out")], ["ids", "kind"]),
             t("freeze_frame", "Hold the frame at a time as a still.", ["time": n("Seconds"), "seconds": n("How long to hold it")], ["time", "seconds"]),
             t("add_title", "Put text on screen. A template gives a designed look with movement; anything else you set changes it.", titleBits.merging(["template": s("Designed title", TitleTemplate.all.map(\.id)), "time": n("Start, seconds"), "seconds": n("How long")]) { a, _ in a }.merging(titlePlace) { a, _ in a }, ["text", "time", "seconds"]),
+            t("find_designs", "Look through the ready-made designs: templates that move by themselves (\(Design.Group.allCases.filter { !$0.isElement }.map { $0.rawValue.lowercased() }.joined(separator: ", "))) and elements (\(Design.Group.allCases.filter(\.isElement).map { $0.rawValue.lowercased() }.joined(separator: ", "))). Says what words, colours and photos each takes.", ["query": s("A name, group or use, such as chart, lower third, arrow or subscribe. Leave out for the names of all of them")], writes: false, cut: false),
+            t("add_design", "Put a design from find_designs in the cut.", designBits.merging(["design": s("Its name from find_designs"), "time": n("Start, seconds"), "seconds": n("How long; what suits it if left out")]) { a, _ in a }, ["design", "time"]),
+            t("set_design", "Change a design that's in the cut. Only what you give changes.", designBits.merging(["id": s("Id"), "design": s("Swap it for another design")]) { a, _ in a }, ["id"]),
             t("set_title", "Change a title's words, style, size or place.", titleBits.merging(titlePlace) { a, _ in a }.merging(["id": s("Id")]) { a, _ in a }, ["id"]),
             t("add_overlay", "Place a picture, 3D model or B-roll video over the main track.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; the whole thing if left out"), "from": n("Where to begin inside the video"), "layout": s("Where it sits", ["full", "top_right", "top_left", "bottom_right", "bottom_left", "left_half", "right_half"]), "volume_db": n("Its own sound; silent if left out")], ["media", "time"]),
             t("add_sound", "Place music or a sound effect.", ["media": s("Media name from get_project"), "time": n("Start, seconds"), "seconds": n("How long; to the end of the cut for music if left out"), "from": n("Where to begin inside the file"), "volume_db": n("Default -12 for music"), "duck": b("Quieter under speech; true if left out"), "fade_in": n("Seconds"), "fade_out": n("Seconds")], ["media", "time"]),
@@ -178,6 +185,13 @@ public actor Toolbox {
         let may = Set((tool.schema["properties"] as? [String: Any] ?? [:]).keys).union(["project", "cut"])
         if let odd = raw.keys.filter({ !may.contains($0) }).min() { throw ManiaicError("\(name) has no “\(odd)”, so nothing was changed. It takes: \(may.sorted().joined(separator: ", ")).") }
         let a = Args(d: raw)
+        if name == "find_designs" {
+            let q = (a.str("query") ?? "").trimmingCharacters(in: .whitespaces).lowercased(), all = Design.allCases
+            if q.isEmpty { return .text(Design.Group.allCases.map { g in "\(g.rawValue): " + g.designs.map(\.rawValue).joined(separator: ", ") }.joined(separator: "\n")) }
+            let hit = all.filter { d in ([d.rawValue, d.title, d.plan.group.rawValue] + d.plan.also.split(separator: " ").map(String.init)).contains { $0.lowercased().contains(q) } }, found = hit.isEmpty ? all.filter { d in q.split(separator: " ").contains { w in w.count > 2 && "\(d.title) \(d.plan.also) \(d.plan.group.rawValue)".lowercased().contains(w) } } : hit
+            guard !found.isEmpty else { return .text("No design matches “\(q)”. Leave “query” out to see them all.") }
+            return .text(found.map { d in let p = d.plan; return "\(d.rawValue) (\(d.title), \(p.group.rawValue.lowercased())): \(f(p.seconds)) s\(p.words.isEmpty ? "" : "; words: " + p.words.map { "\($0.0) [\($0.1.replacingOccurrences(of: "\n", with: " / "))]" }.joined(separator: ", "))\(p.colours.isEmpty ? "" : "; colours \(p.colours.joined(separator: " "))")\(p.photos > 0 ? "; shows up to \(p.photos) photo\(p.photos == 1 ? "" : "s")" : "")\(d.fillsFrame ? "; fills the frame" : "")" }.joined(separator: "\n"))
+        }
         if name == "find_sounds" {
             let kind = a.str("kind") ?? "both", l = SoundLibrary.find(a.str("query") ?? "", effects: kind != "music", music: kind != "effects")
             return .text(l.isEmpty ? "Nothing matches. Try a group, a mood or a simpler word." : l.map { "- \($0.title) (\($0.group)\($0.seconds.map { ", \(clockText($0))" } ?? "")): \($0.words)" }.joined(separator: "\n"))
@@ -260,6 +274,14 @@ public actor Toolbox {
         if let v = a.str("motion") { guard v == "none" || TextMotion(rawValue: v) != nil else { throw ManiaicError("“motion” can be: none, \(TextMotion.allCases.map(\.rawValue).joined(separator: ", ")).") }; t.motion = TextMotion(rawValue: v) }
     }
 
+    private func design(_ i: inout Item, _ a: Args, _ p: Project) throws {
+        guard var g = i.graphic else { return }; let plan = g.design.plan
+        if a.d["words"] != nil { let w = a.strs("words"); guard w.count <= max(1, plan.words.count) else { throw ManiaicError("\(plan.title) takes \(plan.words.count == 0 ? "no words" : "\(plan.words.count): \(plan.words.map(\.0).joined(separator: ", "))").") }; for (n, x) in w.enumerated() where g.words.indices.contains(n) { g.words[n] = String(x.prefix(600)) } }
+        if a.d["colors"] != nil { let q = a.strs("colors"); for x in q where x.wholeMatch(of: #/#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?/#) == nil { throw ManiaicError("“\(x)” isn't a colour. Write it as #RRGGBB.") }; for (n, x) in q.enumerated() where g.colours.indices.contains(n) { g.colours[n] = x } }
+        if let v = a.str("font") { g.font = v }; if let v = a.num("pace") { g.pace = min(4, max(0.25, v)) }
+        if a.d["photos"] != nil { guard plan.photos > 0 else { throw ManiaicError("\(plan.title) doesn't show photos.") }; g.photos = try a.strs("photos").map { n in let m = try media(n, p); guard m.hasVideo else { throw ManiaicError("\(m.name) has no picture.") }; return m.id } }
+        i.graphic = g; for (k, q) in [("x", Param.x), ("y", .y), ("scale", .scale)] { if let v = a.num(k) { i.look.clearKeys(q); i.look[q] = min(max(v, q.range.lowerBound), q.range.upperBound) } }
+    }
     /// Puts a title in the part of the frame it was asked to fill, as big as fits there.
     private func fill(_ i: inout Item, _ a: Args, _ c: Cut, _ p: Project) throws {
         guard let d = a.d["area"] as? [String: Any], var t = i.title else { return }
@@ -445,6 +467,16 @@ public actor Toolbox {
             it.look[.x] = a.num("x") ?? made?.x ?? (t.style == .lowerThird ? -0.2 : 0); it.look[.y] = a.num("y") ?? (made.map { $0.title.style != .lowerThird } == true ? made!.y : t.style == .lowerThird ? TitleText.lowerThirdHeight(c.captions) : 0)
             try fill(&it, a, c, p)
             said = "Added title \(short(c.place(it)))."
+        case "add_design":
+            let want = try a.need("design"); guard let d = Design(rawValue: want) ?? Design.allCases.first(where: { $0.title.lowercased() == want.lowercased() }) else { throw ManiaicError("There's no design called “\(want)”. Look with find_designs.") }
+            var it = Item.graphic(Graphic(d), at: rate.snap(max(0, try a.needNum("time"))), canvas: Compositor.renderSize(c, p, short: 1080)); it.length = max(rate.frame, rate.snap(min(max(0.2, a.num("seconds") ?? d.plan.seconds), 3600)))
+            try design(&it, a, p); if d.plan.photos > 0, a.d["photos"] == nil { it.graphic?.photos = p.pictures(d.plan.photos) }
+            let left = it.graphic!.words == d.plan.words.map(\.1) && !d.plan.words.isEmpty
+            said = "Added \(d.title) \(short(c.place(it)))\(left ? ", still with its example words" : "")."
+        case "set_design":
+            let id = try find(try a.need("id"), c); guard let j = c.items.firstIndex(where: { $0.id == id }), c.items[j].graphic != nil else { throw ManiaicError("That isn't a design.") }
+            if let want = a.str("design") { guard let d = Design(rawValue: want) ?? Design.allCases.first(where: { $0.title.lowercased() == want.lowercased() }) else { throw ManiaicError("There's no design called “\(want)”. Look with find_designs.") }; c.items[j].graphic!.become(d) }
+            try design(&c.items[j], a, p)
         case "set_title":
             let id = try find(try a.need("id"), c); guard let j = c.items.firstIndex(where: { $0.id == id }), var t = c.items[j].title else { throw ManiaicError("That isn't a title.") }
             try title(&t, a); c.items[j].title = t
@@ -486,7 +518,7 @@ public actor Toolbox {
             if let v = a.num("size") { c.captions.size = min(max(v, 0.02), 0.2) }; if let v = a.num("height") { c.captions.height = min(max(v, 0), 1) }
             if let v = a.str("color") { c.captions.color = v }; if let v = a.str("accent") { c.captions.accent = v }; if let v = a.flag("uppercase") { c.captions.uppercase = v }
         case "set_canvas":
-            if let v = try a.pick("shape", Canvas.Shape.self) { c.canvas.shape = v }; if let v = a.flag("follow_face") { c.canvas.followFace = v }; if let v = a.flag("hdr") { c.canvas.hdr = v ? true : nil }
+            if let v = try a.pick("shape", Canvas.Shape.self) { c.reshape(v, p) }; if let v = a.flag("follow_face") { c.canvas.followFace = v }; if let v = a.flag("hdr") { c.canvas.hdr = v ? true : nil }
             try await scan(&p)
         case "punch_in": try await scan(&p); c.punchIn(min(max(try a.needNum("amount"), 1), 2), project: p)
         case "set_mixer":
@@ -730,7 +762,7 @@ public actor Toolbox {
         }
         if !c.items.isEmpty { o.append("Other items:") }
         for i in c.items.sorted(by: { $0.at < $1.at }) {
-            let what = i.title.map { "title “\($0.text)” (\($0.style.rawValue), letter size \(String(format: "%.3f", $0.size))\(spot(i, c, p).map { ", " + $0.words } ?? ""))" } ?? "\(i.kind.rawValue) \(i.source.flatMap(p.clip)?.name ?? "missing")"
+            let what = i.title.map { "title “\($0.text)” (\($0.style.rawValue), letter size \(String(format: "%.3f", $0.size))\(spot(i, c, p).map { ", " + $0.words } ?? ""))" } ?? i.graphic.map { g in "design \(g.design.rawValue)\(g.words.isEmpty ? "" : " “\(g.words.map { $0.replacingOccurrences(of: "\n", with: " / ") }.joined(separator: "” “"))”")\((g.photos ?? []).isEmpty ? "" : " showing \(g.photos!.compactMap { p.clip($0)?.name }.joined(separator: ", "))")" } ?? "\(i.kind.rawValue) \(i.source.flatMap(p.clip)?.name ?? "missing")"
             o.append("- \(short(i.id)) \(f(i.at))-\(f(i.end)) \(i.isSound ? "sound" : "overlay") lane \(i.lane): \(what)\(i.source != nil && i.volumeDB != 0 ? " \(f(i.volumeDB)) dB" : "")\(i.duck ? " ducks" : "")\(i.off == true ? " off" : "")\(i.angle == true ? " (camera switch)" : "")\(look(i.look))")
         }
         if !c.markers.isEmpty { o.append("Markers: " + c.markers.map { "\(f($0.time)) \($0.text)\($0.note.map { " (\($0))" } ?? "")" }.joined(separator: "; ")) }
