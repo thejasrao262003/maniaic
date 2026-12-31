@@ -14,8 +14,8 @@ cp "$bin/MANIAIC" "$bin/maniaic-mcp" "$app/Contents/MacOS/"
 mkdir -p "$app/Contents/Frameworks"
 cp Vendor/tinyasr/libtinyasr.dylib "$app/Contents/Frameworks/"
 cp Vendor/tinyasr/LICENSE "$app/Contents/Resources/TinyASR-LICENSE.txt"
-# Debug data holds the folder names of the Mac that built it.
 cp -R Sounds "$app/Contents/Resources/Sounds"
+# Debug data holds the folder names of the Mac that built it.
 strip -S "$app/Contents/MacOS/MANIAIC" "$app/Contents/MacOS/maniaic-mcp"
 swiftc -o "$work/icon" scripts/icon.swift
 "$work/icon" "$work/MANIAIC.iconset"
@@ -29,8 +29,8 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>MANIAIC</string>
 <key>CFBundleIconFile</key><string>MANIAIC</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.1</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
 <key>NSHighResolutionCapable</key><true/>
