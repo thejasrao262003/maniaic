@@ -97,7 +97,7 @@ public struct PostKit: Codable, Hashable, Sendable {
 }
 
 extension Planner {
-    private static func ask(_ system: String, _ schema: String, _ prompt: String) async throws -> [String: Any] {
+    static func ask(_ system: String, _ schema: String, _ prompt: String) async throws -> [String: Any] {
         guard let exe = claudePath() else { throw ManiaicError("Claude Code isn't installed on this Mac. Install it from claude.com/claude-code and sign in.") }
         let out = try await run(exe, ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--model", "sonnet", "--system-prompt", system, "--json-schema", schema], stdin: prompt, timeout: 180)
         guard let top = try? JSONSerialization.jsonObject(with: out) as? [String: Any] else { throw ManiaicError("Claude's answer could not be read.") }

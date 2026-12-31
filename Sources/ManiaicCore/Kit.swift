@@ -54,6 +54,7 @@ public struct TitleTemplate: Identifiable, Sendable {
     }
     /// A big word made of gold, glass, neon and so on.
     public static func letters(_ f: LetterStyle) -> TitleTemplate { make("letters-" + f.rawValue, f.title, "TITLE", .headline, .pop) { $0.size = 0.2; $0.finish = f; $0.color = f.colour } }
+    static func named(_ id: String) -> TitleTemplate? { all.first { $0.id == id } ?? (id.hasPrefix("letters-") ? LetterStyle(rawValue: String(id.dropFirst(8))).map(letters) : nil) }
     private static func make(_ id: String, _ name: String, _ text: String, _ style: TitleText.Style, _ m: TextMotion, x: Double = 0, y: Double = 0, seconds: Double = 3, _ f: (inout TitleText) -> Void = { _ in }) -> TitleTemplate {
         var t = TitleText(text, style: style); t.motion = m; f(&t); return TitleTemplate(id: id, name: name, title: t, x: x, y: y, seconds: seconds)
     }
