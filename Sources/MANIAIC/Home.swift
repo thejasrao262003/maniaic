@@ -245,11 +245,11 @@ private struct Stage: View {
                 .overlay(alignment: .bottomLeading) {
                     HStack(alignment: .bottom) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(e.name).slate(26).lineLimit(2).multilineTextAlignment(.leading)
+                            Text(e.name).slate(26).foregroundStyle(Theme.onClip.ui).lineLimit(2).multilineTextAlignment(.leading)
                             Text("\(e.minutes) long, \(e.pieces.count) clip\(e.pieces.count == 1 ? "" : "s"), edited \(e.changed.formatted(.relative(presentation: .named)))").font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
                         }
                         Spacer(minLength: 20)
-                        Label("Continue editing", systemImage: "play.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.base.ui).padding(.horizontal, 16).frame(height: 36).background(Theme.text.ui, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).fixedSize()
+                        Label("Continue editing", systemImage: "play.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(NSColor(hex: 0x111113).ui).padding(.horizontal, 16).frame(height: 36).background(Theme.onClip.ui, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).fixedSize()
                     }.padding(22)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.1))).contentShape(Rectangle())
@@ -383,18 +383,18 @@ private struct TemplateArt: View {
             let frame = Path(roundedRect: f, cornerRadius: 6)
             g.fill(frame, with: .color(Theme.clip.ui))
             var clip = g; clip.clip(to: frame)
-            func person(_ x: Double, _ y: Double, _ k: Double) { clip.fill(Path(ellipseIn: CGRect(x: x - 10 * k, y: y, width: 20 * k, height: 23 * k)), with: .color(Theme.wave.ui)); clip.fill(Path(ellipseIn: CGRect(x: x - 22 * k, y: y + 27 * k, width: 44 * k, height: 50 * k)), with: .color(Theme.wave.ui)) }
-            func words(_ x: Double, _ y: Double, _ w: Double) { clip.fill(Path(roundedRect: CGRect(x: x - w / 2, y: y, width: w, height: 7), cornerRadius: 3.5), with: .color(Theme.accent.ui)) }
+            func person(_ x: Double, _ y: Double, _ k: Double) { clip.fill(Path(ellipseIn: CGRect(x: x - 10 * k, y: y, width: 20 * k, height: 23 * k)), with: .color(Theme.waveOnClip.ui)); clip.fill(Path(ellipseIn: CGRect(x: x - 22 * k, y: y + 27 * k, width: 44 * k, height: 50 * k)), with: .color(Theme.waveOnClip.ui)) }
+            func words(_ x: Double, _ y: Double, _ w: Double) { clip.fill(Path(roundedRect: CGRect(x: x - w / 2, y: y, width: w, height: 7), cornerRadius: 3.5), with: .color(Theme.onPicture.ui)) }
             switch t {
-            case .podcast: for i in 0..<21 { let k = abs(sin(Double(i) * 1.9) * cos(Double(i) * 0.7)) * 40 + 6; clip.fill(Path(roundedRect: CGRect(x: f.minX + 11 + Double(i) * 5.4, y: f.midY - k / 2, width: 2.6, height: k), cornerRadius: 1.3), with: .color(Theme.wave.ui)) }
-            case .blank: clip.stroke(Path { p in p.move(to: CGPoint(x: f.midX - 9, y: f.midY)); p.addLine(to: CGPoint(x: f.midX + 9, y: f.midY)); p.move(to: CGPoint(x: f.midX, y: f.midY - 9)); p.addLine(to: CGPoint(x: f.midX, y: f.midY + 9)) }, with: .color(Theme.wave.ui), lineWidth: 2)
+            case .podcast: for i in 0..<21 { let k = abs(sin(Double(i) * 1.9) * cos(Double(i) * 0.7)) * 40 + 6; clip.fill(Path(roundedRect: CGRect(x: f.minX + 11 + Double(i) * 5.4, y: f.midY - k / 2, width: 2.6, height: k), cornerRadius: 1.3), with: .color(Theme.waveOnClip.ui)) }
+            case .blank: clip.stroke(Path { p in p.move(to: CGPoint(x: f.midX - 9, y: f.midY)); p.addLine(to: CGPoint(x: f.midX + 9, y: f.midY)); p.move(to: CGPoint(x: f.midX, y: f.midY - 9)); p.addLine(to: CGPoint(x: f.midX, y: f.midY + 9)) }, with: .color(Theme.waveOnClip.ui), lineWidth: 2)
             case .tutorial:
                 for (i, k) in [0.5, 0.36, 0.44, 0.28].enumerated() { clip.fill(Path(roundedRect: CGRect(x: f.minX + 12, y: 13 + Double(i) * 11, width: w * k, height: 4), cornerRadius: 2), with: .color(Theme.clipTop.ui)) }
                 clip.fill(Path(ellipseIn: CGRect(x: f.maxX - 44, y: 34, width: 34, height: 34)), with: .color(Theme.base.ui.opacity(0.5))); var dot = clip; dot.clip(to: Path(ellipseIn: CGRect(x: f.maxX - 44, y: 34, width: 34, height: 34))); clip = dot; person(f.maxX - 27, 40, 0.55)
             case .interview:
-                clip.fill(Path(CGRect(x: f.midX, y: 0, width: w, height: h)), with: .color(Theme.clipTop.ui)); person(f.minX + w * 0.25, 22, 0.85); person(f.minX + w * 0.75, 22, 0.85); clip.fill(Path(roundedRect: CGRect(x: f.minX + 8, y: 62, width: 34, height: 7), cornerRadius: 2), with: .color(Theme.accent.ui))
+                clip.fill(Path(CGRect(x: f.midX, y: 0, width: w, height: h)), with: .color(Theme.clipTop.ui)); person(f.minX + w * 0.25, 22, 0.85); person(f.minX + w * 0.75, 22, 0.85); clip.fill(Path(roundedRect: CGRect(x: f.minX + 8, y: 62, width: 34, height: 7), cornerRadius: 2), with: .color(Theme.onPicture.ui))
             case .montage:
-                let a = [Theme.clipTop, Theme.wave, Theme.overlay, Theme.title]
+                let a = [Theme.clipTop, Theme.waveOnClip, Theme.overlay, Theme.title]
                 for i in 0..<4 { clip.fill(Path(CGRect(x: f.minX + Double(i) * w / 4 + (i > 0 ? 1 : 0), y: 0, width: w / 4 - 1, height: h)), with: .color(a[i].ui)) }
             default: person(f.midX, 20, 1); if t != .talking { words(f.midX, 57, 30) }
             }

@@ -25,9 +25,9 @@ struct PreviewHandles: View {
                     // Footage often reaches past the frame. Keep the handles where they can be seen.
                     let whole = place(b.rect, pic), seen = whole.intersection(pic.insetBy(dx: 7, dy: 7)), r = b.rotation == 0 && !seen.isEmpty ? seen : whole
                     ZStack {
-                        Rectangle().strokeBorder(Theme.accent.ui, lineWidth: 1.5).allowsHitTesting(false)
+                        Rectangle().strokeBorder(Theme.onPicture.ui, lineWidth: 1.5).allowsHitTesting(false)
                         ForEach(0..<4, id: \.self) { i in
-                            Circle().fill(Theme.text.ui).overlay(Circle().strokeBorder(Theme.accent.ui, lineWidth: 1.5)).frame(width: 11, height: 11).padding(7).contentShape(Rectangle())
+                            Circle().fill(Theme.onClip.ui).overlay(Circle().strokeBorder(Theme.onPicture.ui, lineWidth: 1.5)).frame(width: 11, height: 11).padding(7).contentShape(Rectangle())
                                 .position(x: i % 2 == 0 ? 0 : r.width, y: i < 2 ? 0 : r.height)
                                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("preview")).onChanged { resize($0, id, r, cut) }.onEnded { _ in from = nil; model.endLive() })
                         }
@@ -44,12 +44,12 @@ struct PreviewHandles: View {
             let r = place(b, pic)
             ZStack {
                 Rectangle().fill(.black.opacity(0.35)).mask { Rectangle().overlay { Rectangle().frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY).blendMode(.destinationOut) }.compositingGroup() }.allowsHitTesting(false)
-                Rectangle().fill(.white.opacity(0.001)).overlay(Rectangle().strokeBorder(Theme.accent.ui, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))).frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
+                Rectangle().fill(.white.opacity(0.001)).overlay(Rectangle().strokeBorder(Theme.onPicture.ui, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))).frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
                     .gesture(DragGesture(coordinateSpace: .named("preview")).onChanged { d in
                         let f = boxFrom ?? b; boxFrom = f
                         model.trackBox = CGRect(x: min(max(0, f.minX + d.translation.width / pic.width), 1 - f.width), y: min(max(0, f.minY - d.translation.height / pic.height), 1 - f.height), width: f.width, height: f.height)
                     }.onEnded { _ in boxFrom = nil })
-                Circle().fill(Theme.accent.ui).frame(width: 13, height: 13).padding(8).contentShape(Rectangle()).position(x: r.maxX, y: r.maxY)
+                Circle().fill(Theme.onPicture.ui).frame(width: 13, height: 13).padding(8).contentShape(Rectangle()).position(x: r.maxX, y: r.maxY)
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("preview")).onChanged { d in
                         let f = boxFrom ?? b; boxFrom = f
                         let w = min(max(0.03, f.width + d.translation.width / pic.width), 1 - f.minX), h = min(max(0.03, f.height + d.translation.height / pic.height), f.maxY)

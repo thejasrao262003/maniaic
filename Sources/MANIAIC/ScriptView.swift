@@ -36,7 +36,7 @@ final class ScriptTextView: NSTextView, NSTextViewDelegate {
         v.minSize = .zero; v.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         v.textContainerInset = NSSize(width: Self.margin, height: 18)
         v.linkTextAttributes = [.cursor: NSCursor.pointingHand]
-        v.selectedTextAttributes = [.backgroundColor: NSColor(hex: 0x3D6E8C), .foregroundColor: Theme.text]
+        v.selectedTextAttributes = [.backgroundColor: Theme.chosen, .foregroundColor: Theme.text]
         v.setAccessibilityLabel("Script")
         v.ticks = m.clock.$time.sink { [weak v] t in MainActor.assumeIsolated { v?.light(t) } }
         return v

@@ -66,15 +66,16 @@ final class TimelineNSView: NSView {
         self.model = model
         super.init(frame: .zero)
         wantsLayer = true; layer?.masksToBounds = true
-        head.backgroundColor = Theme.accent.cgColor; head.zPosition = 10
-        knob.backgroundColor = Theme.accent.cgColor; knob.cornerRadius = 3; head.addSublayer(knob)
+        head.zPosition = 10
+        knob.cornerRadius = 3; head.addSublayer(knob)
         head.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]; knob.actions = head.actions
         layer?.addSublayer(head)
-        hover.backgroundColor = Theme.text.withAlphaComponent(0.28).cgColor; hover.zPosition = 9; hover.isHidden = true
-        tip.backgroundColor = Theme.hover.cgColor; tip.cornerRadius = 4; tip.fontSize = 10; tip.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium); tip.foregroundColor = Theme.text.cgColor; tip.alignmentMode = .center; tip.zPosition = 11; tip.isHidden = true
+        hover.zPosition = 9; hover.isHidden = true
+        tip.cornerRadius = 4; tip.fontSize = 10; tip.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium); tip.alignmentMode = .center; tip.zPosition = 11; tip.isHidden = true
         for l in [hover, tip] { l.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "contents": NSNull()]; layer?.addSublayer(l) }
         ticks = model.clock.$time.sink { [weak self] t in MainActor.assumeIsolated { self?.placeHead(t, follow: true) } }
         registerForDraggedTypes([.string, .fileURL])
+        paint()
         setAccessibilityRole(.group); setAccessibilityLabel("Timeline")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -141,6 +142,14 @@ final class TimelineNSView: NSView {
 
     // MARK: Drawing
 
+    /// Layers don't follow the light and dark look by themselves.
+    private func paint() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            head.backgroundColor = Theme.accent.cgColor; knob.backgroundColor = Theme.accent.cgColor; hover.backgroundColor = Theme.text.withAlphaComponent(0.28).cgColor
+            tip.backgroundColor = Theme.hover.cgColor; tip.foregroundColor = Theme.text.cgColor
+        }
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); paint(); needsDisplay = true }
     override func draw(_ dirty: NSRect) {
         guard let g = NSGraphicsContext.current?.cgContext else { return }
         g.setFillColor(Theme.card.cgColor); g.fill(bounds)
@@ -251,7 +260,7 @@ final class TimelineNSView: NSView {
         return nil
     }
 
-    private func stripe(_ r: CGRect, _ g: CGContext) { g.setFillColor(NSColor(white: 1, alpha: 0.025).cgColor); g.fill(r) }
+    private func stripe(_ r: CGRect, _ g: CGContext) { g.setFillColor(Theme.text.withAlphaComponent(0.025).cgColor); g.fill(r) }
     private func marker(_ x: Double, _ c: NSColor, _ g: CGContext) {
         g.setFillColor(c.cgColor)
         g.move(to: CGPoint(x: x - 5, y: row.minY - 7)); g.addLine(to: CGPoint(x: x + 5, y: row.minY - 7)); g.addLine(to: CGPoint(x: x, y: row.minY)); g.fillPath()
@@ -344,7 +353,7 @@ final class TimelineNSView: NSView {
     private func text(_ s: String, in r: CGRect, y: Double) {
         let st = NSMutableParagraphStyle(); st.lineBreakMode = .byTruncatingTail
         let left = max(r.minX, 0) + 7
-        NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Theme.text, .paragraphStyle: st]).draw(in: CGRect(x: left, y: y, width: max(0, r.maxX - left - 5), height: 15))
+        NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Theme.onClip, .paragraphStyle: st]).draw(in: CGRect(x: left, y: y, width: max(0, r.maxX - left - 5), height: 15))
     }
     private func outline(_ r: CGRect, _ c: Double, _ g: CGContext) {
         let i = r.insetBy(dx: 1.25, dy: 1.25); guard i.width > 0, i.height > 0 else { return }

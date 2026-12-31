@@ -476,7 +476,9 @@ struct SettingsView: View {
             Form { switch page { case .general: general; case .ai: ai; case .keys: single } }.formStyle(.grouped)
         }.frame(width: 540, height: 620)
     }
+    @AppStorage("look") private var look = Theme.Look.dark
     @ViewBuilder private var general: some View {
+            Section { Picker("Appearance", selection: $look) { ForEach(Theme.Look.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.onChange(of: look) { Theme.wear(look) } }
             Section("Learned from your corrections") {
                 if model.prefs.rules.isEmpty { Text("Nothing yet. If you put the same kind of thing back \(Preferences.needed) times, MANIAIC stops removing it.").foregroundStyle(.secondary) }
                 ForEach(Array(model.prefs.rules).sorted { $0.rawValue < $1.rawValue }, id: \.self) { r in HStack { Text(r.text); Spacer(); Button("Forget") { model.forget(r) } } }

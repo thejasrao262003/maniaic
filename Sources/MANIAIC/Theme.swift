@@ -17,26 +17,44 @@ extension NSColor {
 }
 
 /// Neutral greys so footage is judged fairly; one warm accent for "you are here" and "look at this".
+/// The first number is for the dark look, the second for the light one. Clips keep their colours in both.
 enum Theme {
-    static let base = NSColor(hex: 0x111113)
-    static let card = NSColor(hex: 0x1B1B1E)
-    static let raised = NSColor(hex: 0x2A2A2E)
-    static let hover = NSColor(hex: 0x36363B)
-    static let hairline = NSColor(white: 1, alpha: 0.07)
-    static let text = NSColor(hex: 0xF3F3F4)
-    static let second = NSColor(hex: 0xA3A3AB)
-    static let faint = NSColor(hex: 0x808089)
-    static let accent = NSColor(hex: 0xFFB454)
+    static let base = both(0x111113, 0xEAEAEE)
+    static let card = both(0x1B1B1E, 0xFCFCFD)
+    static let raised = both(0x2A2A2E, 0xDEDEE5)
+    static let hover = both(0x36363B, 0xD0D0D9)
+    static let hairline = NSColor(name: nil) { dark($0) ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 0, alpha: 0.11) }
+    static let text = both(0xF3F3F4, 0x1A1A1E)
+    static let second = both(0xA3A3AB, 0x55555F)
+    static let faint = both(0x808089, 0x6B6B76)
+    static let accent = both(0xFFB454, 0xB35A00)
+    /// Links.
+    static let wave = both(0x8CC4E4, 0x1B6A96)
+    static let hot = both(0xFF6B5E, 0xC7332A)
+    /// Selected words in the script.
+    static let chosen = both(0x3D6E8C, 0xB9DAEE)
     static let clip = NSColor(hex: 0x24465A)
     static let clipTop = NSColor(hex: 0x2F5B75)
-    static let wave = NSColor(hex: 0x8CC4E4)
     static let title = NSColor(hex: 0x7A4A6B)
     static let caption = NSColor(hex: 0x5C4B8E)
     static let overlay = NSColor(hex: 0x3A6150)
     static let sound = NSColor(hex: 0x1F4A41)
     static let soundWave = NSColor(hex: 0x6CC5AB)
     static let adjust = NSColor(hex: 0x6B5330)
-    static let hot = NSColor(hex: 0xFF6B5E)
+    /// Words and handles on clips and pictures, which are dark in both looks.
+    static let onClip = NSColor(hex: 0xF3F3F4)
+    static let waveOnClip = NSColor(hex: 0x8CC4E4)
+    /// The accent where it lies on a picture.
+    static let onPicture = NSColor(hex: 0xFFB454)
+
+    private static func dark(_ a: NSAppearance) -> Bool { a.bestMatch(from: [.aqua, .darkAqua]) != .aqua }
+    private static func both(_ d: UInt32, _ l: UInt32) -> NSColor { NSColor(name: nil) { dark($0) ? NSColor(hex: d) : NSColor(hex: l) } }
+
+    enum Look: String, CaseIterable { case dark = "Dark", light = "Light", match = "Same as the Mac" }
+    static func wear(_ l: Look? = nil) {
+        let l = l ?? UserDefaults.standard.string(forKey: "look").flatMap(Look.init) ?? .dark
+        NSApp.appearance = l == .match ? nil : NSAppearance(named: l == .dark ? .darkAqua : .aqua)
+    }
 }
 
 func clock(_ s: Double, tenths: Bool = false) -> String {

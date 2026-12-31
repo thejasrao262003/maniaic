@@ -7,7 +7,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     private var keys: Any?
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.appearance = NSAppearance(named: .darkAqua)
+        Theme.wear()
         NSApp.activate()
         let model = Self.model
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
