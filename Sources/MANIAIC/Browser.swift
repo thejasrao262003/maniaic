@@ -27,7 +27,8 @@ struct Tile<C: View>: View {
         Button(action: go) {
             VStack(spacing: 5) {
                 // As an overlay, so wide pictures can't stretch the panel.
-                Color.clear.frame(height: tall).overlay { art }.background(Theme.base.ui).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                // Dark in both looks, because words made for footage are mostly white.
+                Color.clear.frame(height: tall).overlay { art.foregroundStyle(Theme.text.ui) }.background(Theme.base.ui).environment(\.colorScheme, .dark).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder((on ? Theme.accent : over ? Theme.second : Theme.hairline).ui, lineWidth: on ? 2 : 1))
                 Text(title).font(.system(size: 11)).foregroundStyle((on ? Theme.text : Theme.second).ui).lineLimit(1)
             }.contentShape(Rectangle())
