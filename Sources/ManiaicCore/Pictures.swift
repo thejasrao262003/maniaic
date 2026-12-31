@@ -61,5 +61,6 @@ extension Exporter {
 
 public extension Cut {
     /// The cut without its main footage: titles, designs, captions, overlays and added sound.
-    var dressing: Cut { var c = self; c.setTrack("main") { $0.hidden = true }; for i in c.segments.indices { c.segments[i].muted = true }; return c }
+    /// The voice channel goes quiet, not the clips: captions skip clips that are muted.
+    var dressing: Cut { var c = self; c.setTrack("main") { $0.hidden = true }; var voice = Channel(); voice.mute = true; c.mixer["voice"] = voice; for i in c.items.indices { c.items[i].duck = false }; return c }
 }
