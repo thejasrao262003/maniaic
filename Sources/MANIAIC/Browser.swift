@@ -111,7 +111,10 @@ private struct MediaTab: View {
                 HStack { Heading("Suggested B-roll"); Button("Hide") { model.ideas = nil }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.wave.ui) }
                 ForEach(l) { i in Moment(thumbs: thumbs, clip: i.clip, time: i.from, title: "“\(i.line)”", about: "\(i.because) at \(clock(i.at))", action: "Lay it over those words", play: { model.seek(i.at) }) { model.use(i) } }
             } else if model.cut != nil, !model.sentences.isEmpty, model.project.clips.contains(where: { $0.extra && $0.hasVideo && !$0.isSolid }) { Button("Suggest where B-roll fits") { model.suggestBroll() }.buttonStyle(PillButton()).disabled(model.busy) }
-            if !model.project.clips.contains(where: { $0.extra && !$0.isSolid }) { Text("Add logos, screenshots, B-roll or music, then drag them onto the timeline.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
+            if !model.project.clips.contains(where: { $0.extra && !$0.isSolid }) {
+                Text("Add logos, screenshots, B-roll or music, then drag them onto the timeline.").font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+                Button("Add files…") { model.addFootage(extra: true) }.buttonStyle(PillButton())
+            }
             ForEach(model.imports) { i in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(i.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
