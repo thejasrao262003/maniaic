@@ -52,7 +52,7 @@ public actor Toolbox {
             "color_range": obj(["hue": n("Colour to change, degrees: 0 red, 60 yellow, 120 green, 240 blue. -1 removes the change"), "width": n("Degrees either side, normally 25"), "min_saturation": n("Leave duller colours alone, 0 to 1, normally 0.2"), "dark": n("Leave darker colours alone, 0 to 1"), "light": n("Leave lighter colours alone, 0 to 1"), "soft": n("Soft edge, 0 to 1"), "turn": n("Shift the colour by degrees"), "saturation": n("0 to 2, 1 is unchanged"), "brightness": n("-1 to 1"), "rest": n("Saturation of everything else; 0 makes the rest black and white")]),
             "steady": n("Hold shaky footage still, 0 to 1"), "background": s("What to do behind a person: none, remove, blur, or a colour #RRGGBB"), "blend": s("Overlays: how they mix with what's underneath", ["normal"] + Blend.allCases.map(\.rawValue)),
             "lut": s("Name of a colour table the person has added, or none"), "lut_strength": n("0 to 1"),
-            "mask": obj(["shape": s("Shape, or none to remove it", ["none"] + Mask.Shape.allCases.map(\.rawValue)), "x": n("Middle, share of the picture from its centre"), "y": n("Up is positive"), "w": n("Width, share of the picture"), "h": n("Height"), "feather": n("Soft edge, 0 to 1"), "rotation": n("Degrees"), "inverted": b("Hide the inside instead")]),
+            "mask": obj(["shape": s("Shape, or none to remove it", ["none"] + Mask.Shape.allCases.map(\.rawValue)), "points": list(list(["type": "number"], "x, y"), "An outline of your own: [x, y] corners in order, shares of the picture from its bottom left. Look at view_frame first"), "smooth": b("Join the points with a smooth line instead of straight sides"), "x": n("Middle, share of the picture from its centre"), "y": n("Up is positive"), "w": n("Width, share of the picture"), "h": n("Height"), "feather": n("Soft edge, 0 to 1"), "rotation": n("Degrees"), "inverted": b("Hide the inside instead")]),
             "grade": ["type": "object", "description": "Colour wheels and curve. Replaces the clip's current grade; give {} to remove it.", "properties": ["shadows": wheel, "mids": wheel, "highlights": wheel, "curve": list(["type": "array", "items": ["type": "number"]], "Brightness curve as [in, out] points from 0 to 1, e.g. [[0,0],[0.25,0.2],[0.75,0.82],[1,1]]")]] as [String: Any]
         ]
     }()
@@ -86,7 +86,7 @@ public actor Toolbox {
                 "ids": list(["type": "string"], "Ids"), "speed": n("1 is normal, 2 twice as fast"), "reversed": b("Play backwards (main clips)"), "volume_db": n("-60 to 24, 0 is unchanged"), "muted": b("Silence a main clip"),
                 "settings": settings, "effects": effects, "filter": s("Colour filter", Filter.allCases.map(\.rawValue)), "filter_strength": n("How much of the filter shows, 0 to 1"), "mirrored": b("Flip left to right"), "fit": s("How it fills the frame", Fit.allCases.map(\.rawValue)),
                 "fade_in": n("Items: seconds"), "fade_out": n("Items: seconds"), "duck": b("Sound items: get quieter under speech"), "model": model, "keyframes": keyframes, "clear_keyframes": b("Remove all animation first")]) { a, _ in a }, ["ids"]),
-            t("set_ramp", "Change a main clip's speed gradually. Give from and to, or middle to ease into a speed and back out.", ["id": s("Id"), "from": n("Speed at the start"), "to": n("Speed at the end"), "middle": n("Speed for the middle, 1 at both ends")], ["id"]),
+            t("set_ramp", "Change a main clip's speed gradually. Give from and to, or middle to ease into a speed and back out.", ["id": s("Id"), "from": n("Speed at the start"), "to": n("Speed at the end"), "middle": n("Speed for the middle, 1 at both ends"), "curve": s("Or a ready-made curve, which splits the clip into parts: " + SpeedCurve.allCases.map { "\($0.rawValue) (\($0.hint.lowercased()))" }.joined(separator: ", "), SpeedCurve.allCases.map(\.rawValue))], ["id"]),
             t("adjust_join", "Fine-tune a main clip without changing the cut's length. roll moves the join before it, slip shows another stretch of the same footage, slide moves it between its neighbours.", ["id": s("Id"), "how": s("Which", ["roll", "slip", "slide"]), "seconds": n("How far; positive is later")], ["id", "how", "seconds"]),
             t("add_adjustment", "Add a layer that changes everything under it, such as a colour or blur, for a while. Style it with set_clip. With a mask it changes one area; use follow to keep that area on something that moves.", ["time": n("Start, seconds"), "seconds": n("How long")], ["time", "seconds"]),
             t("follow", "Make a title, overlay or masked adjustment follow something moving in the picture. Look with view_frame first and give the box around it at the item's start.", ["id": s("Id of the item that should follow"), "x": n("Left edge of the box, 0 to 1 from the left"), "y": n("Bottom edge, 0 to 1 from the bottom"), "w": n("Width, 0 to 1"), "h": n("Height, 0 to 1")], ["id", "x", "y", "w", "h"]),
@@ -382,8 +382,9 @@ public actor Toolbox {
         case "set_clip": for id in try ids(a, c) { try setClip(id, a, &c, p) }
         case "set_ramp":
             let id = try find(try a.need("id"), c); guard c.segments.contains(where: { $0.id == id && $0.freeze == 0 }) else { throw ManiaicError("Only main clips can change speed gradually.") }
-            if let m = a.num("middle") { guard c.rampMiddle(id, to: m, rate: rate) else { throw ManiaicError("That clip is too short for this.") } } else { c.setRamp(id, from: try a.needNum("from"), to: try a.needNum("to"), rate: rate) }
-            said = "The cut is now \(clockText(c.duration)) long."
+            if let v = try a.pick("curve", SpeedCurve.self) { let n = c.setSpeedCurve(id, v, rate: rate); guard !n.isEmpty else { throw ManiaicError("That clip is too short for this.") }; said = "Split into \(n.count) parts: \(n.map(short).joined(separator: ", ")). " }
+            else if let m = a.num("middle") { guard c.rampMiddle(id, to: m, rate: rate) else { throw ManiaicError("That clip is too short for this.") } } else { c.setRamp(id, from: try a.needNum("from"), to: try a.needNum("to"), rate: rate) }
+            said = (a.str("curve") == nil ? "" : said) + "The cut is now \(clockText(c.duration)) long."
         case "adjust_join":
             let id = try find(try a.need("id"), c), d = try a.needNum("seconds"), was = c
             switch a.str("how") { case "roll": c.roll(id, by: d, project: p); case "slip": c.slip(id, by: d, project: p); case "slide": c.slide(id, by: d, project: p); default: throw ManiaicError("“how” can be: roll, slip, slide.") }
@@ -679,6 +680,9 @@ public actor Toolbox {
                 let q = Args(d: m)
                 if q.str("shape") == "none" { l.mask = nil } else {
                     var k = l.mask ?? Mask(); if let v = try q.pick("shape", Mask.Shape.self) { k.shape = v }
+                    if let p = q.d["points"] as? [[NSNumber]] {
+                        guard var n = Mask.drawn(p.filter { $0.count == 2 }.map { CGPoint(x: $0[0].doubleValue, y: $0[1].doubleValue) }, corners: q.flag("smooth") != true) else { throw ManiaicError("A drawn mask needs three points or more that enclose something, each [x, y] from 0 to 1.") }; n.inverted = k.inverted; k = n
+                    } else if k.shape == .drawn, k.points == nil { throw ManiaicError("A drawn mask needs “points”.") }
                     if let v = q.num("x") { k.x = min(max(v, -1), 1) }; if let v = q.num("y") { k.y = min(max(v, -1), 1) }; if let v = q.num("w") { k.w = min(max(v, 0.01), 3) }; if let v = q.num("h") { k.h = min(max(v, 0.01), 3) }
                     if let v = q.num("feather") { k.feather = min(max(v, 0), 1) }; if let v = q.num("rotation") { k.rotation = v }; if let v = q.flag("inverted") { k.inverted = v }; l.mask = k
                 }
