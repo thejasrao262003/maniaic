@@ -135,9 +135,22 @@ enum Grading {
         case .split:
             let g = CIFilter.linearGradient(); g.point0 = CGPoint(x: 0, y: -soft / 2); g.point1 = CGPoint(x: 0, y: soft / 2); g.color0 = CIColor(red: 0, green: 0, blue: 0); g.color1 = .white
             o = g.outputImage!.transformed(by: turn)
+        default:
+            o = cutOut(m, w, h).transformed(by: turn).composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)))
+            if m.feather > 0.002 { o = o.applyingGaussianBlur(sigma: soft / 3) }
         }
         o = o.cropped(to: r)
         return m.inverted ? o.applyingFilter("CIColorInvert") : o
+    }
+    private static let cutOuts: NSCache<NSString, CIImage> = { let c = NSCache<NSString, CIImage>(); c.countLimit = 60; c.totalCostLimit = 200_000_000; return c }()
+    /// A white shape with nothing around it, its box in the middle of 0, 0. Painted once for each size.
+    private static func cutOut(_ m: Mask, _ w: Double, _ h: Double) -> CIImage {
+        let k = min(1, 2400 / max(w, h, 1)), p = m.path(CGRect(x: -w * k / 2, y: -h * k / 2, width: w * k, height: h * k)), b = p.boundingBoxOfPath.insetBy(dx: -2, dy: -2).integral; guard !p.isEmpty, b.width < 9000, b.height < 9000 else { return .empty() }
+        let key = "\(m.shape.rawValue)|\(m.points?.hashValue ?? 0)|\(m.corners == true)|\(Int(w * 4))|\(Int(h * 4))" as NSString; if let i = cutOuts.object(forKey: key) { return i }
+        guard let x = CGContext(data: nil, width: Int(b.width), height: Int(b.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .empty() }
+        x.translateBy(x: -b.minX, y: -b.minY); x.setFillColor(CGColor(gray: 1, alpha: 1)); x.addPath(p); x.fillPath()
+        let i = x.makeImage().map { CIImage(cgImage: $0).transformed(by: CGAffineTransform(translationX: b.minX, y: b.minY).concatenating(CGAffineTransform(scaleX: 1 / k, y: 1 / k))) } ?? .empty()
+        cutOuts.setObject(i, forKey: key, cost: Int(b.width * b.height * 4)); return i
     }
     static func masked(_ i: CIImage, by m: CIImage, over b: CIImage = .empty()) -> CIImage { i.applyingFilter("CIBlendWithMask", parameters: ["inputMaskImage": m, "inputBackgroundImage": b]) }
 

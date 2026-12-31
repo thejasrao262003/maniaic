@@ -59,9 +59,16 @@ public struct Key: Codable, Hashable, Sendable {
 
 /// The way a setting moves between two keyframes.
 public enum Ease: String, Codable, CaseIterable, Sendable {
-    case smooth, linear, slowStart, slowEnd, hold
-    public var title: String { switch self { case .smooth: "Smooth"; case .linear: "Steady"; case .slowStart: "Slow start"; case .slowEnd: "Slow end"; case .hold: "Jump" } }
-    func shape(_ f: Double) -> Double { switch self { case .smooth: f * f * (3 - 2 * f); case .linear: f; case .slowStart: f * f * f; case .slowEnd: 1 - pow(1 - f, 3); case .hold: 0 } }
+    case smooth, linear, slowStart, slowEnd, quick, windUp, overshoot, spring, bounce, hold
+    public var title: String { switch self { case .smooth: "Smooth"; case .linear: "Steady"; case .slowStart: "Slow start"; case .slowEnd: "Slow end"; case .quick: "Fast in the middle"; case .windUp: "Wind up first"; case .overshoot: "Overshoot"; case .spring: "Spring"; case .bounce: "Bounce"; case .hold: "Jump" } }
+    func shape(_ f: Double) -> Double { switch self { case .smooth: f * f * (3 - 2 * f); case .linear: f; case .slowStart: f * f * f; case .slowEnd: 1 - pow(1 - f, 3); case .hold: 0
+        case .quick: f < 0.5 ? 8 * pow(f, 4) : 1 - pow(2 - 2 * f, 4) / 2
+        case .windUp: 2.7 * pow(f, 3) - 1.7 * pow(f, 2)
+        case .overshoot: 1 + 2.7 * pow(f - 1, 3) + 1.7 * pow(f - 1, 2)
+        case .spring: 1 - exp(-6 * f) * cos(f * 4 * .pi) * (1 - f * f)
+        case .bounce: { var x = f; let n = 7.5625, d = 2.75
+            if x < 1 / d { return n * x * x }; if x < 2 / d { x -= 1.5 / d; return n * x * x + 0.75 }; if x < 2.5 / d { x -= 2.25 / d; return n * x * x + 0.9375 }; x -= 2.625 / d; return n * x * x + 0.984375 }()
+        } }
 }
 
 public enum Fit: String, Codable, CaseIterable, Sendable { case auto, fit, fill }
@@ -121,7 +128,8 @@ public struct Look: Codable, Hashable, Sendable {
         if t >= last.time { return last.value }
         let i = k.firstIndex { $0.time > t }!, a = k[i - 1], b = k[i]
         let f = (t - a.time) / max(1e-6, b.time - a.time)
-        return a.value + (b.value - a.value) * (a.ease ?? .smooth).shape(f)
+        // Some movements go past their end on the way, but never past what the setting allows.
+        return min(max(a.value + (b.value - a.value) * (a.ease ?? .smooth).shape(f), min(p.range.lowerBound, a.value, b.value)), max(p.range.upperBound, a.value, b.value))
     }
     /// Every moment with a keyframe, in order.
     public var keyTimes: [Double] { keys.values.flatMap { $0.map(\.time) }.sorted().reduce(into: []) { o, t in if o.last.map({ t - $0 > 0.02 }) ?? true { o.append(t) } } }
@@ -250,13 +258,17 @@ public struct Grade: Codable, Hashable, Sendable {
 
 /// Shows only part of a picture. Positions are shares of the picture, from its middle.
 public struct Mask: Codable, Hashable, Sendable {
-    public enum Shape: String, Codable, CaseIterable, Sendable { case oval, box, split
-        public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
+    public enum Shape: String, Codable, CaseIterable, Sendable { case oval, box, split, triangle, diamond, hexagon, star, heart, drawn
+        public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        public var symbol: String { switch self { case .oval: "oval"; case .box: "rectangle"; case .split: "rectangle.bottomhalf.filled"; case .triangle: "triangle"; case .diamond: "diamond"; case .hexagon: "hexagon"; case .star: "star"; case .heart: "heart"; case .drawn: "lasso" } } }
     public var shape = Shape.oval
     public var x = 0.0, y = 0.0, w = 0.5, h = 0.5
     public var feather = 0.1
     public var rotation = 0.0
     public var inverted = false
+    /// The outline of a drawn mask, and whether it has straight sides instead of a smooth line.
+    public var points: [Spot]?
+    public var corners: Bool?
     public init(_ shape: Shape = .oval) { self.shape = shape }
 }
 
