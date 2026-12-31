@@ -45,6 +45,8 @@ struct BrowserPanel: View {
             case .captions: CaptionsBrowser(model: model)
             case .media: page("Media") { MediaTab(model: model, thumbs: thumbs) }
             case .text: page("Text", find: "Find a title") { TextTab(model: model, query: query) }
+            case .templates: page("Templates", find: "Find a template") { GraphicsTab(model: model, thumbs: thumbs, elements: false, query: query).id("templates") }
+            case .elements: page("Elements", find: "Find an element") { GraphicsTab(model: model, thumbs: thumbs, elements: true, query: query).id("elements") }
             case .effects: page("Effects", find: "Find an effect") { EffectsTab(model: model, thumbs: thumbs, clock: model.clock, query: query) }
             case .transitions: page("Transitions", find: "Find a transition") { TransitionsTab(model: model, thumbs: thumbs, clock: model.clock, query: query) }
             case .audio: AudioPanel(model: model)

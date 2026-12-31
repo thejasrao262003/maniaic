@@ -136,6 +136,13 @@ extension AppModel {
         if let brand, var x = it.title { brand.style(&x); it.title = x }
         edit("Add title") { $0.place(it) }; selection = [it.id]; side = .adjust; reveal(it)
     }
+    func add(_ d: Design) {
+        guard let c = cut else { return }; var g = Graphic(d); if d.plan.photos > 0 { g.photos = project.pictures(d.plan.photos) }
+        var it = Item.graphic(g, at: project.rate.snap(clock.time), canvas: Compositor.renderSize(c, project, short: 1080)); it.length = project.rate.snap(it.length)
+        // A backdrop goes under everything that's already on top.
+        if d.plan.group == .backdrops { edit("Add \(d.title.lowercased())") { c in for i in c.items.indices where !c.items[i].isSound { c.items[i].lane += 1 }; c.place(it) } } else { edit("Add \(d.title.lowercased())") { $0.place(it) } }
+        selection = [it.id]; side = .adjust; reveal(it)
+    }
     /// Moves past a new title's entrance, so it can be seen straight away.
     private func reveal(_ it: Item) { if !playing { seek(it.at + min(1, it.length / 2)) } }
     /// Changes what the selected titles' letters are made of, or adds a title made of it.

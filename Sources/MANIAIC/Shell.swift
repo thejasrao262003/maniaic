@@ -22,8 +22,8 @@ private struct RailLabel: View {
     let icon: String, title: String, on: Bool
     @ViewState private var over = false
     var body: some View {
-        VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 17)).frame(height: 20); Text(title).font(.system(size: 10.5, weight: .medium)).lineLimit(1).fixedSize() }
-            .foregroundStyle((on ? Theme.accent : over ? Theme.text : Theme.second).ui).frame(width: 64, height: 52)
+        VStack(spacing: 4) { Image(systemName: icon).font(.system(size: 17)).frame(height: 20); Text(title).font(.system(size: 10.5, weight: .medium)).lineLimit(1).fixedSize() }
+            .foregroundStyle((on ? Theme.accent : over ? Theme.text : Theme.second).ui).frame(width: 64, height: 48)
             .background((on ? Theme.raised.ui : over ? Theme.card.ui : .clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle()).onHover { over = $0 }
     }
@@ -36,6 +36,8 @@ extension AppModel.Browser {
         case .media: "Your recordings, pictures, 3D models and sounds"
         case .captions: "Caption lines and how they look"
         case .text: "Titles"
+        case .templates: "Moving designs with your words and photos"
+        case .elements: "Shapes, arrows, stickers and backdrops"
         case .effects: "Filters and effects"
         case .transitions: "Ways from one clip to the next"
         case .audio: "Voice, music, sounds and loudness"
@@ -49,7 +51,7 @@ struct ShapePicker: View {
     var body: some View {
         if let c = model.cut {
             Menu {
-                ForEach(Frame.Shape.allCases, id: \.self) { s in Button { model.edit("Frame shape") { $0.canvas.shape = s } } label: { if s == c.canvas.shape { Label(s.long, systemImage: "checkmark") } else { Text(s.long) } } }
+                ForEach(Frame.Shape.allCases, id: \.self) { s in Button { let p = model.project; model.edit("Frame shape") { $0.reshape(s, p) } } label: { if s == c.canvas.shape { Label(s.long, systemImage: "checkmark") } else { Text(s.long) } } }
                 if c.canvas.shape != .source { Divider(); Toggle("Follow the speaker's face", isOn: Binding(get: { c.canvas.followFace }, set: { v in model.edit("Follow face") { $0.canvas.followFace = v } })) }
             } label: {
                 let r = c.canvas.shape.ratio ?? 16.0 / 9

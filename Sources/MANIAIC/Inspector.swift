@@ -89,9 +89,9 @@ struct Inspector: View {
     // MARK: Overlays, titles and sound
 
     @ViewBuilder private func item(_ i: Item) -> some View {
-        if let t = i.title { TitleEditor(model: model, id: i.id, title: t) }
+        if let t = i.title { TitleEditor(model: model, id: i.id, title: t) }; if let g = i.graphic { GraphicEditor(model: model, id: i.id, g: g) }
         let clip = i.source.flatMap(model.project.clip)
-        if i.title == nil { name(i.kind == .adjust ? "circle.lefthalf.filled" : i.isSound ? "waveform" : clip?.isModel == true ? "cube" : clip?.isImage == true ? "photo" : "film", i.kind == .adjust ? "Adjustment layer" : clip?.name ?? "Clip") }
+        if i.title == nil, i.graphic == nil { name(i.kind == .adjust ? "circle.lefthalf.filled" : i.isSound ? "waveform" : clip?.isModel == true ? "cube" : clip?.isImage == true ? "photo" : "film", i.kind == .adjust ? "Adjustment layer" : clip?.name ?? "Clip") }
         Fold(title: i.isSound ? "Sound" : "Timing", open: true, changed: i.fadeIn != 0 || i.fadeOut != 0 || i.volumeDB != 0 || i.speed != 1 || i.off == true) {
             if i.source.flatMap(model.project.clip)?.hasAudio == true {
                 volume(i.volumeDB, i.look, clock.time - i.at) { v in model.items("Volume", live: true) { $0.volumeDB = v } }
@@ -106,7 +106,7 @@ struct Inspector: View {
         }
         if !i.isSound {
             followRow(i)
-            if i.title == nil, i.kind != .adjust { Fold(title: "Layout", open: false) { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) { ForEach(Placement.allCases, id: \.self) { p in Button { model.items("Layout") { $0.apply(p) } } label: { Text(p.title).frame(maxWidth: .infinity) }.controlSize(.small) } } } }
+            if i.title == nil, i.graphic == nil, i.kind != .adjust { Fold(title: "Layout", open: false) { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) { ForEach(Placement.allCases, id: \.self) { p in Button { model.items("Layout") { $0.apply(p) } } label: { Text(p.title).frame(maxWidth: .infinity) }.controlSize(.small) } } } }
             looks(i.look, clock.time - i.at, title: i.title != nil, over: true, adjust: i.kind == .adjust, of: i.source.flatMap(model.project.clip))
         }
     }
@@ -332,7 +332,7 @@ struct Inspector: View {
             HStack(spacing: 6) {
                 ForEach(Frame.Shape.allCases, id: \.self) { s in
                     let on = cut.canvas.shape == s, r = s.ratio ?? 16.0 / 9
-                    Button { model.edit("Frame shape") { $0.canvas.shape = s } } label: {
+                    Button { let p = model.project; model.edit("Frame shape") { $0.reshape(s, p) } } label: {
                         VStack(spacing: 6) {
                             RoundedRectangle(cornerRadius: 2.5).strokeBorder((on ? Theme.accent : Theme.second).ui, lineWidth: 1.5).frame(width: r >= 1 ? 26 : 26 * r, height: r >= 1 ? 26 / r : 26).frame(width: 28, height: 28)
                             Text(s == .source ? "Original" : s.rawValue).font(.system(size: 11)).foregroundStyle((on ? Theme.text : Theme.second).ui)

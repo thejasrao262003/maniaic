@@ -8,6 +8,8 @@ struct LiveTile: View {
     let key: String
     /// The moment shown when nothing moves, 0 to 1.
     var rest = 0.35
+    /// How long one run through takes while it's pointed at.
+    var run = 1.2
     let go: () -> Void
     let picture: (Double) -> CGImage?
     @ViewState private var over = false
@@ -19,11 +21,11 @@ struct LiveTile: View {
     }
     var body: some View {
         Tile(title: title, on: on, help: help, go: go) {
-            if over { SwiftUI.TimelineView(.animation(minimumInterval: 1 / 24)) { c in shown(picture(Self.phase(c.date.timeIntervalSince(since)))) } } else { shown(still) }
+            if over { SwiftUI.TimelineView(.animation(minimumInterval: 1 / 24)) { c in shown(picture(Self.phase(c.date.timeIntervalSince(since), run))) } } else { shown(still) }
         }.onHover { over = $0; since = Date() }
     }
     /// Runs through in a second and a bit, with a rest at each end.
-    static func phase(_ t: Double) -> Double { min(1, max(0, (t.truncatingRemainder(dividingBy: 1.9) - 0.2) / 1.2)) }
+    static func phase(_ t: Double, _ run: Double = 1.2) -> Double { min(1, max(0, (t.truncatingRemainder(dividingBy: run + 0.7) - 0.2) / run)) }
     @ViewBuilder private func shown(_ i: CGImage?) -> some View { if let i { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(Theme.faint.ui) } }
 }
 

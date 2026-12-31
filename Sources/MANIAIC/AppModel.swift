@@ -115,8 +115,8 @@ import ManiaicCore
     struct Correction: Identifiable { let id = UUID(); let clip: UUID; let words: Range<Int>; var text: String }
     /// The strip down the left side.
     @Published var soundWithTransition = UserDefaults.standard.object(forKey: "soundWithTransition") as? Bool ?? true { didSet { UserDefaults.standard.set(soundWithTransition, forKey: "soundWithTransition") } }
-    enum Browser: String, CaseIterable { case script = "Script", media = "Media", captions = "Captions", text = "Text", effects = "Effects", transitions = "Transitions", audio = "Audio"
-        var icon: String { switch self { case .script: "text.quote"; case .media: "photo.on.rectangle"; case .captions: "captions.bubble"; case .text: "textformat"; case .effects: "sparkles"; case .transitions: "rectangle.righthalf.inset.filled.arrow.right"; case .audio: "music.note" } }
+    enum Browser: String, CaseIterable { case script = "Script", media = "Media", captions = "Captions", text = "Text", templates = "Templates", elements = "Elements", effects = "Effects", transitions = "Transitions", audio = "Audio"
+        var icon: String { switch self { case .script: "text.quote"; case .media: "photo.on.rectangle"; case .captions: "captions.bubble"; case .text: "textformat"; case .templates: "square.stack.3d.up"; case .elements: "star.square.on.square"; case .effects: "sparkles"; case .transitions: "rectangle.righthalf.inset.filled.arrow.right"; case .audio: "music.note" } }
     }
     enum Side: String, CaseIterable { case adjust = "Adjust", chat = "Chat" }
     enum Bottom: String, CaseIterable { case timeline = "Timeline", mixer = "Mixer" }

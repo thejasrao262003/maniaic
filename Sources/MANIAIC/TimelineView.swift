@@ -137,7 +137,7 @@ final class TimelineNSView: NSView {
         let w = c.words.filter { s.span.contains($0.span.mid) }
         return w.isEmpty ? c.name : w.prefix(40).map(\.text).joined(separator: " ")
     }
-    private func name(_ i: Item) -> String { i.kind == .adjust ? "Adjustment" : i.title.map { $0.text.replacingOccurrences(of: "\n", with: ", ") } ?? i.source.flatMap(model.project.clip)?.name ?? "Missing" }
+    private func name(_ i: Item) -> String { i.kind == .adjust ? "Adjustment" : i.graphic?.name ?? i.title.map { $0.text.replacingOccurrences(of: "\n", with: ", ") } ?? i.source.flatMap(model.project.clip)?.name ?? "Missing" }
 
     // MARK: Drawing
 
@@ -360,7 +360,7 @@ final class TimelineNSView: NSView {
     private func drawItem(_ i: Item, in r: CGRect, _ g: CGContext) {
         g.saveGState(); if i.off == true { g.setAlpha(0.35) }
         g.addPath(CGPath(roundedRect: r, cornerWidth: min(5, r.width / 2), cornerHeight: min(5, r.height / 2), transform: nil)); g.clip()
-        g.setFillColor((i.kind == .adjust ? Theme.adjust : i.kind == .title ? Theme.title : i.isSound ? Theme.sound : Theme.overlay).cgColor); g.fill(r)
+        g.setFillColor((i.kind == .adjust ? Theme.adjust : i.kind == .title || i.kind == .graphic ? Theme.title : i.isSound ? Theme.sound : Theme.overlay).cgColor); g.fill(r)
         if i.isSound, let c = i.source.flatMap(model.project.clip) { g.saveGState(); g.setAlpha(0.7); wave(c, r, gain: i.volumeDB, g) { i.start + $0 / scale * i.speed }; g.restoreGState() }
         // Fades, as the corners they take away
         g.setFillColor(Theme.card.withAlphaComponent(0.6).cgColor)
