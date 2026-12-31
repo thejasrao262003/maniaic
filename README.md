@@ -13,7 +13,7 @@ Tell it what to change. Draw it. Or grab the timeline and drive.
 [![License: MIT](https://img.shields.io/badge/license-MIT-FF9A2E)](LICENSE)
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-0B0B0D?logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white)
-[![MCP tools](https://img.shields.io/badge/MCP-70_tools-8A63D2)](#-let-claude-drive-the-whole-app)
+[![MCP tools](https://img.shields.io/badge/MCP-80_tools-8A63D2)](#-let-claude-drive-the-whole-app)
 
 [**Download**](https://github.com/thejasrao262003/maniaic/releases/latest) ·
 [**Website**](https://maniaic.vercel.app) ·
@@ -56,38 +56,43 @@ Made something in **Blender**? Drop the file into your video. Turn it, light it,
 
 Or put it on somebody. Pick **Hat, Glasses, Mask, Helmet or Character** and it follows their head, passes behind it, takes its light from the shot and casts its shadow on their face.
 
-<sub>The ship, hat and goggles are 3D models, placed in MANIAIC. The desert and the explorer are AI-generated. No explorers were sunburnt.</sub>
+<sub>The ship, hat and goggles are 3D models, placed in MANIAIC. The desert and the explorer are AI-generated. No explorers were sunburnt. The moving pictures on this page were filmed in version 0.3, so the editor looks a little different now.</sub>
 
 ## 🏎️ Or drive
 
 <img src="docs/images/drive.gif" width="100%" alt="Fast cuts through captions, text editing, looks, colour wheels, 3D titles, mixer, vertical video and 4K export">
 
-This is a full editor, not a chat box with a video attached.
+This is a full editor, not a chat box with a video attached. And it comes stocked: everything below is inside the app, with no store and no subscription.
 
 | | |
 |---|---|
-| ✂️ **Cutting** | Delete words to cut video. Ripple, roll, slip, slide, speed ramps, nested clips, nine-camera multicam |
-| 🎨 **Colour** | Wheels, curves, scopes, LUTs, masks, shot matching, 10-bit HDR |
-| 🔤 **Text** | Word-by-word captions, translation, moving titles, solid 3D letters |
+| ✂️ **Cutting** | Delete words to cut video. Ripple, roll, slip, slide, speed curves, nested clips, nine-camera multicam, and as many timelines as you like |
+| 🧩 **Designs** | 52 moving templates (big words, name tags, photos, charts, end screens) and 44 shapes, arrows, stickers and backdrops, in your brand's colours |
+| ✨ **Looks** | 59 effects, 35 filters and 37 transitions, shown on your own footage before you pick |
+| 🎨 **Colour** | Wheels, curves, scopes, LUTs, masks you can draw, shot matching, 10-bit HDR |
+| 🔤 **Text** | 15 caption styles that move with the voice, captions in two languages at once, titles in gold, glass or neon, and words that go behind the person |
 | 🧊 **3D** | Blender, glTF, USDZ, FBX, OBJ, STL and PLY models, with lights, materials and their own animations. Hats, masks and characters people can wear |
-| 🎚️ **Sound** | Mixer, EQ, compression, voice cleanup, ducking, loudness matching, Audio Unit plug-ins |
+| 🎚️ **Sound** | 132 sound effects and 36 music tracks, free to use in any video. Mixer, EQ, compression, voice cleanup, ducking, loudness matching, Audio Unit plug-ins |
 | 📱 **Shapes** | Finds vertical shorts in long videos and keeps the speaker's face in frame |
-| 📦 **Export** | H.264, HEVC and ProRes, plus timelines for Final Cut Pro, Resolve and Premiere |
+| 📦 **Export** | H.264, HEVC and ProRes, see-through ProRes 4444, PNG and GIF, plus timelines for Final Cut Pro, Resolve and Premiere |
 
 **[See everything it does →](docs/FEATURES.md)**
 
 <table>
 <tr>
 <td width="50%"><img src="docs/images/home.png" alt="Start screen"><br><sub>Start screen with templates</sub></td>
-<td width="50%"><img src="docs/images/editor.png" alt="3D title and captions"><br><sub>3D titles and live captions</sub></td>
+<td width="50%"><img src="docs/images/editor.png" alt="A gold title over a desert, with captions and a panel of shapes and stickers"><br><sub>Gold letters, captions, and shapes to drop in</sub></td>
 </tr>
 <tr>
-<td><img src="docs/images/colour.png" alt="Colour wheels"><br><sub>Colour wheels</sub></td>
-<td><img src="docs/images/timeline.png" alt="The trailer's own timeline"><br><sub>The trailer's own timeline, open in MANIAIC</sub></td>
+<td><img src="docs/images/colour.png" alt="Effects shown on the shot itself, next to colour wheels"><br><sub>Effects shown on your own shot, and colour wheels</sub></td>
+<td><img src="docs/images/script.png" alt="The script beside the picture, with cut lines struck through and the reason for each"><br><sub>The script, with a reason for every line it took out</sub></td>
 </tr>
 <tr>
 <td><img src="docs/images/3d-ship.png" alt="A 3D ship over a desert, with turn, light and material controls"><br><sub>A 3D model in the shot, with its own light</sub></td>
 <td><img src="docs/images/3d-wear.png" alt="An explorer wearing a 3D hat and goggles, seen from the side"><br><sub>A 3D hat and goggles, still on after the head turns</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/light.png" alt="The editor in its light look, with templates and a name tag"><br><sub>There's a light look too</sub></td>
 </tr>
 </table>
 
@@ -95,7 +100,7 @@ This is a full editor, not a chat box with a video attached.
 
 You need **macOS 26 or later** on **Apple silicon**.
 
-**Download:** get `MANIAIC.zip` from the [latest release](https://github.com/thejasrao262003/maniaic/releases/latest), unzip it and drag it to Applications.
+**Download:** get `MANIAIC.zip` from the [latest release](https://github.com/thejasrao262003/maniaic/releases/latest), unzip it and drag it to Applications. It's 83 MB, most of it music and sounds.
 
 > [!NOTE]
 > The app isn't signed with a paid Apple Developer ID yet, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
@@ -114,7 +119,7 @@ open /Applications/MANIAIC.app
 
 ## 🤖 Let Claude drive the whole app
 
-MANIAIC has an MCP server inside with **70 tools**. Connect it to Claude Code:
+MANIAIC has an MCP server inside with **80 tools**. Open **Settings → AI** and press **Connect** next to Claude, Claude Code, Codex, Cursor or VS Code. Or do it yourself:
 
 ```sh
 claude mcp add maniaic -- /Applications/MANIAIC.app/Contents/MacOS/maniaic-mcp
@@ -139,6 +144,7 @@ It's optional. Without a key, or when Jev can't be reached, MANIAIC's own rules 
 ## 🔒 Your footage stays home
 
 - Transcribing, cutting and exporting happen **on your Mac**. No account, no tracking, no watermark.
+- **Some languages need a one-time download.** Hindi, Kannada, Tamil, Russian, Arabic and many more are written down by TinyASR, which fetches 30 to 40 MB from Hugging Face the first time. Your sound isn't sent.
 - The Claude features are optional and **ask before sending anything**. They send the transcript and the cut's details, never video or sound.
 - **Jev is off until you add a key.** While it's on, transcripts, file names and the names of things seen in your footage go to TypeSafe without asking each time. Video, pictures and sound don't. You can switch it off in Settings.
 - **Heads are followed on your Mac too.** The first time someone wears a 3D model, MANIAIC downloads Google's face model (about 90 MB, once) from Hugging Face. Your footage isn't sent.
@@ -163,13 +169,13 @@ flowchart LR
     B --> C[Take finder<br>repeats, false starts, dead air]
     C --> D[Three cuts<br>Tight · Story · Natural]
     D --> E[Timeline]
-    F[💬 Chat] <--> G[70 editing tools]
+    F[💬 Chat] <--> G[80 editing tools]
     H[🤖 Any MCP client] <--> G
     G <--> E
     E --> I[📦 Export]
 ```
 
-It's native Swift, with no Electron and no package dependencies. The app, the chat and the MCP server all use the same editing tools.
+It's native Swift, with no Electron and no package dependencies. One small library written in Rust, TinyASR, comes along for speech in more languages. The app, the chat and the MCP server all use the same editing tools.
 
 | Folder | What's there |
 |---|---|
@@ -177,13 +183,17 @@ It's native Swift, with no Electron and no package dependencies. The app, the ch
 | [`Sources/MANIAIC`](Sources/MANIAIC) | The Mac app |
 | [`Sources/maniaic-mcp`](Sources/maniaic-mcp) | The MCP server |
 | [`Sources/maniaic-check`](Sources/maniaic-check) | Runs the whole path without a window |
+| [`Sounds`](Sounds) | The music and recorded sounds, with [who made each one](Sounds/CREDITS.md) |
+| [`Vendor/tinyasr`](Vendor/tinyasr) | TinyASR's library, its licence and the script that builds it |
 
 ## 🚧 Not there yet
 
-This is version 0.3, and honest about it.
+This is version 0.4, and honest about it.
 
 - Jev's judgments have been checked on two short made-up scripts and one recording, all in English. Watch the cut before you publish it.
-- The automatic cut has been tried mostly on English. In other languages it finds fewer filler words.
+- The automatic cut has been tried mostly on English. In other languages it finds fewer filler words, and TinyASR leaves out "um" and "ah" altogether, so those can't be cut for you.
+- Speech to text makes mistakes. On 30 recorded sentences each, it got about 1 word in 10 wrong in Hindi and 1 in 5 in Kannada. The Captions panel can show you the words it was least sure of.
+- **Connect** has been checked on the settings files of each app, not yet inside every one of them.
 - It can't judge style or expression.
 - Audio plug-ins have to be Audio Units, and only Apple's own have been tested. VST doesn't work.
 - Files for Final Cut Pro, Resolve and Premiere were checked with independent readers, not in those apps. They carry the cuts, not every effect.
@@ -209,6 +219,10 @@ If MANIAIC saved you from take 38, **leave a ⭐**. It helps other people find i
 [MIT](LICENSE). Use it, change it, ship it.
 
 Wearing 3D models uses [Google's GNM head and landmark models](https://github.com/google/GNM) (Apache 2.0). MANIAIC downloads them from Google's pages on Hugging Face the first time you need them.
+
+Speech in many languages is written down by [TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0), which includes [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
+
+The music and recorded sounds are in the public domain, so you can use them in any video without credit. We [credit the people who made them](Sounds/CREDITS.md) anyway. The other sound effects are made by MANIAIC itself.
 
 <div align="center">
 <br>
