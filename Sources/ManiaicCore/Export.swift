@@ -50,7 +50,7 @@ public enum Exporter {
         let name = sound ? AVAssetExportPresetAppleM4A : preset == .prores ? AVAssetExportPresetAppleProRes422LPCM : preset == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
         let begin = max(0, options.range?.start ?? 0), finish = min(options.range?.end ?? p.length, p.length)
         guard finish - begin > project.rate.frame / 2 else { throw ManiaicError("The marked range is outside the cut.") }
-        let part = CMTimeRange(start: CMTime(seconds: begin, preferredTimescale: 60000), end: CMTime(seconds: finish, preferredTimescale: 60000))
+        let part = CMTimeRange(start: .near(begin), end: .near(finish))
         if preset.isClear || preset == .gif, sound { throw ManiaicError("This cut has no picture.") }
         if preset == .gif, finish - begin > longestGIF + 0.01 { throw ManiaicError("A GIF can be up to \(Int(longestGIF)) seconds. Mark a shorter part, or export a video.") }
         if let f = options.fps.map({ preset == .gif ? min($0, 50) : $0 }) ?? (preset == .gif ? min(15, project.rate.fps) : nil), let vc = p.videoComposition { let r = FrameRate(approx: min(max(f, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
@@ -183,7 +183,7 @@ public enum Exporter {
         let p = try await Compositor.build(cut, project: project, cache: cache, short: 1080, from: project.rate.snap(t))
         guard let vc = p.videoComposition else { throw ManiaicError("This cut has no picture.") }
         // Read it the way an export does. AVAssetImageGenerator never hands HEVC footage to a renderer of our own, which leaves the picture black.
-        let end = max(0, p.layout.total - project.rate.frame), at = CMTime(seconds: min(max(0, project.rate.snap(t)), end), preferredTimescale: 60000)
+        let end = max(0, p.layout.total - project.rate.frame), at = CMTime.near(min(max(0, project.rate.snap(t)), end))
         let r = try AVAssetReader(asset: p.composition), o = AVAssetReaderVideoCompositionOutput(videoTracks: try await p.composition.loadTracks(withMediaType: .video), videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         o.videoComposition = vc; o.alwaysCopiesSampleData = false; r.timeRange = CMTimeRange(start: at, duration: CMTime(seconds: project.rate.frame * 2, preferredTimescale: 60000)); r.add(o)
         guard r.startReading(), let b = o.copyNextSampleBuffer().flatMap(CMSampleBufferGetImageBuffer) else { throw r.error ?? ManiaicError("There's no picture there.") }

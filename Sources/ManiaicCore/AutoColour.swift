@@ -74,7 +74,7 @@ public enum AutoColour {
         guard clip.hasVideo else { throw ManiaicError("\(clip.name) has no picture.") }
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: clip.url)); g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: maxSide, height: maxSide)
         g.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 10); g.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
-        return try await g.image(at: CMTime(seconds: min(max(0, t), max(0, clip.duration - 0.05)), preferredTimescale: 60000)).image
+        return try await g.image(at: .near(min(max(0, t), max(0, clip.duration - 0.05)))).image
     }
 
     /// What a piece on the timeline shows part-way through: its footage, its look, and the frame before the look.

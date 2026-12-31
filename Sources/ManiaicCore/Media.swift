@@ -334,7 +334,7 @@ public enum FaceScan {
     }
 
     /// One exact frame, small.
-    static func frame(_ g: AVAssetImageGenerator, at t: Double) async -> CGImage? { try? await g.image(at: CMTime(seconds: max(0, t), preferredTimescale: 60000)).image }
+    static func frame(_ g: AVAssetImageGenerator, at t: Double) async -> CGImage? { try? await g.image(at: .near(max(0, t))).image }
 
     /// How much fine detail a picture has. Only meaningful compared with others from the same clip.
     static func detail(_ img: CGImage, in box: Face) -> Double {
@@ -348,4 +348,9 @@ public enum FaceScan {
         let n = Double((w - 2) * (h - 2))
         return sq / n - pow(sum / n, 2)
     }
+}
+
+public extension CMTime {
+    /// The closest moment. `CMTime(seconds:)` always rounds down, which can land just before a frame, where the clip hasn't started yet.
+    static func near(_ s: Double) -> CMTime { CMTime(value: CMTimeValue((s * 60000).rounded()), timescale: 60000) }
 }

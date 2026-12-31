@@ -764,7 +764,7 @@ import ManiaicCore
     func reseek() {
         if seeking { wantSeek = true; return }
         seeking = true
-        player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        player.seek(to: .near(clock.time), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { guard let self else { return }; self.seeking = false; if self.wantSeek { self.wantSeek = false; self.reseek() } } }
         }
     }
@@ -775,7 +775,7 @@ import ManiaicCore
         buildTask?.cancel(); endAudition(rebuild: false); built = nil
         guard let cut, !cut.segments.isEmpty || !cut.items.isEmpty else { player.replaceCurrentItem(with: nil); clock.time = 0; playing = false; return }
         let p = project, small = proxies
-        clock.time = min(clock.time, max(0, cut.fullDuration - p.rate.frame))
+        clock.time = p.rate.snap(min(clock.time, max(0, cut.fullDuration - p.rate.frame)))
         buildTask = Task {
             let slow = Task { try? await Task.sleep(for: .milliseconds(700)); if !Task.isCancelled { preparing = true } }
             defer { slow.cancel(); if !Task.isCancelled { preparing = false } }
@@ -784,7 +784,7 @@ import ManiaicCore
                 if Task.isCancelled { return }
                 built = play; heard = SoundKey(cut); await fileNests(cut)
                 player.replaceCurrentItem(with: play.item()); watchEnd()
-                let there = await player.seek(to: CMTime(seconds: clock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
+                let there = await player.seek(to: .near(clock.time), toleranceBefore: .zero, toleranceAfter: .zero)
                 if Task.isCancelled { return }
                 if !there, !playing { reseek() }   // something else moved the player first, which would leave the cut's first frame showing
                 if self.cut != cut { refresh() }

@@ -145,7 +145,7 @@ extension AppModel {
     }
     func seekSource(_ t: Double) {
         guard let c = sourceClip else { return }; sourceClock.time = min(max(0, project.rate.snap(t)), max(0, c.duration - project.rate.frame))
-        sourcePlayer.seek(to: CMTime(seconds: sourceClock.time, preferredTimescale: 60000), toleranceBefore: .zero, toleranceAfter: .zero)
+        sourcePlayer.seek(to: .near(sourceClock.time), toleranceBefore: .zero, toleranceAfter: .zero)
     }
     private func shuttleSource(_ way: Int) {
         guard let c = sourceClip, !c.isImage else { return }
