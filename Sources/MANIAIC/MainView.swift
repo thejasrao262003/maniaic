@@ -426,7 +426,7 @@ struct ExportSheet: View {
             }
             if let c = model.cut {
                 if case .movie(let p) = format, p != .sound { let s = size(c, p); Text("\(Int(s.width)) × \(Int(s.height)), \(clock(options.range?.length ?? c.fullDuration))").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary) }
-                if c.canvas.hdr == true, isMovie, movie?.isClear != true, movie != .gif { Text(format == .movie(.prores) ? "HDR, 10-bit ProRes." : "HDR, 10-bit HEVC. Players without HDR show it with ordinary brightness.").font(.system(size: 12)).foregroundStyle(.secondary) }
+                if c.canvas.hdr == true, isMovie, movie?.isClear != true, movie != .gif, movie != .webm { Text(format == .movie(.prores) ? "HDR, 10-bit ProRes." : "HDR, 10-bit HEVC. Players without HDR show it with ordinary brightness.").font(.system(size: 12)).foregroundStyle(.secondary) }
                 if let x = model.range { Toggle("Only the marked part, \(clock(x.start, tenths: true)) to \(clock(x.end, tenths: true))", isOn: $part).toggleStyle(.checkbox).disabled(many) }
                 if isMovie, !many || movie?.isClear == true { Toggle("Only titles, captions and overlays, without the main footage", isOn: $bare).toggleStyle(.checkbox) }
                 if let m = movie, let t = note(m, c) { Text(t).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -453,10 +453,12 @@ struct ExportSheet: View {
             }
         }.padding(22).frame(width: 460).onAppear { part = model.range != nil }
     }
-    private func size(_ c: Cut, _ p: Exporter.Preset) -> CGSize { let own = Compositor.renderSize(c, model.project); return p == .gif && min(own.width, own.height) < 480 ? own : Compositor.renderSize(c, model.project, short: p.short) }
+    private func size(_ c: Cut, _ p: Exporter.Preset) -> CGSize { Compositor.renderSize(c, model.project, short: p.short(for: Compositor.renderSize(c, model.project))) }
     private func note(_ p: Exporter.Preset, _ c: Cut) -> String? {
         switch p {
         case .alpha: "Empty parts stay see-through, for laying over video in another editor. The file is large."
+        case .webm: "Small, and plays in every browser. For YouTube, Instagram and phones, choose a video above instead. It takes longer to write."
+        case .webmClear: "Empty parts stay see-through in Chrome, Edge, Firefox and OBS. Safari fills them in. It takes longer to write."
         case .frames: "One picture for every frame, in a folder. Empty parts stay see-through. There's no sound."
         case .gif: (options.range?.length ?? c.fullDuration) > Exporter.longestGIF + 0.01 ? "A GIF can be up to \(Int(Exporter.longestGIF)) seconds. Mark a shorter part with I and O first." : "Plays by itself, over and over, without sound. Short parts make the best GIFs."
         default: nil
