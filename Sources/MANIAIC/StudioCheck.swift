@@ -41,7 +41,7 @@ extension DevTools {
             m.translate(to: "es"); await idle(); say(m.cut!.captions.language == "es" && m.untranslated == 0, "captions in Spanish, on this Mac: \(m.problem ?? m.banner?.text ?? "ok")"); m.browser = .text; await shot("24-spanish"); m.problem = nil; m.banner = nil
         }
         // Search
-        m.browser = .media; m.search("person"); await idle(); await wait(500); say(m.hits?.isEmpty == false, "search finds \(m.hits?.count ?? 0) moments"); await shot("25-search"); m.hits = nil
+        m.browser = .media; m.search(ProcessInfo.processInfo.environment["MANIAIC_FIND"] ?? "person"); await idle(); await wait(500); say(m.hits?.isEmpty == false, "search finds \(m.hits?.count ?? 0) moments"); await shot("25-search"); m.hits = nil
         // Timeline: roll and slip with Option
         m.selection = []; m.zoom = 0; await wait(200); await fine(m, say)
         // Music

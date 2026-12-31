@@ -189,7 +189,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 model.useThisTake(start.removals.last { $0.kind == .retake }!); say(model.cut!.covers(r.source, start.removals.last { $0.kind == .retake }!.span.mid), "use this take swaps takes"); model.undo()
             }
             if let c = model.project.clips.first, c.words.count > 4 {
-                model.cutWords(c.id, 2..<4); say(!model.cut!.covers(c.id, c.words[2].span.mid), "cutting words works"); model.putBackWords(c.id, 2..<4); say(abs(model.cut!.duration - start.duration) < 0.05, "putting words back restores the length"); model.undo(); model.undo()
+                model.cutWords(c.id, 2..<4); say(!model.cut!.covers(c.id, c.words[2].span.mid), "cutting words works"); model.putBackWords(c.id, 2..<4); say(abs(model.cut!.duration - start.duration) < 0.05, String(format: "putting words back restores the length (%.2f s off)", model.cut!.duration - start.duration)); model.undo(); model.undo()
                 model.correct(.init(clip: c.id, words: 0..<1, text: "Changed")); say(model.sentences[0].text.hasPrefix("Changed"), "spelling fix reaches the script"); model.undo(); say(model.project.clips[0].words == c.words, "and can be undone")
             }
             await ready(); await wait(300); await mouse(model, say)
@@ -289,8 +289,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
     /// Uses the timeline and script with real mouse and key events.
     static func mouse(_ model: AppModel, _ say: (Bool, String) -> Void) async {
-        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }), let root = w.contentView,
-              let tl = find(TimelineNSView.self, root), let sv = find(ScriptTextView.self, root), let ps = find(PlayerSurface.V.self, root), let before = model.cut, before.segments.count > 3 else { say(false, "views found"); return }
+        model.browser = .script; try? await Task.sleep(for: .milliseconds(500))
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }), let root = w.contentView else { say(false, "a window"); return }
+        guard let tl = find(TimelineNSView.self, root), let sv = find(ScriptTextView.self, root), let ps = find(PlayerSurface.V.self, root), let before = model.cut, before.segments.count > 3 else { say(false, "views found: timeline \(find(TimelineNSView.self, root) != nil), script \(find(ScriptTextView.self, root) != nil), picture \(find(PlayerSurface.V.self, root) != nil), \(model.cut?.segments.count ?? 0) clips, \(model.browser)"); return }
         // The controls in the top bar sit under the title bar area; make sure clicks still reach them.
         if let frame = root.superview {
             for f in [0.4, 0.5, 0.86, 0.96] {
@@ -304,10 +305,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
         func drag(_ a: NSPoint, _ b: NSPoint) async { tl.mouseDown(with: ev(.leftMouseDown, tl, a)); for k in 1...4 { let f = Double(k) / 4; tl.mouseDragged(with: ev(.leftMouseDragged, tl, NSPoint(x: a.x + (b.x - a.x) * f, y: a.y))) }; tl.mouseUp(with: ev(.leftMouseUp, tl, b)); try? await Task.sleep(for: .milliseconds(150)) }
         let k = tl.scale, y = tl.y(item: nil), p = before.placed
         func x(_ t: Double) -> Double { tl.x(t) }
-        await drag(NSPoint(x: x(p[1].at) - 3, y: y), NSPoint(x: x(p[1].at) - 3 - k, y: y))
+        // Footage can open on a very short clip, so trim one that has a second to spare.
+        guard let i = p.indices.dropLast().first(where: { before.segments[$0].length > 1.6 }) else { say(false, "a clip long enough to trim"); return }
+        await drag(NSPoint(x: x(p[i + 1].at) - 3, y: y), NSPoint(x: x(p[i + 1].at) - 3 - k, y: y))
         say(abs(before.duration - model.cut!.duration - 1) < 1 / k + 0.034, String(format: "dragging a clip's end trims it (%.2f s)", before.duration - model.cut!.duration)); model.undo()
         try? await Task.sleep(for: .milliseconds(150))
-        await drag(NSPoint(x: x(p[0].at + 1), y: y), NSPoint(x: x(p[2].at + 0.3), y: y))
+        await drag(NSPoint(x: x(p[1].at / 2), y: y), NSPoint(x: x(p[2].at + 0.3), y: y))
         say(model.cut!.segments.map(\.id) == [1, 0, 2].map { before.segments[$0].id } + before.segments.dropFirst(3).map(\.id), "dragging a clip moves it"); model.undo()
         try? await Task.sleep(for: .milliseconds(150))
         if let r = (sv.string as NSString?)?.range(of: model.sentences[0].text), r.location != NSNotFound {
