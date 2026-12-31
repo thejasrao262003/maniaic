@@ -58,4 +58,12 @@ struct PictureTests {
         #expect(e?.localizedDescription.contains("no titles") == true && !FileManager.default.fileExists(atPath: u.path))
         #expect(Exporter.waits(30, 1 / 15.0).reduce(0, +) == 200 && Set(Exporter.waits(30, 1 / 15.0)) == [6, 7])
     }
+
+    /// 65 frames at 30 a second is 2.1666…, which used to be rounded to just before the join, where there's no clip yet.
+    @Test func joinsAreNeverBlack() async throws {
+        let r = FrameRate(num: 30, den: 1); for k in 0..<36000 { let t = CMTime.near(r.seconds(k)); #expect(t.value == Int64(k) * 2000) }
+        let u = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/open-gop.mov"), c = SourceClip(path: u.path, name: "open-gop.mov", duration: 4, width: 320, height: 180, hasAudio: false)
+        let cut = Cut(kind: .story, segments: [Segment(source: c.id, start: 0, end: r.seconds(65)), Segment(source: c.id, start: 3, end: 4)]), p = Project(clips: [c], cuts: [cut])
+        for k in [64, 65, 66] { let i = try await Exporter.still(cut, project: p, cache: MediaCache(), at: r.seconds(k)); #expect(at(i, 0.5, 0.5).prefix(3).reduce(0, +) > 60, "frame \(k): \(at(i, 0.5, 0.5))") }
+    }
 }
