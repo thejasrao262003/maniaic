@@ -11,6 +11,9 @@ trap 'rm -rf "$work"' EXIT
 app="$work/MANIAIC.app"
 mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/MANIAIC" "$bin/maniaic-mcp" "$app/Contents/MacOS/"
+mkdir -p "$app/Contents/Frameworks"
+cp Vendor/tinyasr/libtinyasr.dylib "$app/Contents/Frameworks/"
+cp Vendor/tinyasr/LICENSE "$app/Contents/Resources/TinyASR-LICENSE.txt"
 # Debug data holds the folder names of the Mac that built it.
 cp -R Sounds "$app/Contents/Resources/Sounds"
 strip -S "$app/Contents/MacOS/MANIAIC" "$app/Contents/MacOS/maniaic-mcp"
@@ -42,6 +45,7 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>app.maniaic.project</string><key>UTTypeDescription</key><string>MANIAIC Project</string><key>UTTypeConformsTo</key><array><string>public.json</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>maniaic</string><string>director</string></array></dict></dict></array>
 </dict></plist>
 P
+codesign --force --sign - "$app/Contents/Frameworks/libtinyasr.dylib"
 codesign --force --sign - "$app/Contents/MacOS/maniaic-mcp"
 codesign --force --sign - "$app"
 # Swap in the finished app only now, so a failed build leaves the old one alone.
