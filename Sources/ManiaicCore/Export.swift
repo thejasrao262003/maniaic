@@ -4,7 +4,7 @@ import VideoToolbox
 
 public enum Exporter {
     public enum Preset: String, CaseIterable, Sendable {
-        case source, hd, uhd, hevc, prores, sound
+        case source, hd, uhd, hevc, prores, alpha, frames, gif, sound
         public var title: String {
             switch self {
             case .source: "Same as footage (H.264)"
@@ -12,11 +12,18 @@ public enum Exporter {
             case .uhd: "4K for YouTube"
             case .hevc: "4K, smaller file (HEVC)"
             case .prores: "ProRes, for more editing"
+            case .alpha: "ProRes 4444, see-through (MOV)"
+            case .frames: "PNG pictures, see-through (folder)"
+            case .gif: "GIF, small and silent"
             case .sound: "Sound only (M4A)"
             }
         }
-        public var ext: String { switch self { case .prores: "mov"; case .sound: "m4a"; default: "mp4" } }
-        public var short: Double? { switch self { case .hd: 1080; case .uhd, .hevc: 2160; default: nil } }
+        public var ext: String { switch self { case .prores, .alpha: "mov"; case .sound: "m4a"; case .gif: "gif"; case .frames: ""; default: "mp4" } }
+        public var short: Double? { switch self { case .hd: 1080; case .uhd, .hevc: 2160; case .gif: 480; default: nil } }
+        /// Can be held under a size by lowering its quality.
+        public var canLimit: Bool { [.source, .hd, .uhd, .hevc, .sound].contains(self) }
+        /// Where there's no picture, the frame stays empty instead of black.
+        public var isClear: Bool { self == .alpha || self == .frames }
     }
 
     /// Choices on top of a preset.
@@ -27,24 +34,35 @@ public enum Exporter {
         public var fps: Double?
         /// Keeps the file under about this many megabytes.
         public var megabytes: Double?
-        public init(range: TimeSpan? = nil, fps: Double? = nil, megabytes: Double? = nil) { self.range = range; self.fps = fps; self.megabytes = megabytes }
+        /// Leaves out the main footage and its sound: only titles, designs, captions and overlays.
+        public var bare = false
+        public init(range: TimeSpan? = nil, fps: Double? = nil, megabytes: Double? = nil, bare: Bool = false) { self.range = range; self.fps = fps; self.megabytes = megabytes; self.bare = bare }
     }
 
     public static func movie(_ cut: Cut, project: Project, cache: MediaCache, to url: URL, preset: Preset = .source, options: Options = Options(), progress: (@Sendable (Double) -> Void)? = nil) async throws {
         guard cut.fullDuration > 0 else { throw ManiaicError("This cut is empty.") }
-        let p = try await Compositor.build(cut, project: project, cache: cache, videoless: preset == .sound, short: preset.short, from: options.range?.start ?? 0)
+        if options.bare, !cut.captions.on, !cut.visible.items.contains(where: { !$0.isSound }) { throw ManiaicError("There are no titles, captions or overlays in this cut to export on their own.") }
+        var cut = options.bare ? cut.dressing : cut; if preset.isClear || preset == .gif { cut.canvas.hdr = nil }
+        if preset == .frames, FileManager.default.fileExists(atPath: url.path) { throw ManiaicError("There's already something called \(url.lastPathComponent) there. Choose another name.") }
+        let short = preset == .gif ? { let s = Compositor.renderSize(cut, project); return min(480, s.width, s.height) }() : preset.short
+        let p = try await Compositor.build(cut, project: project, cache: cache, videoless: preset == .sound, short: short, clear: preset.isClear, from: options.range?.start ?? 0)
         let sound = !p.hasPicture
         let name = sound ? AVAssetExportPresetAppleM4A : preset == .prores ? AVAssetExportPresetAppleProRes422LPCM : preset == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
         let begin = max(0, options.range?.start ?? 0), finish = min(options.range?.end ?? p.length, p.length)
         guard finish - begin > project.rate.frame / 2 else { throw ManiaicError("The marked range is outside the cut.") }
         let part = CMTimeRange(start: CMTime(seconds: begin, preferredTimescale: 60000), end: CMTime(seconds: finish, preferredTimescale: 60000))
-        if let f = options.fps, let vc = p.videoComposition { let r = FrameRate(approx: min(max(f, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
-        let type: AVFileType = sound ? .m4a : preset == .prores ? .mov : .mp4
+        if preset.isClear || preset == .gif, sound { throw ManiaicError("This cut has no picture.") }
+        if preset == .gif, finish - begin > longestGIF + 0.01 { throw ManiaicError("A GIF can be up to \(Int(longestGIF)) seconds. Mark a shorter part, or export a video.") }
+        if let f = options.fps.map({ preset == .gif ? min($0, 50) : $0 }) ?? (preset == .gif ? min(15, project.rate.fps) : nil), let vc = p.videoComposition { let r = FrameRate(approx: min(max(f, 1), 120)); vc.frameDuration = CMTime(value: CMTimeValue(r.den), timescale: CMTimeScale(r.num)) }
+        let type: AVFileType = sound ? .m4a : preset == .prores || preset == .alpha ? .mov : .mp4
         // Write beside the target, then swap, so a failed export never destroys an older file.
         let draft = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).\(sound ? "m4a" : preset.ext)")
         defer { try? FileManager.default.removeItem(at: draft) }
         let hdr = cut.canvas.hdr == true && !sound
-        if let mb = options.megabytes, mb > 0, preset != .prores {
+        if preset == .frames { try await pictures(p, part: part, to: draft) { progress?($0) } }
+        else if preset == .gif { try await gif(p, part: part, to: draft) { progress?($0) } }
+        else if preset == .alpha { try await encode(p, part: part, picture: 0, sound: 1, as: .clear, type: .mov, pcm: true, to: draft) { progress?($0) } }
+        else if let mb = options.megabytes, mb > 0, preset.canLimit {
             try await fit(cut, project: project, cache: cache, plan: p, preset: preset, part: part, fps: options.fps, megabytes: mb, type: type, to: draft) { progress?($0) }
         } else if hdr, preset != .prores, let size = p.videoComposition?.renderSize {
             // Only HEVC carries HDR well, whichever preset was asked for.
@@ -87,7 +105,7 @@ public enum Exporter {
 
     /// How the picture is written. `clear` keeps see-through parts.
     enum Film { case h264, hevc, hdr, clear }
-    static func encode(_ p: Playable, part: CMTimeRange, picture: Int, sound: Int, as film: Film, type: AVFileType, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    static func encode(_ p: Playable, part: CMTimeRange, picture: Int, sound: Int, as film: Film, type: AVFileType, pcm: Bool = false, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         nonisolated(unsafe) let reader = try AVAssetReader(asset: p.composition), writer = try AVAssetWriter(outputURL: url, fileType: type)
         reader.timeRange = part; writer.shouldOptimizeForNetworkUse = type == .mp4
         nonisolated(unsafe) var lines: [(AVAssetReaderOutput, AVAssetWriterInput)] = []
@@ -106,7 +124,7 @@ public enum Exporter {
         let tracks = try await p.composition.loadTracks(withMediaType: .audio)
         if !tracks.isEmpty, sound > 0 {
             let o = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: Analysis.pcm(48000, 2)); o.audioMix = p.audioMix; o.audioTimePitchAlgorithm = .spectral
-            lines.append((o, AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: sound])))
+            lines.append((o, AVAssetWriterInput(mediaType: .audio, outputSettings: pcm ? [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 24, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false] : [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: sound])))
         }
         for (o, i) in lines { o.alwaysCopiesSampleData = false; i.expectsMediaDataInRealTime = false; reader.add(o); writer.add(i) }
         guard writer.startWriting() else { throw writer.error ?? ManiaicError("Couldn't write the file.") }
