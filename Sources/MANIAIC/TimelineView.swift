@@ -602,6 +602,7 @@ final class TimelineNSView: NSView {
         }
         let isOff = cut.map { c in c.segments.contains { $0.id == id && $0.off } || c.items.contains { $0.id == id && $0.off == true } } ?? false
         add(isOff ? "Turn on" : "Turn off") { model.toggleOff() }
+        if case .item(let i, _) = h, !i.isSound, i.kind != .adjust, i.look.model?.worn == nil { let b = i.look.behind != nil; add(b ? "Bring in front of the person" : "Put behind the person") { model.look(b ? "Bring in front" : "Put behind the person") { $0.behind = b ? nil : Cutout() } } }
         if let c = model.nestedTarget { add("Open it") { model.openNest(c) }; add("Take it apart") { model.takeApart() } } else { add(model.selection.count > 1 ? "Nest these clips" : "Nest this clip") { model.nest() } }
         if let s: UUID = { switch h { case .main(let c, _): c.segment.source; case .item(let i, _): i.source } }(), let clip = model.project.clip(s), !clip.isSolid, clip.nest == nil {
             let at: Double = switch h { case .main(let c, _): c.segment.start; case .item(let i, _): i.start }

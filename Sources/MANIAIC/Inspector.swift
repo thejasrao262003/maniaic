@@ -117,6 +117,7 @@ struct Inspector: View {
             Toggle("Stay at this time when the cut changes", isOn: Binding(get: { i.pinned }, set: { v in model.items("Pin") { $0.pinned = v } })).toggleStyle(.checkbox)
         }
         if !i.isSound {
+            if i.kind != .adjust, i.look.model?.worn == nil { behindRow(i.look) }
             followRow(i)
             if i.title == nil, i.graphic == nil, i.kind != .adjust { Fold(title: "Layout", open: false) { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) { ForEach(Placement.allCases, id: \.self) { p in Button { model.items("Layout") { $0.apply(p) } } label: { Text(p.title).frame(maxWidth: .infinity) }.controlSize(.small) } } } }
             looks(i.look, clock.time - i.at, title: i.title != nil, over: true, adjust: i.kind == .adjust, of: i.source.flatMap(model.project.clip))
@@ -300,12 +301,26 @@ struct Inspector: View {
     @ViewBuilder private func background(_ l: Look) -> some View {
         HStack(spacing: 6) {
             pick("Keep", l.backdrop == nil) { model.look("Background") { $0.backdrop = nil } }
-            ForEach(Backdrop.Kind.allCases, id: \.self) { k in pick(k.title, l.backdrop?.kind == k) { model.look("Background") { $0.backdrop = Backdrop(k) } } }
+            ForEach(Backdrop.Kind.allCases, id: \.self) { k in pick(k.title, l.backdrop?.kind == k) { model.look("Background") { let c = $0.backdrop?.cut; $0.backdrop = Backdrop(k); $0.backdrop!.cut = c } } }
         }
         if let b = l.backdrop {
             if b.kind == .blur { SliderRow(title: "Blur", value: b.amount, range: 0...1, neutral: 0.5, text: percent, set: { v in model.look("Background blur", live: true) { $0.backdrop?.amount = v } }, done: model.endLive) }
             if b.kind == .color { Swatches(title: "Colour", hex: b.color) { h in model.look("Background colour") { $0.backdrop?.color = h } } }
+            cutout(b.cut) { c in { $0.backdrop?.cut = c } }
             Text("Finds people in the picture, on this Mac. Works best with one person and good light.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    /// The edge between a person and what's behind them.
+    @ViewBuilder private func cutout(_ c: Cutout?, _ put: @escaping (Cutout?) -> (inout Look) -> Void) -> some View {
+        let c = c ?? Cutout(), keep: (Cutout) -> Cutout? = { $0 == Cutout() ? nil : $0 }
+        SliderRow(title: "Edge", value: c.edge, range: -1...1, text: { abs($0) < 0.02 ? "As found" : $0 < 0 ? "\(Int(($0 * 100).rounded()))%" : "+\(Int(($0 * 100).rounded()))%" }, set: { v in var n = c; n.edge = abs(v) < 0.02 ? 0 : v; model.look("Cutout edge", live: true, put(keep(n))) }, done: model.endLive)
+        SliderRow(title: "Softness", value: c.soft, range: 0...1, text: percent, set: { v in var n = c; n.soft = v; model.look("Cutout edge", live: true, put(keep(n))) }, done: model.endLive)
+        Toggle("Careful with hair and fingers", isOn: Binding(get: { c.fine }, set: { v in var n = c; n.fine = v; model.look("Cutout quality", put(keep(n))) })).toggleStyle(.checkbox).help("Finer edges. Playback and exports get slower.")
+    }
+    @ViewBuilder private func behindRow(_ l: Look) -> some View {
+        Fold(title: "Behind the person", open: l.behind != nil, changed: l.behind != nil, on: l.behind != nil, turn: { v in model.look(v ? "Put behind the person" : "Bring in front") { $0.behind = v ? Cutout() : nil } }) {
+            if let c = l.behind { cutout(c) { n in { $0.behind = n ?? Cutout() } } }
+            Text("Whoever is in the picture stays in front of this. Big words behind the head and shoulders work best.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
         }
     }
     @ViewBuilder private func mask(_ l: Look) -> some View {
