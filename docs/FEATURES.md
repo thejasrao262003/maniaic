@@ -49,8 +49,8 @@
 - Record your camera, screen, both, or just your voice.
 
 **Exports**
-- MP4 (H.264 or HEVC, up to 4K), ProRes, sound only, a still picture, or captions (SRT or VTT).
-- See-through video for other editors: ProRes 4444, PNG pictures or a GIF, with or without the footage underneath.
+- MP4 (H.264 or HEVC, up to 4K), ProRes, WebM for websites (up to 1080p), sound only, a still picture, or captions (SRT or VTT).
+- See-through video: ProRes 4444, PNG pictures or a GIF for other editors, and WebM for websites and OBS, with or without the footage underneath. Safari plays see-through WebM, but fills in the empty parts.
 - A marked range, a different frame rate, or a file kept under a size you choose. To fit, MANIAIC may make the picture smaller, and it tells you if the limit is too low for the length.
 - Timelines for Final Cut Pro, Resolve and Premiere, and OpenTimelineIO.
 - Several cuts at once. Claude can also write titles, a description and chapters for posting.
