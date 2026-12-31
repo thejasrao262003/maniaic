@@ -289,7 +289,7 @@ public enum Nests {
         }
         for t in project.translations.keys.sorted() where inner.captions.on { h.update(data: try e.encode(project.translations[t])) }
         try FileManager.default.createDirectory(at: Derived.folder, withIntermediateDirectories: true)
-        let out = Derived.folder.appendingPathComponent("nest-" + h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined() + ".mov")
+        let out = Derived.folder.appendingPathComponent("nest2-" + h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined() + ".mov")
         if FileManager.default.fileExists(atPath: out.path) { return out }
         // With nothing on its main track, whatever is under it shows through.
         let clear = inner.segments.isEmpty

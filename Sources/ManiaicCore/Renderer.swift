@@ -129,7 +129,8 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
                 guard let d = r.videoCompositionInstruction as? Direction, let out = r.renderContext.newPixelBuffer() else { r.finish(with: ManiaicError("Couldn't draw this frame.")); return }
                 let size = r.renderContext.size
                 let img = Self.picture(d, at: r.compositionTime.seconds, size: size) { self.footage($0, r, d.show).map { Self.read($0, wide: self.wide) } }
-                finish(img, out, size)
+                if d.show.clear { clear(img, out, size) }
+                else { finish(img, out, size) }
                 r.finish(withComposedVideoFrame: out)
             }
         }
@@ -142,7 +143,15 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
 
     /// Draws the picture and says how its colours are stored.
     func finish(_ img: CIImage, _ out: CVPixelBuffer, _ size: CGSize) {
-        Self.ctx.render(img, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: Self.space)
+        Self.ctx.render(img, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: Self.space); label(out)
+    }
+    /// Keeps see-through parts. Video files hold the full colour of such pixels, not multiplied, and macOS writes whatever it's given without changing it.
+    private func clear(_ img: CIImage, _ out: CVPixelBuffer, _ size: CGSize) {
+        let d = CIRenderDestination(pixelBuffer: out); d.alphaMode = .unpremultiplied; d.colorSpace = Self.space
+        if let j = try? Self.ctx.startTask(toRender: img, from: CGRect(origin: .zero, size: size), to: d, at: .zero) { _ = try? j.waitUntilCompleted() }
+        CVBufferSetAttachment(out, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_StraightAlpha, .shouldPropagate); label(out)
+    }
+    private func label(_ out: CVPixelBuffer) {
         CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
