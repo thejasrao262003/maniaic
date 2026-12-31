@@ -487,6 +487,12 @@ struct SettingsView: View {
                 if let s = model.prefs.style { HStack { VStack(alignment: .leading) { Text("Paced like \(s.name)"); Text(s.summary).font(.system(size: 11)).foregroundStyle(.secondary) }; Spacer(); Button("Forget") { model.prefs.style = nil; model.savePrefs() } } }
                 HStack { Text("Learn the pace of a finished video, and cut new footage the same way.").foregroundStyle(.secondary); Spacer(); Button("Choose…") { model.learnStyle() }.disabled(model.busy) }
             }
+            if TinySpeech.available {
+                Section("Speech to text") {
+                    Picker("Engine", selection: Binding(get: { model.prefs.speech ?? .best }, set: { model.prefs.speech = $0 == .best ? nil : $0; model.savePrefs() })) { ForEach(SpeechChoice.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    Text("Both run on this Mac. Apple's is a little better in English and hears “um”, so fillers can be cut. TinyASR is open source, far better in Indian languages, and knows many that Apple's doesn't. It downloads 30 to 40 MB the first time it hears a language.").foregroundStyle(.secondary)
+                }
+            }
             Section("Playback") { Toggle("Use small copies of 4K footage while editing", isOn: $model.proxies); Text("Exports always use your original files.").foregroundStyle(.secondary) }
     }
     @ViewBuilder private var ai: some View {
