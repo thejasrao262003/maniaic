@@ -94,6 +94,8 @@ import ManiaicCore
     @Published var sourceRate = 0.0
     /// The next click in the picture picks a colour.
     @Published var pickingColour = false
+    @Published var maskWork: MaskWork?
+    var oldMask: Mask?
     @Published var showMarkers = false
     /// How fast the cut plays with J and L. 0 is the ordinary speed.
     @Published var pace = 0.0
@@ -837,7 +839,7 @@ import ManiaicCore
     }
     private func reset(_ p: Project, url: URL?) {
         importTask?.cancel(); aiTask?.cancel(); saveTask?.cancel(); importTask = nil; aiTask = nil; working = nil; imports = []
-        pass = nil; showCameras = false; trail = []; plugWindow?.close(); closeSource(); markIn = nil; markOut = nil; bigPicture = false; pickingColour = false; backTimer?.invalidate(); backTimer = nil; pace = 0
+        pass = nil; showCameras = false; trail = []; plugWindow?.close(); closeSource(); markIn = nil; markOut = nil; bigPicture = false; pickingColour = false; maskWork = nil; oldMask = nil; backTimer?.invalidate(); backTimer = nil; pace = 0
         project = p; fileURL = url; diskStamp = url.flatMap(stamp); untouched = p.clips.isEmpty; undoStack = []; redoStack = []; selection = []; plans = [:]; banner = nil; live = nil; changedOutside = false
         cutID = p.cuts.first { $0.kind == .story }?.id ?? p.cuts.first?.id
         sentences = Script.sentences(p.clips); clock.time = 0; zoom = 0; viewZoom = 1; rev += 1

@@ -30,6 +30,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 case 125: Shortcut.next.run(model); return nil
                 case 126: Shortcut.previous.run(model); return nil
                 case 53 where model.trackBox != nil: model.trackBox = nil; return nil
+                case 53 where model.maskWork != nil: model.stopMask(); return nil
+                case 36 where model.maskWork != nil, 76 where model.maskWork != nil: if case .drawing = model.maskWork { model.closeMask() } else { model.stopMask() }; return nil
                 case 53 where model.pickingColour: model.pickingColour = false; return nil
                 case 53 where model.bigPicture: model.bigPicture = false; return nil
                 case 53 where model.watchingSource: model.showCut(); return nil

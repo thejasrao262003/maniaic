@@ -16,6 +16,7 @@ struct PreviewHandles: View {
             if let cut = model.cut, !model.playing, !model.auditioning {
                 let size = Compositor.renderSize(cut, model.project), pic = AVMakeRect(aspectRatio: size, insideRect: CGRect(origin: .zero, size: g.size))
                 if model.pickingColour { Color.clear.contentShape(Rectangle()).onHover { ($0 ? NSCursor.crosshair : .arrow).set() }.gesture(DragGesture(minimumDistance: 0).onEnded { d in let p = d.location; if pic.contains(p) { model.pickColour(at: CGPoint(x: (p.x - pic.minX) / pic.width, y: (pic.maxY - p.y) / pic.height)) } }) }
+                else if model.maskWork != nil, let id = model.maskTarget, let s = Swatch.space(id, cut, model.project, at: clock.time) { MaskCanvas(model: model, id: id, cut: cut, pic: pic, space: s) }
                 else if model.trackBox != nil { track(pic) } else {
                 let id = cut.items.last { model.selection.contains($0.id) && !$0.isSound }?.id ?? cut.segments.last { model.selection.contains($0.id) }?.id
                 Color.clear.contentShape(Rectangle())

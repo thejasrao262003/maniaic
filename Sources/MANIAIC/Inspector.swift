@@ -68,6 +68,12 @@ struct Inspector: View {
                 Toggle("Mute", isOn: Binding(get: { s.muted }, set: { v in model.segments("Mute") { $0.muted = v } })).toggleStyle(.button)
                 offToggle(s.off)
             }.controlSize(.small)
+            if s.freeze == 0, model.project.clip(s.source)?.hasVideo == true, model.project.clip(s.source)?.isImage != true {
+                Within(title: "Speed curves", changed: false) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) { ForEach(SpeedCurve.allCases, id: \.self) { k in SpeedTile(c: k) { curve(k) } } }
+                    Text("Splits the clip into parts that flow into each other. Each part can be changed on its own.").foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if let to = s.rampTo {
                 SliderRow(title: "Speed from", value: log2(s.speed), range: -3...4, text: { speed(pow(2, $0)) }, set: { v in liveRamp(pow(2, v), to) }, done: model.endLive)
                 SliderRow(title: "Speed to", value: log2(to), range: -3...4, text: { speed(pow(2, $0)) }, set: { v in liveRamp(s.speed, pow(2, v)) }, done: model.endLive)
@@ -84,6 +90,12 @@ struct Inspector: View {
 
     private func ramp(_ a: Double, _ b: Double) { let ids = model.targets, r = model.project.rate; model.edit("Speed ramp") { c in ids.forEach { c.setRamp($0, from: a, to: b, rate: r) } } }
     private func liveRamp(_ a: Double, _ b: Double) { let ids = model.targets, r = model.project.rate; model.live("Speed ramp") { c in ids.forEach { c.setRamp($0, from: a, to: b, rate: r) } } }
+    private func curve(_ k: SpeedCurve) {
+        let ids = model.targets, r = model.project.rate; var parts: [UUID] = []
+        guard var c = model.cut else { return }; for s in c.segments where ids.contains(s.id) { parts += c.setSpeedCurve(s.id, k, rate: r) }
+        guard !parts.isEmpty else { model.say("That clip is too short for this curve."); return }
+        let done = c; model.edit("\(k.title) speed") { $0 = done }; model.selection = Set(parts)
+    }
     private func middle(_ v: Double) { let ids = model.targets, r = model.project.rate; model.edit("Speed ramp") { c in ids.forEach { c.rampMiddle($0, to: v, rate: r) } } }
 
     // MARK: Overlays, titles and sound
@@ -297,10 +309,11 @@ struct Inspector: View {
         }
     }
     @ViewBuilder private func mask(_ l: Look) -> some View {
-        HStack(spacing: 6) {
-            pick("None", l.mask == nil) { model.look("Mask") { $0.mask = nil } }
-            ForEach(Mask.Shape.allCases, id: \.self) { k in pick(k.title, l.mask?.shape == k) { model.look("Mask") { if $0.mask == nil { $0.mask = Mask(k) } else { $0.mask!.shape = k } } } }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
+            shape("nosign", "No mask", l.mask == nil) { model.stopMask(); model.look("Mask") { $0.mask = nil } }
+            ForEach(Mask.Shape.allCases, id: \.self) { k in shape(k.symbol, k == .drawn ? "Draw your own" : k.title, l.mask?.shape == k) { if k == .drawn { model.drawMask() } else { model.stopMask(); model.look("Mask") { if $0.mask == nil { $0.mask = Mask(k); $0.mask!.w = k == .split || k == .oval || k == .box ? 0.5 : 0.4 } else { $0.mask!.shape = k } } } } }
         }
+        if l.mask?.shape == .drawn { HStack { Button("Draw again") { model.drawMask() }; Button(model.maskWork == .points ? "Done" : "Move the points") { model.maskWork = model.maskWork == .points ? nil : .points } }.controlSize(.small) }
         if let m = l.mask {
             maskRow("Across", m.x, -0.5...0.5) { $0.x = $1 }; maskRow("Up", m.y, -0.5...0.5) { $0.y = $1 }
             if m.shape != .split { maskRow("Width", m.w, 0.02...1.5) { $0.w = $1 }; maskRow("Height", m.h, 0.02...1.5) { $0.h = $1 } }
@@ -310,6 +323,9 @@ struct Inspector: View {
         }
     }
     private func maskRow(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ f: @escaping (inout Mask, Double) -> Void) -> some View { SliderRow(title: t, value: v, range: r, neutral: r.lowerBound < 0 ? 0 : -9, text: percent, set: { x in model.look("Mask", live: true) { if var m = $0.mask { f(&m, x); $0.mask = m } } }, done: model.endLive) }
+    private func shape(_ s: String, _ t: String, _ on: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Image(systemName: s).font(.system(size: 15)).foregroundStyle((on ? Theme.accent : Theme.second).ui).frame(maxWidth: .infinity).frame(height: 32).background((on ? Theme.hover : Theme.raised).ui, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(.plain).help(t).accessibilityLabel(t).accessibilityAddTraits(on ? .isSelected : [])
+    }
     private func pick(_ t: String, _ on: Bool, _ go: @escaping () -> Void) -> some View {
         Button(action: go) { Text(t).foregroundStyle((on ? Theme.text : Theme.second).ui).frame(maxWidth: .infinity).frame(height: 24).background((on ? Theme.hover : Theme.raised).ui, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }

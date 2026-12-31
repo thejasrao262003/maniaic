@@ -41,6 +41,12 @@ struct MainView: View {
                                 if model.guides, let c = model.cut { Guides(shape: Compositor.renderSize(c, model.project)) }
                                 PreviewHandles(model: model, clock: model.clock)
                             }
+                            if let w = model.maskWork {
+                                HStack(spacing: 10) {
+                                    Text(w == .points ? "Drag the points. Return when you're done." : "Draw around what to keep, or click corner by corner. Return closes it, Esc cancels.").font(.system(size: 12, weight: .medium))
+                                    if w == .points { Button("Done") { model.stopMask() }.controlSize(.small) }
+                                }.padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12).frame(maxHeight: .infinity, alignment: .top)
+                            }
                             if model.pickingColour { Text("Click the colour to change. Esc cancels.").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12).allowsHitTesting(false) }
                             if model.auditioning { Text("Original footage, not the cut").font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: Capsule()).padding(12) }
                         }
