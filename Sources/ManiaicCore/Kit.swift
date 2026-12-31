@@ -82,7 +82,8 @@ public struct SavedTemplate: Codable, Hashable, Identifiable, Sendable {
     public var transition: Transition?
     public init(_ name: String, from c: Cut) {
         self.name = name; canvas = c.canvas; captions = c.captions; mixer = c.mixer
-        let t = c.items.filter { $0.kind == .title || $0.kind == .adjust }, d = c.duration
+        // Photos belong to the project, so designs come along without theirs.
+        let t = c.items.filter { $0.kind == .title || $0.kind == .adjust || $0.kind == .graphic }.map { var i = $0; i.graphic?.photos = nil; return i }, d = c.duration
         opening = t.filter { $0.at + $0.length / 2 < d / 2 }
         closing = t.filter { $0.at + $0.length / 2 >= d / 2 }.map { var i = $0; i.at -= d; return i }
         var l = c.segments.first?.look; for p in [Param.scale, .x, .y, .volume] { l?.clearKeys(p); l?[p] = p.neutral }; l?.mask = nil; l?.steady = nil

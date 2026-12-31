@@ -7,6 +7,7 @@ final class Show: @unchecked Sendable {
     var laid: [CMPersistentTrackID: [Laid]] = [:]
     struct Layer {
         enum What { case footage(CMPersistentTrackID), still(Still), model(Model), title(TitleText), adjust
+            case graphic(Graphic, [Board.Photo])
             /// Something already drawn onto a frame of this size.
             case drawn(CIImage, CGSize)
         }
@@ -240,6 +241,11 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             words = still.extent; img = m.apply(still); fade *= m.fade
         case .still(let s): img = s.image(at: local)
         case .drawn(let i, _): img = i
+        case .graphic(let g, let photos):
+            // Drawn bigger when it's been made bigger, so its edges stay sharp.
+            let most = look.keys[.scale]?.map(\.value).max() ?? look[.scale], z = min(4, pow(2, (log2(max(1, most)) * 2).rounded(.up) / 2)), s = g.design.size(canvas)
+            img = Graphics.draw(g, at: local, length: l.length, size: CGSize(width: s.width * z, height: s.height * z), unit: g.design.unit(canvas) * z, photos: photos); words = CGRect(origin: .zero, size: s)
+            guard !img.extent.isEmpty else { return nil }; if z != 1 { img = img.transformed(by: CGAffineTransform(scaleX: 1 / z, y: 1 / z)) }
         case .model(let m):
             // Drawn at the size it will be seen, so it stays sharp however big it gets.
             let fit = look.fit == .fill ? max(canvas.width, canvas.height) : min(canvas.width, canvas.height)
@@ -250,7 +256,7 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             img = upright(f, l.transform)
         }
         guard img.extent.width > 0, img.extent.height > 0 else { return nil }
-        let isText: Bool = { if case .title = l.what { true } else { false } }()
+        let isText: Bool = { switch l.what { case .title, .graphic: true; default: false } }()
         let whole: CGSize? = { if case .drawn(_, let s) = l.what { s } else { nil } }()
         if !isText, whole == nil { img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY)) }
         let box = isText ? words : CGRect(origin: .zero, size: whole ?? img.extent.size)
@@ -434,6 +440,13 @@ public enum Swatch {
         var b = CIImage(color: CIColor(red: 0.2, green: 0.215, blue: 0.25)).cropped(to: r); if let back { let k = CIImage(cgImage: back), s = max(size.width / k.extent.width, size.height / k.extent.height); b = k.transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY).scaledBy(x: s, y: s).translatedBy(x: -k.extent.midX, y: -k.extent.midY)).cropped(to: r) }
         return Renderer.ctx.createCGImage(i.transformed(by: CGAffineTransform(translationX: ((size.width - i.extent.width) / 2).rounded(), y: ((size.height - i.extent.height) / 2).rounded())).composited(over: b).cropped(to: r), from: r)
     }
+    /// A design part of the way through, filling a small picture. `photos` are pictures to show in it, each with a name of its own.
+    public static func graphic(_ g: Graphic, _ part: Double, photos: [(String, CGImage)] = [], width: Int = 300, height: Int = 160) -> CGImage? {
+        let r = CGRect(x: 0, y: 0, width: width, height: height), full = CGSize(width: 320, height: 180), s = g.design.size(full), fills = g.design.fillsFrame, k = fills ? max(r.width / s.width, r.height / s.height) : min(r.width * 0.9 / s.width, r.height * 0.86 / s.height), z = CGSize(width: s.width * k, height: s.height * k), len = g.design.plan.seconds
+        let i = Graphics.draw(g, at: len * part, length: len, size: z, unit: g.design.unit(full) * k, photos: photos.map { Board.Photo(key: $0.0, image: CIImage(cgImage: $0.1)) })
+        let back = CIImage(color: CIColor(red: 0.2, green: 0.215, blue: 0.25)).cropped(to: r)
+        return Renderer.ctx.createCGImage(i.transformed(by: CGAffineTransform(translationX: ((r.width - z.width) / 2).rounded(), y: ((r.height - z.height) / 2).rounded())).composited(over: back).cropped(to: r), from: r)
+    }
     /// A few words in a caption style, some way through being said.
     public static func caption(_ c: Captions, at t: Double, width: Int = 300, height: Int = 160) -> CGImage? {
         let size = CGSize(width: width, height: height), r = CGRect(origin: .zero, size: size); var c = c; c.size = c.style == .stack ? 0.135 : 0.17; c.words = nil
@@ -461,13 +474,13 @@ public enum Swatch {
                 let m = i.look.mask, l = t - i.at, s = i.look.value(.scale, at: l), w = (m?.w ?? 1) * s, h = (m?.h ?? 1) * s
                 return (CGRect(x: 0.5 + (m?.x ?? 0) + i.look.value(.x, at: l) - w / 2, y: 0.5 + (m?.y ?? 0) + i.look.value(.y, at: l) - h / 2, width: w, height: h), m?.rotation ?? 0)
             }
-            if let title = i.title { size = whole ? TextPainter.title(title, canvas: canvas).extent.size : TextPainter.reach(title, canvas: canvas) } else if let c = i.source.flatMap(project.clip), c.width > 0 { size = CGSize(width: c.width, height: c.height) } else { return nil }
+            if let g = i.graphic { size = g.design.size(canvas) } else if let title = i.title { size = whole ? TextPainter.title(title, canvas: canvas).extent.size : TextPainter.reach(title, canvas: canvas) } else if let c = i.source.flatMap(project.clip), c.width > 0 { size = CGSize(width: c.width, height: c.height) } else { return nil }
             // What someone wears moves with them, so there's no box to drag.
             if i.look.model?.worn != nil { return nil }
             (look, local, main) = (i.look, t - i.at, false)
         } else { return nil }
         guard size.width > 0, size.height > 0 else { return nil }
-        let text = cut.items.first { $0.id == id }?.title != nil
+        let text = cut.items.first { $0.id == id }.map { $0.title != nil || $0.graphic != nil } ?? false
         let a = canvas.width / size.width, b = canvas.height / size.height
         let k = text ? 1 : look.fit == .fill || (look.fit == .auto && main && (cut.canvas.shape != .source || max(a, b) / min(a, b) < 1.01)) ? max(a, b) : min(a, b)
         let s = k * look.value(.scale, at: local)

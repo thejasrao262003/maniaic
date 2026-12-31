@@ -56,7 +56,15 @@ public actor MediaCache {
     }
     private var loaded: [String: Loaded] = [:]
     private var blankTrack: (AVAsset, AVAssetTrack)?
+    private var photos: [String: Board.Photo] = [:]
     public init() {}
+
+    /// One picture of a clip for a design to show: the photo itself, or a moment from the middle of footage.
+    func photo(_ c: SourceClip) async -> Board.Photo? {
+        if let p = photos[c.path] { return p }
+        guard let f = try? await AutoColour.frame(c, at: c.isImage ? 0 : c.duration * 0.4, maxSide: 1600) else { return nil }
+        let i = CIImage(cgImage: f), k = min(1, 1600 / max(i.extent.width, i.extent.height)), p = Board.Photo(key: "\(c.id)|\(c.path.hashValue)", image: k < 1 ? i.transformed(by: CGAffineTransform(scaleX: k, y: k), highQualityDownsample: true) : i); photos[c.path] = p; return p
+    }
 
     static func open(_ url: URL) async throws -> Loaded {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])

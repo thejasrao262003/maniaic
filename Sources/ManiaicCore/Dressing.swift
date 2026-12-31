@@ -328,6 +328,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable { case video, image, title, audio
         /// Changes the colour and effects of everything underneath it.
         case adjust
+        /// A template, shape, sticker or background drawn by the app.
+        case graphic
     }
     public var id: UUID
     public var kind: Kind
@@ -345,6 +347,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var fadeIn = 0.0
     public var fadeOut = 0.0
     public var title: TitleText?
+    public var graphic: Graphic?
     /// Gets quieter while someone speaks on the main track.
     public var duck = false
     /// Stays at its time when the main track changes. Otherwise it moves with the moment it sits on.

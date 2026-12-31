@@ -35,6 +35,8 @@ public enum Compositor {
         var steps: [UUID: [Steadier.Step]] = [:]
         /// Heads that wear something, by the id of the segment or item they're in.
         var heads: [UUID: HeadPath] = [:]
+        /// Photos that designs show, by the clip they come from.
+        var photos: [UUID: Board.Photo] = [:]
         /// Nothing behind the picture, for nested overlays.
         var clear = false
     }
@@ -45,6 +47,7 @@ public enum Compositor {
         for i in cut.items where cut.shows(i) { k += "|\(i.id)\(i.kind)\(i.source?.uuidString ?? "")\(i.start),\(i.at),\(i.length),\(i.speed),\(i.lane),\(i.look.steady != nil),\(i.look.clean ?? 0)" }
         for i in cut.items where cut.shows(i) && i.look.model?.worn != nil { k += "|worn \(i.id)\(i.at),\(i.length)" }
         k += "|\(cut.mixer.filter { $0.value.pan != 0 }.keys.sorted())|\(cut.canvas.hdr == true)|\(cut.mixer.keys.sorted().map { cut.mixer[$0]!.plugins?.map(\.id) ?? [] })"
+        for i in cut.items where cut.shows(i) { if let p = i.graphic?.photos, !p.isEmpty { k += "|photos \(i.id)\(p)" } }
         // A nested clip's file changes name with its content, so the content is what counts.
         for c in project.clips { if c.nest == nil { k += "|\(c.path)\(c.voice)" } else if let n = project.nestKey(c) { k += "|\(c.id)\(n)\(c.voice)" } }
         return k
@@ -221,6 +224,7 @@ public enum Compositor {
             }
         }
         if layout.hasPicture {
+            for id in Set(cut.items.flatMap { $0.graphic?.photos ?? [] }) { try Task.checkCancellation(); if let c = project.clip(id), let i = await cache.photo(c) { layout.photos[id] = i } }
             for it in cut.items where it.look.model?.worn != nil {
                 for u in Heads.under(it, cut, project) where layout.pictures[u.id] != nil && layout.heads[u.id] == nil { try Task.checkCancellation(); layout.heads[u.id] = try? await Heads.path(u.clip, u.span) }
             }
@@ -255,7 +259,7 @@ public enum Compositor {
         }
         for it in cut.items.filter({ !$0.isSound }).sorted(by: { ($0.lane, $0.at) < ($1.lane, $1.at) }) {
             let what: Show.Layer.What, sz: CGSize, tf: CGAffineTransform
-            if it.kind == .adjust { what = .adjust; sz = .zero; tf = .identity } else if let t = it.title { what = .title(t); sz = .zero; tf = .identity } else if let pic = layout.pictures[it.id] { what = pic.what; sz = pic.size; tf = pic.transform } else { continue }
+            if it.kind == .adjust { what = .adjust; sz = .zero; tf = .identity } else if let g = it.graphic { what = .graphic(g, (g.photos ?? []).compactMap { layout.photos[$0] }); sz = .zero; tf = .identity } else if let t = it.title { what = .title(t); sz = .zero; tf = .identity } else if let pic = layout.pictures[it.id] { what = pic.what; sz = pic.size; tf = pic.transform } else { continue }
             var l = Show.Layer(what: what, begin: it.at, end: it.end, from: it.at, look: it.look.awake, size: sz, transform: tf, length: it.length)
             l.fadeIn = it.fadeIn; l.fadeOut = it.fadeOut; l.row = it.lane
             if let h = layout.heads[it.id] { l.head = h; let a = it.start, v = it.speed; l.footageTime = { a + $0 * v } }

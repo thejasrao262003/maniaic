@@ -81,7 +81,7 @@ public enum Tracker {
     /// Follows what's inside `box` (shares of the finished frame, from the bottom left) in the cut's own picture. Returns how far its middle moved at each moment.
     public static func follow(_ box: CGRect, in cut: Cut, project: Project, cache: MediaCache, from: Double, to: Double, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [(time: Double, x: Double, y: Double)] {
         // Watch the footage alone: no captions, titles or the thing that will do the following.
-        var bare = cut; bare.items.removeAll { $0.kind == .title || $0.kind == .adjust }; bare.captions.on = false
+        var bare = cut; bare.items.removeAll { $0.kind == .title || $0.kind == .adjust || $0.kind == .graphic }; bare.captions.on = false
         let p = try await Compositor.build(bare, project: project, cache: cache, short: 540, from: from)
         guard let vc = p.videoComposition else { throw ManiaicError("There's no picture to follow here.") }
         let tracks = try await p.composition.loadTracks(withMediaType: .video)
