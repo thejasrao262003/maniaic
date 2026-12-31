@@ -245,7 +245,7 @@ public enum Compositor {
     private static func direct(_ layout: Layout, _ cut: Cut, _ project: Project, _ short: Double?) -> AVMutableVideoComposition {
         let rate = project.rate, size = renderSize(cut, project, short: short), show = Show()
         show.canvas = cut.canvas; show.captions = cut.captions; show.captions.lines = nil; show.shape = size.width / size.height; show.clear = layout.clear; show.laid = layout.laid
-        if cut.captions.on { show.lines = CaptionMaker.shown(cut, project: project, maxCharacters: show.shape < 1 ? 20 : show.shape < 1.2 ? 26 : 40) }
+        if cut.captions.on { let n = show.shape < 1 ? 20 : show.shape < 1.2 ? 26 : 40; show.lines = CaptionMaker.shown(cut, project: project, maxCharacters: n); show.under = CaptionMaker.under(cut, project: project, maxCharacters: n * 7 / 5) }
         for p in cut.placed where cut.tracks["main"]?.hidden != true {
             let s = p.segment
             guard let pic = layout.pictures[s.id] else { continue }

@@ -35,7 +35,7 @@ final class Show: @unchecked Sendable {
     }
     var layers: [Layer] = []
     var captions = Captions()
-    var lines: [CaptionLine] = []
+    var lines: [CaptionLine] = [], under: [CaptionLine] = []
     var canvas = Canvas()
     var shape = 16.0 / 9
     /// Leaves out the black behind everything.
@@ -177,10 +177,14 @@ class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
             if let c = l.look.behind, let m = Grading.person(out.cropped(to: full), c) { i = Grading.masked(i, by: m.applyingFilter("CIColorInvert")) }
             if let b = l.look.blend { out = i.applyingFilter(b.filter, parameters: ["inputBackgroundImage": out]).cropped(to: full) } else { out = i.composited(over: out) }
         }
-        if show.captions.on, let line = show.lines.last(where: { t >= $0.start - 1e-4 }), t < line.end {
-            let i = show.captions.style.moves ? CaptionPainter.draw(line, at: t, show.captions, canvas: size) : TextPainter.caption(line, active: line.words.lastIndex { $0.start <= t + 0.02 }, show.captions, canvas: size)
-            let y = min(max(size.height * show.captions.height - i.extent.height / 2, 4), size.height - i.extent.height - 4)
-            out = i.transformed(by: CGAffineTransform(translationX: ((size.width - i.extent.width) / 2).rounded(), y: y.rounded())).composited(over: out)
+        if show.captions.on {
+            func now(_ l: [CaptionLine]) -> CaptionLine? { l.last { t >= $0.start - 1e-4 }.flatMap { t < $0.end ? $0 : nil } }
+            func put(_ i: CIImage, _ y: Double) { out = i.transformed(by: CGAffineTransform(translationX: ((size.width - i.extent.width) / 2).rounded(), y: y.rounded())).composited(over: out) }
+            let c = show.captions, main = now(show.lines).map { l in c.style.moves ? CaptionPainter.draw(l, at: t, c, canvas: size) : TextPainter.caption(l, active: l.words.lastIndex { $0.start <= t + 0.02 }, c, canvas: size) }
+            let second = now(show.under).map { l in TextPainter.caption(l, active: nil, c.underneath, canvas: size) }
+            // Together they sit around the chosen height, and neither jumps when the other comes or goes.
+            let high = main?.extent.height ?? c.size * min(size.width, size.height) * 1.3, room = second.map { $0.extent.height + 4 } ?? 4, y = min(max(size.height * c.height - high / 2, room), size.height - high - 4)
+            if let main { put(main, y) }; if let second { put(second, y - second.extent.height) }
         }
         return out.cropped(to: full)
     }

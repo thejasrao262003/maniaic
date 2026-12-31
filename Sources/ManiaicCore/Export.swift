@@ -285,15 +285,22 @@ public enum Exporter {
         """
     }
 
+    /// Lines with their times. With two languages, a sentence is one cue with both.
+    private static func cues(_ cut: Cut, _ p: Project) -> [(Double, Double, String)] {
+        if cut.captions.both == true, cut.captions.lines == nil, let l = cut.captions.language, let book = p.translations[l] {
+            return CaptionMaker.sentences(cut, project: p).map { s in let d = cut.captions.shift ?? 0, t = CaptionMaker.join(s); return (max(0, s[0].start + d), s.last!.end + d, t + (book[t].map { "\n" + $0 } ?? "")) }
+        }
+        return CaptionMaker.shifted(CaptionMaker.lines(cut, project: p, maxCharacters: 42), cut.captions.shift).map { ($0.start, $0.end, CaptionMaker.join($0.words)) }
+    }
     public static func srt(_ cut: Cut, project: Project) -> String {
         func stamp(_ s: Double) -> String { let ms = Int((s * 1000).rounded()); return String(format: "%02d:%02d:%02d,%03d", ms / 3_600_000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000) }
-        return CaptionMaker.shifted(CaptionMaker.lines(cut, project: project, maxCharacters: 42), cut.captions.shift).enumerated().map { i, l in
-            "\(i + 1)\n\(stamp(l.start)) --> \(stamp(l.end))\n\(l.words.map(\.text).joined(separator: " "))\n"
+        return cues(cut, project).enumerated().map { i, l in
+            "\(i + 1)\n\(stamp(l.0)) --> \(stamp(l.1))\n\(l.2)\n"
         }.joined(separator: "\n")
     }
     /// The subtitle format browsers use.
     public static func vtt(_ cut: Cut, project: Project) -> String {
         func stamp(_ s: Double) -> String { let ms = Int((s * 1000).rounded()); return String(format: "%02d:%02d:%02d.%03d", ms / 3_600_000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000) }
-        return "WEBVTT\n\n" + CaptionMaker.shifted(CaptionMaker.lines(cut, project: project, maxCharacters: 42), cut.captions.shift).map { "\(stamp($0.start)) --> \(stamp($0.end))\n\(CaptionMaker.join($0.words).replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;"))\n" }.joined(separator: "\n")
+        return "WEBVTT\n\n" + cues(cut, project).map { "\(stamp($0.0)) --> \(stamp($0.1))\n\($0.2.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;"))\n" }.joined(separator: "\n")
     }
 }

@@ -290,6 +290,7 @@ struct CaptionLook: View {
                     Text("Language").foregroundStyle(Theme.second.ui)
                     Menu(caps.language.map(Languages.name) ?? "As spoken") { Button("As spoken") { model.translate(to: nil) }; Divider(); ForEach(Languages.captions, id: \.self) { l in Button(Languages.name(l)) { model.translate(to: l) } } }.menuStyle(.button).controlSize(.small).disabled(model.busy)
                 }.font(.system(size: 12))
+                if caps.language != nil { Toggle("Keep the spoken words above it", isOn: Binding(get: { caps.both == true }, set: { v in set { $0.both = v ? true : nil } })).toggleStyle(.checkbox).font(.system(size: 12)).help("Shows both languages at once") }
                 let n = model.untranslated
                 if n > 0, let l = caps.language { Button("Translate \(n) new line\(n == 1 ? "" : "s")") { model.translate(to: l) }.buttonStyle(PillButton()).disabled(model.busy) }
             }

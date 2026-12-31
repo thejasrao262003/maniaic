@@ -135,6 +135,11 @@ enum CaptionPainter {
     }
 }
 
+extension Captions {
+    /// How the translation looks under the words as spoken: plain and smaller.
+    var underneath: Captions { var c = self; c.style = .clean; c.size = size * 0.7; c.uppercase = false; c.font = font; c.color = color; return c }
+}
+
 extension CaptionMaker {
     /// The captions as they go on screen: a few words at a time if asked, and earlier or later than the voice if asked.
     static func shown(_ cut: Cut, project: Project, maxCharacters: Int) -> [CaptionLine] {

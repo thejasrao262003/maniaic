@@ -465,6 +465,8 @@ public struct Captions: Codable, Hashable, Sendable {
     public var shift: Double?
     /// A typeface other than the style's own.
     public var font: String?
+    /// The words as spoken, with the translation smaller underneath.
+    public var both: Bool?
     public init() {}
 }
 

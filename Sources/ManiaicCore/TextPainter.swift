@@ -31,6 +31,18 @@ public enum CaptionMaker {
             return w.map { x in defer { at += Double(x.count + 1) }; return Word(x, from + len * at / n, from + len * (at + Double(x.count + 1)) / n) }
     }
 
+    /// The translation, for showing under the words as spoken. Sentences that aren't translated yet have none.
+    static func under(_ cut: Cut, project: Project, maxCharacters: Int) -> [CaptionLine] {
+        guard cut.captions.both == true, let l = cut.captions.language, let book = project.translations[l] else { return [] }
+        let all = sentences(cut, project: project); var out: [CaptionLine] = []
+        for (n, s) in all.enumerated() {
+            guard let t = book[join(s)] else { continue }; let next = n + 1 < all.count ? all[n + 1][0].start : .infinity; var rows: [[Word]] = [[]]
+            for w in spread(t, s[0].start, s.last!.end) { if !rows.last!.isEmpty, rows.last!.reduce(rows.last!.count, { $0 + $1.text.count }) + w.text.count > maxCharacters { rows.append([]) }; rows[rows.count - 1].append(w) }
+            for (k, r) in rows.enumerated() where !r.isEmpty { out.append(CaptionLine(words: r, start: r[0].start, end: k + 1 < rows.count ? rows[k + 1][0].start : min(next, r.last!.end + 0.25))) }
+        }
+        return shifted(out, cut.captions.shift)
+    }
+
     /// Groups the cut's words into short lines that never run across a sentence or a join in thought.
     public static func lines(_ cut: Cut, project: Project, maxCharacters: Int) -> [CaptionLine] {
         if let own = cut.captions.lines {
@@ -42,7 +54,7 @@ public enum CaptionMaker {
             }
         }
         var out: [[Word]] = [], cur: [Word] = []
-        let words = cut.captions.language.map { translated(cut, project: project, language: $0, maxCharacters: maxCharacters) } ?? cut.spokenWords(project).map(\.word).filter { !$0.text.isEmpty }
+        let words = (cut.captions.both == true ? nil : cut.captions.language).map { translated(cut, project: project, language: $0, maxCharacters: maxCharacters) } ?? cut.spokenWords(project).map(\.word).filter { !$0.text.isEmpty }
         for w in words {
             if let l = cur.last, l.text.last.map({ ".?!。？！।".contains($0) }) ?? false || w.start - l.end > 0.9 || l.speaker != w.speaker || cur.map(\.text.count).reduce(cur.count, +) + w.text.count > maxCharacters { out.append(cur); cur = [] }
             cur.append(w)
