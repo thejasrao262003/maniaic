@@ -38,6 +38,8 @@ if args.count == 4, args[0] == "--transitions" { exit(Sheets.transitions(args[1]
 if args.count == 3, args[0] == "--looks" { exit(Sheets.looks(args[1], URL(fileURLWithPath: args[2])) ? 0 : 1) }
 if args.count == 2, args[0] == "--speed" { exit(Sheets.speed(args[1]) ? 0 : 1) }
 if args.count == 2, args[0] == "--captions" { exit(Sheets.captions(URL(fileURLWithPath: args[1])) ? 0 : 1) }
+if args.count >= 3, args[0] == "--graphics" { GraphicSheet.run(args[1], args[2], tall: args.contains("tall"), once: args.contains("once"), photos: args.dropFirst(3).filter { $0 != "tall" && $0 != "once" }); exit(0) }
+if args == ["--graphic-speed"] { GraphicSheet.speed(); exit(0) }
 if args.count == 3, args[0] == "--letters" { exit(Sheets.letters(args[1], URL(fileURLWithPath: args[2])) ? 0 : 1) }
 if args.first == "--sounds" {
     var bad = 0; for (t, ok) in SoundCheck.effects() + (await SoundCheck.refits()) { if !ok { bad += 1 }; print(ok ? "ok  " : "FAIL", t) }
