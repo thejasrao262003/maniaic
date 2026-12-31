@@ -111,6 +111,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     Button("Show Mixer") { model.bottom = .mixer }.keyboardShortcut("2", modifiers: [.command, .option])
                     Divider()
                     ForEach(Array(CutKind.main.enumerated()), id: \.1) { i, k in Button("Show \(k.title)") { model.choose(k) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)"))) }
+                    Menu("New Timeline") { Button("Copy of This One") { model.addTimeline(copy: true) }; Button("Empty") { model.addTimeline(copy: false) } }.disabled(model.cut == nil)
                     Divider()
                     Button("Listen Again") { model.reviewAgain() }.disabled(model.cut == nil || model.busy)
                     Button("Script") { model.browser = .script }.keyboardShortcut("j").disabled(model.cut == nil)

@@ -145,7 +145,7 @@ final class TimelineNSView: NSView {
         guard let g = NSGraphicsContext.current?.cgContext else { return }
         g.setFillColor(Theme.card.cgColor); g.fill(bounds)
         guard let cut, !cut.segments.isEmpty || !cut.items.isEmpty else {
-            let s = NSAttributedString(string: cut == nil ? "Clips appear here once you add footage." : "This cut is empty. Put lines back from the script, or press ⌘Z.", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.faint])
+            let s = NSAttributedString(string: cut == nil ? "Clips appear here once you add footage." : cut?.kind == .own ? "This timeline is empty. Drag footage here from Media, or put lines in from the script." : "This cut is empty. Put lines back from the script, or press ⌘Z.", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.faint])
             s.draw(at: NSPoint(x: pad, y: bounds.midY - 8)); return
         }
         for n in stride(from: 1, through: over, by: 1) { stripe(laneRect(n, false), g) }

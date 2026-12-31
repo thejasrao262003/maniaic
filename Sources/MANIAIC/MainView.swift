@@ -131,7 +131,7 @@ struct TopBar: View {
                     Button("Export") { model.showExport = true }.buttonStyle(PillButton(main: true)).disabled(model.cut?.segments.isEmpty ?? true || model.exportProgress != nil)
                 }
             }.padding(.leading, model.fullScreen ? 8 : 82).padding(.trailing, 6)
-            if model.cut != nil { CutPicker(model: model) }
+            if model.cut != nil { CutPicker(model: model, narrow: narrow) }
         }.frame(height: 52).background(WindowButtons(model: model)).contentShape(Rectangle()).gesture(WindowDragGesture()).onGeometryChange(for: Bool.self) { $0.size.width < 1280 } action: { narrow = $0 }
     }
 }
@@ -160,16 +160,29 @@ struct WindowButtons: NSViewRepresentable {
 
 struct CutPicker: View {
     @ObservedObject var model: AppModel
+    var narrow = false
+    @ViewState private var renaming: Cut.ID?
+    @ViewState private var typed = ""
     private var shorts: [Cut] { model.project.cuts.filter { $0.kind == .short } }
+    private var own: [Cut] { model.project.cuts.filter { $0.kind == .own } }
+    /// Two of someone's own timelines get a tab. The rest are in the + menu, and the open one always shows.
+    private var shown: [Cut] {
+        let l = Array(own.prefix(narrow ? 1 : 2)); guard let now = own.first(where: { $0.id == model.cutID }), !l.contains(where: { $0.id == now.id }) else { return l }
+        return l.dropLast() + [now]
+    }
     var body: some View {
         HStack(spacing: 2) {
             if let now = model.cut, now.kind == .nest, let b = model.trail.last, let to = model.project.cuts.first(where: { $0.id == b }) {
                 Button { model.closeNest() } label: { HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)); Text("Back to \(to.title)") }.font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.wave.ui).padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle()) }.buttonStyle(.plain)
                 label(now, true)
             } else {
-            ForEach(model.project.cuts.filter { $0.kind != .short && $0.kind != .nest }) { c in
+            ForEach(model.project.cuts.filter { CutKind.main.contains($0.kind) } + shown) { c in
                 let on = c.id == model.cutID
-                Button { model.choose(c.id) } label: { label(c, on) }.buttonStyle(.plain).help(c.name == nil ? c.kind.blurb : "").accessibilityAddTraits(on ? .isSelected : [])
+                Button { model.choose(c.id) } label: { label(c, on) }.buttonStyle(.plain).help(c.name == nil || c.kind == .own ? c.kind.blurb : "").accessibilityAddTraits(on ? .isSelected : [])
+                    .contextMenu {
+                        Button("Make a copy") { model.choose(c.id); model.addTimeline(copy: true) }
+                        if c.kind == .own { Button("Rename…") { typed = c.title; renaming = c.id }; Divider(); Button("Delete") { model.deleteCut(c.id) } }
+                    }
             }
             if !model.sentences.isEmpty {
                 let now = shorts.first { $0.id == model.cutID }
@@ -177,15 +190,26 @@ struct CutPicker: View {
                     ForEach(shorts) { c in Button("\(c.title)  \(clock(c.duration))") { model.choose(c.id) } }
                     if !shorts.isEmpty { Divider() }
                     Button("Find shorts in Story") { model.findShorts() }
-                    if let now { Button("Delete “\(now.title)”") { model.deleteShort(now.id) } }
+                    if let now { Button("Delete “\(now.title)”") { model.deleteCut(now.id) } }
                 } label: { if let now { label(now, true) } else { Text(shorts.isEmpty ? "Shorts" : "Shorts \(shorts.count)").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.second.ui).padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle()) } }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("Vertical clips from this video")
             }
+            if let c = model.cut {
+                Menu {
+                    Button("Copy of \(c.title)") { model.addTimeline(copy: true) }
+                    Button("Empty timeline") { model.addTimeline(copy: false) }
+                    if own.count > shown.count { Divider(); ForEach(own.filter { o in !shown.contains { $0.id == o.id } }) { o in Button("\(o.title)  \(clock(o.duration))") { model.choose(o.id) } } }
+                } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.second.ui).frame(width: 26, height: 26).contentShape(Rectangle()) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("Add a timeline").accessibilityLabel("Add a timeline")
             }
-        }.padding(2).background(Theme.card.ui, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+        }.alert("Rename timeline", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $typed); Button("Rename") { if let r = renaming { model.renameCut(r, typed) }; renaming = nil }; Button("Cancel", role: .cancel) { renaming = nil }
+        }
+        .padding(2).background(Theme.card.ui, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
     private func label(_ c: Cut, _ on: Bool) -> some View {
-        HStack(spacing: 7) { Text(c.title.count > 22 ? c.title.prefix(20) + "…" : c.title).fontWeight(.medium).foregroundStyle((on ? Theme.text : Theme.second).ui); Text(clock(c.duration)).monospacedDigit().foregroundStyle((on ? Theme.second : Theme.faint).ui) }
+        HStack(spacing: 7) { Text(c.title.count > 18 ? c.title.prefix(16) + "…" : c.title).fontWeight(.medium).foregroundStyle((on ? Theme.text : Theme.second).ui); if on || (!narrow && own.isEmpty) { Text(clock(c.duration)).monospacedDigit().foregroundStyle((on ? Theme.second : Theme.faint).ui) } }
             .font(.system(size: 13)).lineLimit(1).fixedSize().padding(.horizontal, 12).frame(height: 26)
             .background(on ? Theme.hover.ui : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous)).contentShape(Rectangle())
     }

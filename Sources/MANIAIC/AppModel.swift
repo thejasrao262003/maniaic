@@ -290,8 +290,8 @@ import ManiaicCore
         } else {
             plans = Dictionary(uniqueKeysWithValues: made.map { ($0.kind, $0) })
             let before = project.cuts
-            project.cuts = made.map { p in CutBuilder.build(p, project: project, sentences: sentences, keepID: project.cuts.first { $0.kind == p.kind }?.id) } + project.cuts.filter { $0.kind == .short || $0.kind == .nest }
-            for i in project.cuts.indices where project.cuts[i].kind != .short && project.cuts[i].kind != .nest {
+            project.cuts = made.map { p in CutBuilder.build(p, project: project, sentences: sentences, keepID: project.cuts.first { $0.kind == p.kind }?.id) } + project.cuts.filter { !CutKind.main.contains($0.kind) }
+            for i in project.cuts.indices where CutKind.main.contains(project.cuts[i].kind) {
                 // The template was applied to the first recording's cuts. Later ones keep that.
                 if let was = before.first(where: { $0.id == project.cuts[i].id }) { project.cuts[i].canvas = was.canvas; project.cuts[i].captions = was.captions; project.cuts[i].gainDB = was.gainDB; project.cuts[i].mixer = was.mixer; continue }
                 project.cuts[i].canvas.shape = template.shape
@@ -301,7 +301,7 @@ import ManiaicCore
             if template == .podcast || template == .interview { for i in project.clips.indices where !project.clips[i].extra && project.clips[i].hasAudio { project.clips[i].voice = .light } }
         }
         if cut == nil { cutID = project.cuts.first { $0.kind == (template == .podcast || template == .interview ? .natural : .story) }?.id }
-        if let t = finish { finish = nil; for i in project.cuts.indices where project.cuts[i].kind != .short && project.cuts[i].kind != .nest { t.apply(to: &project.cuts[i]) } }
+        if let t = finish { finish = nil; for i in project.cuts.indices where CutKind.main.contains(project.cuts[i].kind) { t.apply(to: &project.cuts[i]) } }
         setup = nil
         clock.time = 0; changed()
         if let (id, off) = corner { corner = nil; follow(camera: id, screen: added[0].id, offset: off) }
@@ -642,7 +642,21 @@ import ManiaicCore
             push("Make a short"); project.cuts.append(c); changed(); choose(c.id)
         } catch { problem = error.localizedDescription }
     }
-    func deleteShort(_ id: UUID) { push("Delete short"); project.cuts.removeAll { $0.id == id && $0.kind == .short }; if cut == nil { cutID = project.cuts.first { $0.kind == .story }?.id }; trimSelection(); changed() }
+    /// Shorts and timelines someone added can go. The three main cuts stay.
+    func deleteCut(_ id: UUID) {
+        guard let c = project.cuts.first(where: { $0.id == id }), c.kind == .short || c.kind == .own else { return }
+        endLive(); push("Delete \(c.title)"); project.cuts.removeAll { $0.id == id }; if cut == nil { cutID = (project.cuts.first { $0.kind == .story } ?? project.cuts.first)?.id; clock.time = 0 }; trimSelection(); changed()
+        banner = Banner(text: "Deleted “\(c.title)”.", action: "Undo") { [weak self] in self?.undo() }
+    }
+    /// A new timeline: a copy of the open one, or an empty one with the same shape.
+    func addTimeline(copy: Bool) {
+        guard let cut else { return }; endLive(); let n = project.newTimeline(copy ? cut : nil, like: cut, name: nil)
+        push(copy ? "Copy of \(cut.title)" : "New timeline"); project.cuts.append(n); if copy { choose(n.id) } else { trail = []; cutID = n.id; selection = []; markIn = nil; markOut = nil; clock.time = 0 }; changed()
+    }
+    func renameCut(_ id: UUID, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines); guard !n.isEmpty, let i = project.cuts.firstIndex(where: { $0.id == id }), project.cuts[i].title != n else { return }
+        endLive(); push("Rename timeline"); project.cuts[i].name = project.freeName(String(n.prefix(60)), except: id); changed()
+    }
     func correct(_ c: Correction) { editClips("Fix words") { cs in if let i = cs.firstIndex(where: { $0.id == c.clip }) { cs[i].correct(c.words, to: c.text) } } }
 
     /// Splits the overlays and sounds that are selected, or the main track when none are.
