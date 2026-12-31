@@ -142,6 +142,9 @@ public actor Toolbox {
             t("get_captions", "The captions line by line, with times.", [:], writes: false),
             t("edit_captions", "Change captions line by line, without touching the sound or script. Line numbers are from get_captions. After the first change captions stop following spelling fixes in the script; set automatic to go back.", ["changes": list(obj(["line": ["type": "integer"], "text": s("New words; empty deletes the line"), "start": n("Seconds"), "end": n("Seconds")], ["line"]), "Changes"), "add": list(obj(["text": s("Words"), "start": n("Seconds"), "end": n("Seconds")], ["text", "start", "end"]), "New lines"), "automatic": b("Throw away edited lines and use the words as spoken")]),
             t("import_captions", "Use captions from an SRT or VTT file.", ["path": s("The file")], ["path"], files: true),
+            t("new_timeline", "Add a timeline next to the cuts: a copy of one to try something out on, or an empty one to build with place_footage. New cuts never replace it.", ["name": s("What to call it"), "empty": b("Start with nothing instead of a copy")]),
+            t("rename_timeline", "Rename a timeline that was added with new_timeline, or a short.", ["name": s("The new name")], ["name"]),
+            t("delete_timeline", "Delete a timeline that was added with new_timeline, or a short. The three main cuts can't be deleted.", ["name": s("Its name")], ["name"], cut: false),
             t("suggest_finish", "Finishing touches worked out from the joins and the words: transitions, words on screen, sounds and music, each with a reason. Call it without “add” to see them and change nothing; give “add” to put some in. A starting point: read the script and make better ones yourself with set_transition, add_title, add_design and add_library_sound where you can.", ["add": list(["type": "string"], "Ids from the list, or all")]),
             t("make_short", "Make a vertical, captioned short from a run of lines, as a new cut. Pick lines that make sense alone.", ["from_line": ["type": "integer"], "to_line": ["type": "integer"], "name": s("Short name")], ["from_line", "to_line", "name"]),
             t("review", "Listen to a cut and look at its joins for clipped words, long pauses, blinks, blur and framing. Repairs clipped words.", [:]),
@@ -601,6 +604,15 @@ public actor Toolbox {
         case "import_captions":
             let l = try Subtitles.read(URL(fileURLWithPath: (try a.need("path") as NSString).expandingTildeInPath)); c.captions.lines = l; c.captions.on = true
             said = "Loaded \(l.count) lines, from \(f(l[0].start)) to \(f(l.map(\.end).max()!)) s."
+        case "new_timeline":
+            let n = p.newTimeline(a.flag("empty") == true ? nil : c, like: c, name: a.str("name").map { String($0.prefix(60)) }); p.cuts.append(n)
+            return .text("Added “\(n.title)”\(n.segments.isEmpty ? ", empty" : ", a copy of \(c.title)"). Name it in “cut” to work on it.")
+        case "rename_timeline":
+            guard c.kind == .own || c.kind == .short else { throw ManiaicError("\(c.title) keeps its name. Only added timelines and shorts can be renamed.") }
+            c.name = p.freeName(String(try a.need("name").prefix(60)), except: c.id); said = "It's now called “\(c.title)”."
+        case "delete_timeline":
+            let w = try a.need("name").lowercased(); guard let j = p.cuts.firstIndex(where: { $0.title.lowercased() == w && ($0.kind == .own || $0.kind == .short) }) else { throw ManiaicError("There's no added timeline or short called “\(w)”.") }
+            p.cuts.remove(at: j); return .text("Deleted “\(w)”.")
         case "suggest_finish":
             try await scan(&p); let l = await Ideas.placed(Ideas.rules(c, p), c, p, cache: cache), want = a.strs("add")
             func line(_ i: Idea) -> String { "- \(short(i.id)) \(clockText(i.time(in: c) ?? 0)) \(i.kind.rawValue) “\(i.name)”\(i.kind == .title || i.kind == .transition ? (i.sound ?? i.transition?.sound).map { " with \($0)" } ?? "" : ""): \(i.why)" }
