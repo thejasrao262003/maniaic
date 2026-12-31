@@ -25,14 +25,45 @@ public struct Brand: Codable, Hashable, Sendable {
         if t.box != nil { t.box = t.style == .boxed ? main : back + (t.style == .lowerThird ? "E6" : ""); t.color = t.style == .boxed ? Self.readable(on: main) : text } else { t.color = text }
         if t.bar != nil { t.bar = main }
     }
+    /// Colourful parts take the main colour, light ones the text colour and dark ones the background. Later colourful parts are shades of the main one.
+    public func style(_ g: inout Graphic) {
+        // These mean something in their own colours.
+        guard ![.live, .like, .phone, .browser, .emoji].contains(g.design) else { return }
+        let was = g.design.plan.colours; var shade = 0; g.font = headline
+        guard g.colours.count == was.count else { return }
+        let strong = was.map { Self.vivid($0) }
+        for (i, h) in was.enumerated() {
+            let see = h.count == 9 ? String(h.suffix(2)) : ""
+            if strong[i] { g.colours[i] = Self.mix(main, back, Double(shade) * 0.35) + see; shade += 1 } else { g.colours[i] = (Self.light(h) > 0.5 ? text : back) + see }
+        }
+        // Words that sit on the main colour have to be readable on it. In these three they sit on the footage.
+        let plain = was.indices.filter { !strong[$0] }
+        if plain.count == 1, shade == 1, let i = plain.first, was[i].count == 7, i == 1 || Self.light(was[i]) < 0.5, ![.timeline, .threeStats, .tagHandle].contains(g.design), Self.contrast(g.colours[i], main) < 3 { g.colours[i] = Self.readable(on: main) }
+        // Two greys, one drawn on the other, mustn't end up the same.
+        if plain.count > 1, let a = plain.first { for i in plain.dropFirst() where g.colours[i] == g.colours[a] && was[i] != was[a] { g.colours[i] = Self.mix(g.colours[a], Self.light(g.colours[a]) > 0.5 ? back : text, 0.22) } }
+        switch g.design {
+        case .ticker where Self.contrast(back, main) < 3: g.colours[1] = Self.readable(on: main)
+        case .wow: g.colours[1] = text
+        case .poll where Self.contrast(text, main) < 2.5: g.colours[0] = Self.mix(main, back, 0.45)
+        case .bars, .ring, .checklist, .chapter, .endScreen, .countdown: if Self.contrast(main, back) < 2, let i = strong.firstIndex(of: true) { g.colours[i] = Self.mix(main, text, 0.5) }
+        default: break
+        }
+    }
+    static func light(_ hex: String) -> Double { let c = RGBA(hex); return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b }
+    static func vivid(_ hex: String) -> Bool { let c = RGBA(hex); return max(c.r, c.g, c.b) - min(c.r, c.g, c.b) > 0.15 }
+    static func mix(_ a: String, _ b: String, _ t: Double) -> String { let x = RGBA(a), y = RGBA(b), t = min(t, 0.8); return RGBA.hex(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t) }
+    static func contrast(_ a: String, _ b: String) -> Double {
+        func l(_ h: String) -> Double { let c = RGBA(h); func f(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b) }
+        let x = l(a), y = l(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
     /// Dark or light text, whichever can be read on this colour.
     static func readable(on hex: String) -> String { let c = RGBA(hex); return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 0.55 ? "#111113" : "#FFFFFF" }
 }
 
 extension Cut {
-    /// Restyles titles and captions, and puts the logo in the corner for the whole cut.
+    /// Restyles titles, designs and captions, and puts the logo in the corner for the whole cut.
     public mutating func apply(_ b: Brand, logo: SourceClip?, rate: FrameRate) {
-        for i in items.indices { if var t = items[i].title { b.style(&t); items[i].title = t } }
+        for i in items.indices { if var t = items[i].title { b.style(&t); items[i].title = t }; if var g = items[i].graphic { b.style(&g); items[i].graphic = g } }
         captions.accent = b.main; captions.color = b.text
         if let logo, !items.contains(where: { $0.source == logo.id }), duration > 0 {
             var l = Item(kind: .image, source: logo.id, at: 0, length: duration); l.pinned = true; l.look[.scale] = 0.12; l.look[.x] = 0.42; l.look[.y] = 0.4; l.look[.opacity] = 0.9; place(l)
