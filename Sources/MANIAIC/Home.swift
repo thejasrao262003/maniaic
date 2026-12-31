@@ -485,6 +485,7 @@ struct Setup: View {
     let template: AppModel.Template
     @ViewState private var minutes = ""
     @ViewState private var spoken: [(id: String, name: String)] = []
+    @ViewState private var engineNote: String?
     var body: some View {
         if let i = model.imports.first(where: { $0.error == nil }) { progress(i.stage, i.url.lastPathComponent, i.fraction) }
         else if let w = model.working { progress(w, "", nil) }
@@ -508,6 +509,7 @@ struct Setup: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Language spoken").fontWeight(.medium)
                             Picker("", selection: $model.language) { if !spoken.contains(where: { $0.id == model.language }) { Text(Languages.name(model.language)).tag(model.language) }; ForEach(spoken, id: \.id) { Text($0.name).tag($0.id) } }.labelsHidden().accessibilityLabel("Language spoken")
+                            if let engineNote { Text(engineNote).font(.system(size: 12)).foregroundStyle(Theme.faint.ui).fixedSize(horizontal: false, vertical: true) }
                         }
                         if template != .blank {
                         field("Must stay in", "Names, topics or a phrase", $model.project.brief.keep, "Lines with these words are never cut.")
@@ -518,7 +520,7 @@ struct Setup: View {
                     }.frame(width: 260).padding(.top, 6)
                 }
             }.padding(36).font(.system(size: 13)).onChange(of: minutes) { model.project.brief.minutes = Double(minutes.replacingOccurrences(of: ",", with: ".")).flatMap { $0 > 0 && $0 < 1000 ? $0 : nil } }
-                .task { spoken = await Languages.spoken() }
+                .task { spoken = await Languages.spoken() }.task(id: model.language) { engineNote = await TinySpeech.note(model.language) }
             }
         }
     }
