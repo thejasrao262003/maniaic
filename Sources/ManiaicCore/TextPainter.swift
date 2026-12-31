@@ -74,7 +74,14 @@ extension CaptionMaker {
 enum TextPainter {
     private static let cache: NSCache<NSString, CIImage> = { let c = NSCache<NSString, CIImage>(); c.countLimit = 400; return c }()
 
-    static func font(_ name: String, _ size: Double) -> NSFont { NSFont(name: name, size: size) ?? NSFont(name: name.replacingOccurrences(of: " ", with: ""), size: size) ?? NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: size) ?? .systemFont(ofSize: size, weight: .semibold) }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var fonts: [String: NSFont?] = [:]
+    /// Each font is looked up once, one at a time: when many threads ask macOS for fonts at the same moment, they can all wait forever.
+    static func font(_ name: String, _ size: Double) -> NSFont {
+        lock.lock(); defer { lock.unlock() }
+        let known = fonts[name] ?? { let f = NSFont(name: name, size: 100) ?? NSFont(name: name.replacingOccurrences(of: " ", with: ""), size: 100) ?? NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: 100); fonts[name] = .some(f); return f }()
+        return known.map { CTFontCreateCopyWithAttributes($0 as CTFont, size, nil, nil) as NSFont } ?? .systemFont(ofSize: size, weight: .semibold)
+    }
     static func color(_ hex: String) -> NSColor { let c = RGBA(hex); return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a) }
 
     /// `shown` hides every letter after that many, without moving the rest.
